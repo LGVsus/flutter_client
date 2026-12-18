@@ -1,0 +1,364 @@
+package com.fluxer.mesh
+
+import android.content.Context
+import dev.fluxer.mesh.MeshCryptoException
+import dev.fluxer.mesh.MeshEncryptionIdentity
+import dev.fluxer.mesh.MeshSigningIdentity
+import dev.fluxer.mesh.MeshEventException
+import dev.fluxer.mesh.deriveMeshEncryptionPublicKey
+import dev.fluxer.mesh.deriveMeshNodeId
+import dev.fluxer.mesh.exportMeshEncryptionPublicKey
+import dev.fluxer.mesh.importMeshEncryptionPrivateKey
+import dev.fluxer.mesh.importMeshEncryptionPublicKey
+import dev.fluxer.mesh.importMeshSigningPrivateKey
+import dev.fluxer.mesh.importMeshSigningPublicKey
+import dev.fluxer.mesh.json.MeshJson
+import dev.fluxer.mesh.relay.MeshRelayClient
+import dev.fluxer.mesh.relay.MeshRelayError
+import dev.fluxer.mesh.relay.MeshRelayResult
+import dev.fluxer.mesh.sync.InMemoryMeshLocalStore
+import dev.fluxer.mesh.sync.MeshGroup
+import dev.fluxer.mesh.sync.MeshGroupMember
+import dev.fluxer.mesh.sync.MeshInboxRetrySummary
+import dev.fluxer.mesh.sync.MeshMessage
+import dev.fluxer.mesh.sync.MeshPublishSummary
+import dev.fluxer.mesh.sync.MeshPullSummary
+import dev.fluxer.mesh.sync.MeshSyncEngine
+import dev.fluxer.mesh.sync.MeshSyncError
+import dev.fluxer.mesh.sync.MeshSyncSummary
+import java.net.URI
+
+class MeshCallException(
+    val code: String,
+    message: String,
+) : Exception(message)
+
+class MeshNodeController(
+    context: Context,
+) {
+    private val vault = MeshIdentityVault(context)
+    private var userId: String? = null
+    private var relayUrl: String? = null
+    private var identity: MeshSigningIdentity? = null
+    private var encryptionIdentity: MeshEncryptionIdentity? = null
+    private var store: InMemoryMeshLocalStore? = null
+    private var engine: MeshSyncEngine? = null
+
+    fun initialize(
+        requestedUserId: String,
+        requestedRelayUrl: String,
+    ): Map<String, Any?> {
+        val normalizedUserId = requestedUserId.trim()
+        if (normalizedUserId.isEmpty()) {
+            throw MeshCallException("invalid_args", "user_id must not be blank")
+        }
+        val normalizedRelayUrl = normalizeRelayUrl(requestedRelayUrl)
+        val currentEngine = engine
+        if (
+            currentEngine != null &&
+            userId == normalizedUserId &&
+            identity != null &&
+            encryptionIdentity != null &&
+            store != null
+        ) {
+            if (relayUrl != normalizedRelayUrl) {
+                val newClient =
+                    MeshRelayClient(
+                        requireNotNull(identity),
+                        HttpMeshRelayTransport(normalizedRelayUrl),
+                    )
+                engine =
+                    MeshSyncEngine(
+                        identity = requireNotNull(identity),
+                        userId = normalizedUserId,
+                        store = requireNotNull(store),
+                        relay = newClient,
+                        encryptionIdentity = requireNotNull(encryptionIdentity),
+                    )
+                relayUrl = normalizedRelayUrl
+            }
+            return identityMap(requireNotNull(identity), requireNotNull(encryptionIdentity))
+        }
+
+        val stored = vault.loadOrCreate(normalizedUserId)
+        val signingPublicKey = importMeshSigningPublicKey(stored.signingPublicKey)
+        if (deriveMeshNodeId(signingPublicKey) != stored.nodeId) {
+            throw MeshCallException("identity_corrupt", "Stored signing identity is invalid")
+        }
+        val signingPrivateKey = importMeshSigningPrivateKey(stored.signingPrivateKey)
+        val encryptionPublicKey = importMeshEncryptionPublicKey(stored.encryptionPublicKey)
+        val encryptionPrivateKey = importMeshEncryptionPrivateKey(stored.encryptionPrivateKey)
+        if (exportMeshEncryptionPublicKey(encryptionPublicKey) != stored.encryptionPublicKey) {
+            throw MeshCallException("identity_corrupt", "Stored encryption identity is invalid")
+        }
+        if (
+            exportMeshEncryptionPublicKey(deriveMeshEncryptionPublicKey(encryptionPrivateKey)) !=
+            stored.encryptionPublicKey
+        ) {
+            throw MeshCallException("identity_corrupt", "Stored encryption identity does not match")
+        }
+        val signingIdentity =
+            MeshSigningIdentity(
+                nodeId = stored.nodeId,
+                publicKey = signingPublicKey,
+                privateKey = signingPrivateKey,
+            )
+        val encryption =
+            MeshEncryptionIdentity(
+                publicKey = encryptionPublicKey,
+                privateKey = encryptionPrivateKey,
+                publicKeyBase64Url = stored.encryptionPublicKey,
+                privateKeyBase64Url = stored.encryptionPrivateKey,
+            )
+        val newStore = InMemoryMeshLocalStore()
+        val newEngine =
+            MeshSyncEngine(
+                identity = signingIdentity,
+                userId = normalizedUserId,
+                store = newStore,
+                relay = MeshRelayClient(signingIdentity, HttpMeshRelayTransport(normalizedRelayUrl)),
+                encryptionIdentity = encryption,
+            )
+        userId = normalizedUserId
+        relayUrl = normalizedRelayUrl
+        identity = signingIdentity
+        encryptionIdentity = encryption
+        store = newStore
+        engine = newEngine
+        return identityMap(signingIdentity, encryption)
+    }
+
+    fun status(): Map<String, Any?> {
+        val currentEngine = requireEngine()
+        val currentStore = requireStore()
+        return mapOf(
+            "identity" to identityMap(requireIdentity(), requireEncryptionIdentity()),
+            "outbox_size" to currentStore.outboxSize(),
+            "inbox_size" to currentStore.inboxSize(),
+            "group_count" to currentEngine.listGroups().size,
+            "event_count" to currentStore.listEvents().size,
+        )
+    }
+
+    fun register(registrationSecret: String): Map<String, Any?> {
+        val registration = requireEngine().register(registrationSecret).requireRelayOk()
+        return mapOf(
+            "node_id" to registration.nodeId,
+            "status" to registration.status,
+            "created" to registration.created,
+        )
+    }
+
+    fun trustNode(
+        nodeId: String,
+        signingPublicKey: String,
+    ) {
+        val publicKey = importMeshSigningPublicKey(signingPublicKey)
+        if (deriveMeshNodeId(publicKey) != nodeId) {
+            throw MeshCallException("invalid_args", "node_id does not match signing_public_key")
+        }
+        requireEngine().trustNode(nodeId, publicKey)
+    }
+
+    fun createGroup(
+        kind: String,
+        name: String,
+    ): Map<String, Any?> {
+        val group = requireEngine().createGroup(kind = kind, name = name)
+        return groupMap(group)
+    }
+
+    fun listGroups(): List<Map<String, Any?>> =
+        requireEngine().listGroups().map(::groupMap)
+
+    fun createGroupInvite(
+        spaceId: String,
+        recipientNodeId: String,
+        recipientEncryptionPublicKey: String,
+    ): String {
+        val recipientPublicKey = importMeshEncryptionPublicKey(recipientEncryptionPublicKey)
+        val invite =
+            requireEngine().createGroupInvite(
+                spaceId = spaceId,
+                recipientNodeId = recipientNodeId,
+                recipientPublicKey = recipientPublicKey,
+            )
+        return MeshJson.canonical(invite.toJson())
+    }
+
+    fun acceptGroupInvite(inviteJson: String) {
+        requireEngine().acceptGroupInvite(inviteJson)
+    }
+
+    fun createMessage(
+        spaceId: String,
+        content: String,
+    ): Map<String, Any?> {
+        val currentEngine = requireEngine()
+        val event = currentEngine.createMessage(spaceId, content)
+        val message =
+            currentEngine.getMessage(event.eventId)
+                ?: throw MeshCallException("message_not_projected", "Message was not projected")
+        return messageMap(message)
+    }
+
+    fun listMessages(spaceId: String): List<Map<String, Any?>> =
+        requireEngine().listMessages(spaceId).map(::messageMap)
+
+    fun publishPending(): Map<String, Any?> =
+        publishSummaryMap(requireEngine().publishPending())
+
+    fun pullOrigin(origin: String): Map<String, Any?> =
+        pullSummaryMap(requireEngine().pullOrigin(origin))
+
+    fun sync(origins: List<String>?): Map<String, Any?> =
+        syncSummaryMap(requireEngine().sync(origins))
+
+    fun requeueOutbox(eventId: String): Boolean =
+        requireEngine().requeueOutbox(eventId)
+
+    fun retryInbox(limit: Int): Map<String, Any?> =
+        inboxRetrySummaryMap(requireEngine().retryInbox(limit))
+
+    private fun requireEngine(): MeshSyncEngine =
+        engine ?: throw MeshCallException("not_initialized", "Call initialize before using mesh")
+
+    private fun requireStore(): InMemoryMeshLocalStore =
+        store ?: throw MeshCallException("not_initialized", "Call initialize before using mesh")
+
+    private fun requireIdentity(): MeshSigningIdentity =
+        identity ?: throw MeshCallException("not_initialized", "Call initialize before using mesh")
+
+    private fun requireEncryptionIdentity(): MeshEncryptionIdentity =
+        encryptionIdentity
+            ?: throw MeshCallException("not_initialized", "Call initialize before using mesh")
+
+    private fun identityMap(
+        signing: MeshSigningIdentity,
+        encryption: MeshEncryptionIdentity,
+    ): Map<String, Any?> =
+        mapOf(
+            "user_id" to requireNotNull(userId),
+            "node_id" to signing.nodeId,
+            "signing_public_key" to dev.fluxer.mesh.exportMeshSigningPublicKey(signing.publicKey),
+            "encryption_public_key" to encryption.publicKeyBase64Url,
+        )
+
+    private fun groupMap(group: MeshGroup): Map<String, Any?> =
+        mapOf(
+            "space_id" to group.spaceId,
+            "kind" to group.kind,
+            "name" to group.name,
+            "admin_user_id" to group.adminUserId,
+            "members" to group.members.map(::memberMap),
+        )
+
+    private fun memberMap(member: MeshGroupMember): Map<String, Any?> =
+        mapOf(
+            "user_id" to member.userId,
+            "device_id" to member.deviceId,
+            "encryption_public_key" to member.encryptionPublicKey,
+        )
+
+    private fun messageMap(message: MeshMessage): Map<String, Any?> =
+        mapOf(
+            "event_id" to message.eventId,
+            "space_id" to message.spaceId,
+            "epoch" to message.epoch,
+            "origin" to message.origin,
+            "seq" to message.seq,
+            "author_user_id" to message.authorUserId,
+            "author_device_id" to message.authorDeviceId,
+            "content" to message.content,
+            "created_at" to message.createdAt,
+            "reply_to" to message.replyTo,
+            "edited_at" to message.editedAt,
+            "content_event_id" to message.contentEventId,
+            "deleted_at" to message.deletedAt,
+            "delete_event_id" to message.deleteEventId,
+        )
+
+    private fun publishSummaryMap(summary: MeshPublishSummary): Map<String, Any?> =
+        mapOf(
+            "accepted" to summary.accepted,
+            "duplicates" to summary.duplicates,
+            "remaining" to summary.remaining,
+            "error" to syncErrorMap(summary.error),
+            "next_retry_at_ms" to summary.nextRetryAtMs,
+            "exhausted" to summary.exhausted,
+        )
+
+    private fun pullSummaryMap(summary: MeshPullSummary): Map<String, Any?> =
+        mapOf(
+            "origin" to summary.origin,
+            "applied" to summary.applied,
+            "duplicates" to summary.duplicates,
+            "deferred" to summary.deferred,
+            "ignored" to summary.ignored,
+            "skipped_unknown_space" to summary.skippedUnknownSpace,
+            "cursor" to summary.cursor,
+            "error" to syncErrorMap(summary.error),
+        )
+
+    private fun syncSummaryMap(summary: MeshSyncSummary): Map<String, Any?> =
+        mapOf(
+            "publish" to publishSummaryMap(summary.publish),
+            "pulls" to summary.pulls.map(::pullSummaryMap),
+        )
+
+    private fun inboxRetrySummaryMap(summary: MeshInboxRetrySummary): Map<String, Any?> =
+        mapOf(
+            "attempts" to summary.attempts,
+            "applied" to summary.applied,
+            "duplicates" to summary.duplicates,
+            "deferred" to summary.deferred,
+            "ignored" to summary.ignored,
+            "missing_key" to summary.missingKey,
+            "failed" to summary.failed,
+            "remaining" to summary.remaining,
+        )
+
+    private fun syncErrorMap(error: MeshSyncError?): Map<String, Any?>? =
+        when (error) {
+            null -> null
+            is MeshSyncError.Relay ->
+                mapOf(
+                    "type" to "relay",
+                    "code" to relayErrorCode(error.error),
+                    "message" to error.error.message,
+                )
+            is MeshSyncError.Protocol ->
+                mapOf(
+                    "type" to "protocol",
+                    "code" to error.code,
+                    "message" to (error.detail ?: error.code),
+                )
+        }
+
+    private fun relayErrorCode(error: MeshRelayError): String =
+        when (error) {
+            is MeshRelayError.Rejected -> error.code
+            is MeshRelayError.Unavailable -> "relay_unavailable"
+        }
+
+    private fun <T> MeshRelayResult<T>.requireRelayOk(): T =
+        when (this) {
+            is MeshRelayResult.Ok -> value
+            is MeshRelayResult.Failed ->
+                throw MeshCallException(relayErrorCode(error), error.message)
+        }
+
+    private fun normalizeRelayUrl(value: String): String {
+        val normalized = value.trim().trimEnd('/')
+        val uri =
+            try {
+                URI(normalized)
+            } catch (_: Exception) {
+                throw MeshCallException("invalid_args", "relay_url is not a valid URL")
+            }
+        if ((uri.scheme != "http" && uri.scheme != "https") || uri.host.isNullOrBlank()) {
+            throw MeshCallException("invalid_args", "relay_url must be an http(s) URL")
+        }
+        return normalized
+    }
+}

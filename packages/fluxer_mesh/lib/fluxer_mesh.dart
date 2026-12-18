@@ -1,0 +1,462 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+const MethodChannel _channel = MethodChannel('fluxer_app/mesh');
+
+bool get isFluxerMeshSupported => Platform.isAndroid;
+
+class MeshNodeIdentity {
+  const MeshNodeIdentity({
+    required this.userId,
+    required this.nodeId,
+    required this.signingPublicKey,
+    required this.encryptionPublicKey,
+  });
+
+  factory MeshNodeIdentity.fromMap(Map<Object?, Object?> map) {
+    return MeshNodeIdentity(
+      userId: _asString(map['user_id']),
+      nodeId: _asString(map['node_id']),
+      signingPublicKey: _asString(map['signing_public_key']),
+      encryptionPublicKey: _asString(map['encryption_public_key']),
+    );
+  }
+
+  final String userId;
+  final String nodeId;
+  final String signingPublicKey;
+  final String encryptionPublicKey;
+}
+
+class MeshRegistration {
+  const MeshRegistration({
+    required this.nodeId,
+    required this.status,
+    required this.created,
+  });
+
+  factory MeshRegistration.fromMap(Map<Object?, Object?> map) {
+    return MeshRegistration(
+      nodeId: _asString(map['node_id']),
+      status: _asString(map['status']),
+      created: _asBool(map['created']),
+    );
+  }
+
+  final String nodeId;
+  final String status;
+  final bool created;
+}
+
+class MeshGroupMember {
+  const MeshGroupMember({
+    required this.userId,
+    required this.deviceId,
+    required this.encryptionPublicKey,
+  });
+
+  factory MeshGroupMember.fromMap(Map<Object?, Object?> map) {
+    return MeshGroupMember(
+      userId: _asString(map['user_id']),
+      deviceId: _asString(map['device_id']),
+      encryptionPublicKey: _asString(map['encryption_public_key']),
+    );
+  }
+
+  final String userId;
+  final String deviceId;
+  final String encryptionPublicKey;
+}
+
+class MeshGroup {
+  const MeshGroup({
+    required this.spaceId,
+    required this.kind,
+    required this.name,
+    required this.adminUserId,
+    required this.members,
+  });
+
+  factory MeshGroup.fromMap(Map<Object?, Object?> map) {
+    return MeshGroup(
+      spaceId: _asString(map['space_id']),
+      kind: _asString(map['kind']),
+      name: _asString(map['name']),
+      adminUserId: _asString(map['admin_user_id']),
+      members: _asList(map['members'])
+          .map((Object? member) => MeshGroupMember.fromMap(_asMap(member)))
+          .toList(growable: false),
+    );
+  }
+
+  final String spaceId;
+  final String kind;
+  final String name;
+  final String adminUserId;
+  final List<MeshGroupMember> members;
+}
+
+class MeshMessage {
+  const MeshMessage({
+    required this.eventId,
+    required this.spaceId,
+    required this.epoch,
+    required this.origin,
+    required this.seq,
+    required this.authorUserId,
+    required this.authorDeviceId,
+    required this.content,
+    required this.createdAt,
+    required this.replyTo,
+    required this.editedAt,
+    required this.contentEventId,
+    required this.deletedAt,
+    required this.deleteEventId,
+  });
+
+  factory MeshMessage.fromMap(Map<Object?, Object?> map) {
+    return MeshMessage(
+      eventId: _asString(map['event_id']),
+      spaceId: _asString(map['space_id']),
+      epoch: _asInt(map['epoch']),
+      origin: _asString(map['origin']),
+      seq: _asInt(map['seq']),
+      authorUserId: _asString(map['author_user_id']),
+      authorDeviceId: _asString(map['author_device_id']),
+      content: _asString(map['content']),
+      createdAt: _asString(map['created_at']),
+      replyTo: _asStringOrNull(map['reply_to']),
+      editedAt: _asStringOrNull(map['edited_at']),
+      contentEventId: _asString(map['content_event_id']),
+      deletedAt: _asStringOrNull(map['deleted_at']),
+      deleteEventId: _asStringOrNull(map['delete_event_id']),
+    );
+  }
+
+  final String eventId;
+  final String spaceId;
+  final int epoch;
+  final String origin;
+  final int seq;
+  final String authorUserId;
+  final String authorDeviceId;
+  final String content;
+  final String createdAt;
+  final String? replyTo;
+  final String? editedAt;
+  final String contentEventId;
+  final String? deletedAt;
+  final String? deleteEventId;
+
+  bool get isDeleted => deletedAt != null;
+}
+
+class MeshNodeStatus {
+  const MeshNodeStatus({
+    required this.identity,
+    required this.outboxSize,
+    required this.inboxSize,
+    required this.groupCount,
+    required this.eventCount,
+  });
+
+  factory MeshNodeStatus.fromMap(Map<Object?, Object?> map) {
+    return MeshNodeStatus(
+      identity: MeshNodeIdentity.fromMap(_asMap(map['identity'])),
+      outboxSize: _asInt(map['outbox_size']),
+      inboxSize: _asInt(map['inbox_size']),
+      groupCount: _asInt(map['group_count']),
+      eventCount: _asInt(map['event_count']),
+    );
+  }
+
+  final MeshNodeIdentity identity;
+  final int outboxSize;
+  final int inboxSize;
+  final int groupCount;
+  final int eventCount;
+}
+
+class MeshSyncErrorInfo {
+  const MeshSyncErrorInfo({
+    required this.type,
+    required this.code,
+    required this.message,
+  });
+
+  factory MeshSyncErrorInfo.fromMap(Map<Object?, Object?> map) {
+    return MeshSyncErrorInfo(
+      type: _asString(map['type']),
+      code: _asStringOrNull(map['code']),
+      message: _asString(map['message']),
+    );
+  }
+
+  final String type;
+  final String? code;
+  final String message;
+}
+
+class MeshPublishSummary {
+  const MeshPublishSummary({
+    required this.accepted,
+    required this.duplicates,
+    required this.remaining,
+    required this.error,
+    required this.nextRetryAtMs,
+    required this.exhausted,
+  });
+
+  factory MeshPublishSummary.fromMap(Map<Object?, Object?> map) {
+    final Object? error = map['error'];
+    return MeshPublishSummary(
+      accepted: _asInt(map['accepted']),
+      duplicates: _asInt(map['duplicates']),
+      remaining: _asInt(map['remaining']),
+      error: error == null
+          ? null
+          : MeshSyncErrorInfo.fromMap(_asMap(error)),
+      nextRetryAtMs: _asIntOrNull(map['next_retry_at_ms']),
+      exhausted: _asBool(map['exhausted']),
+    );
+  }
+
+  final int accepted;
+  final int duplicates;
+  final int remaining;
+  final MeshSyncErrorInfo? error;
+  final int? nextRetryAtMs;
+  final bool exhausted;
+}
+
+class MeshPullSummary {
+  const MeshPullSummary({
+    required this.origin,
+    required this.applied,
+    required this.duplicates,
+    required this.deferred,
+    required this.ignored,
+    required this.skippedUnknownSpace,
+    required this.cursor,
+    required this.error,
+  });
+
+  factory MeshPullSummary.fromMap(Map<Object?, Object?> map) {
+    final Object? error = map['error'];
+    return MeshPullSummary(
+      origin: _asString(map['origin']),
+      applied: _asInt(map['applied']),
+      duplicates: _asInt(map['duplicates']),
+      deferred: _asInt(map['deferred']),
+      ignored: _asInt(map['ignored']),
+      skippedUnknownSpace: _asInt(map['skipped_unknown_space']),
+      cursor: _asInt(map['cursor']),
+      error: error == null
+          ? null
+          : MeshSyncErrorInfo.fromMap(_asMap(error)),
+    );
+  }
+
+  final String origin;
+  final int applied;
+  final int duplicates;
+  final int deferred;
+  final int ignored;
+  final int skippedUnknownSpace;
+  final int cursor;
+  final MeshSyncErrorInfo? error;
+}
+
+class MeshSyncSummary {
+  const MeshSyncSummary({required this.publish, required this.pulls});
+
+  factory MeshSyncSummary.fromMap(Map<Object?, Object?> map) {
+    return MeshSyncSummary(
+      publish: MeshPublishSummary.fromMap(_asMap(map['publish'])),
+      pulls: _asList(map['pulls'])
+          .map((Object? pull) => MeshPullSummary.fromMap(_asMap(pull)))
+          .toList(growable: false),
+    );
+  }
+
+  final MeshPublishSummary publish;
+  final List<MeshPullSummary> pulls;
+
+  bool get ok => publish.error == null && pulls.every((MeshPullSummary pull) => pull.error == null);
+}
+
+Future<MeshNodeIdentity> initializeMeshNode({
+  required String userId,
+  required String relayUrl,
+}) async {
+  final Object? result = await _invoke<Object?>('initialize', <String, Object?>{
+    'user_id': userId,
+    'relay_url': relayUrl,
+  });
+  return MeshNodeIdentity.fromMap(_asMap(result));
+}
+
+Future<MeshNodeStatus> getMeshNodeStatus() async {
+  final Object? result = await _invoke<Object?>('status');
+  return MeshNodeStatus.fromMap(_asMap(result));
+}
+
+Future<MeshRegistration> registerMeshNode({required String registrationSecret}) async {
+  final Object? result = await _invoke<Object?>('register', <String, Object?>{
+    'registration_secret': registrationSecret,
+  });
+  return MeshRegistration.fromMap(_asMap(result));
+}
+
+Future<void> trustMeshNode({
+  required String nodeId,
+  required String signingPublicKey,
+}) async {
+  await _invoke<void>('trustNode', <String, Object?>{
+    'node_id': nodeId,
+    'signing_public_key': signingPublicKey,
+  });
+}
+
+Future<MeshGroup> createMeshGroup({
+  required String kind,
+  required String name,
+}) async {
+  final Object? result = await _invoke<Object?>('createGroup', <String, Object?>{
+    'kind': kind,
+    'name': name,
+  });
+  return MeshGroup.fromMap(_asMap(result));
+}
+
+Future<List<MeshGroup>> listMeshGroups() async {
+  final Object? result = await _invoke<Object?>('listGroups');
+  return _asList(result)
+      .map((Object? group) => MeshGroup.fromMap(_asMap(group)))
+      .toList(growable: false);
+}
+
+Future<String> createMeshGroupInvite({
+  required String spaceId,
+  required String recipientNodeId,
+  required String recipientEncryptionPublicKey,
+}) async {
+  final String? result = await _invoke<String>('createGroupInvite', <String, Object?>{
+    'space_id': spaceId,
+    'recipient_node_id': recipientNodeId,
+    'recipient_encryption_public_key': recipientEncryptionPublicKey,
+  });
+  if (result == null) {
+    throw const FormatException('Native mesh invite response was empty');
+  }
+  return result;
+}
+
+Future<void> acceptMeshGroupInvite({required String inviteJson}) async {
+  await _invoke<void>('acceptGroupInvite', <String, Object?>{
+    'invite_json': inviteJson,
+  });
+}
+
+Future<MeshMessage> createMeshMessage({
+  required String spaceId,
+  required String content,
+}) async {
+  final Object? result = await _invoke<Object?>('createMessage', <String, Object?>{
+    'space_id': spaceId,
+    'content': content,
+  });
+  return MeshMessage.fromMap(_asMap(result));
+}
+
+Future<List<MeshMessage>> listMeshMessages({required String spaceId}) async {
+  final Object? result = await _invoke<Object?>('listMessages', <String, Object?>{
+    'space_id': spaceId,
+  });
+  return _asList(result)
+      .map((Object? message) => MeshMessage.fromMap(_asMap(message)))
+      .toList(growable: false);
+}
+
+Future<MeshPublishSummary> publishPendingMeshEvents() async {
+  final Object? result = await _invoke<Object?>('publishPending');
+  return MeshPublishSummary.fromMap(_asMap(result));
+}
+
+Future<MeshPullSummary> pullMeshOrigin({required String origin}) async {
+  final Object? result = await _invoke<Object?>('pullOrigin', <String, Object?>{
+    'origin': origin,
+  });
+  return MeshPullSummary.fromMap(_asMap(result));
+}
+
+Future<MeshSyncSummary> syncMeshNode({List<String>? origins}) async {
+  final Object? result = await _invoke<Object?>('sync', <String, Object?>{
+    if (origins != null) 'origins': origins,
+  });
+  return MeshSyncSummary.fromMap(_asMap(result));
+}
+
+Future<bool> requeueMeshOutboxEvent({required String eventId}) async {
+  final bool? result = await _invoke<bool>('requeueOutbox', <String, Object?>{
+    'event_id': eventId,
+  });
+  return result ?? false;
+}
+
+Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {
+  if (!isFluxerMeshSupported) {
+    throw UnsupportedError('Fluxer mesh is only available on Android');
+  }
+  return _channel.invokeMethod<T>(method, arguments);
+}
+
+Map<Object?, Object?> _asMap(Object? value) {
+  if (value is Map<Object?, Object?>) {
+    return value;
+  }
+  throw const FormatException('Expected a map');
+}
+
+List<Object?> _asList(Object? value) {
+  if (value is List<Object?>) {
+    return value;
+  }
+  throw const FormatException('Expected a list');
+}
+
+String _asString(Object? value) {
+  if (value is String) {
+    return value;
+  }
+  throw const FormatException('Expected a string');
+}
+
+String? _asStringOrNull(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  return _asString(value);
+}
+
+int _asInt(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  throw const FormatException('Expected an integer');
+}
+
+int? _asIntOrNull(Object? value) {
+  if (value == null) {
+    return null;
+  }
+  return _asInt(value);
+}
+
+bool _asBool(Object? value) {
+  if (value is bool) {
+    return value;
+  }
+  throw const FormatException('Expected a boolean');
+}

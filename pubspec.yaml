@@ -71,6 +71,8 @@ dependencies:
     path: packages/fluxer_markdown
   fluxer_markdown_native:
     path: packages/fluxer_markdown_native
+  fluxer_mesh:
+    path: packages/fluxer_mesh
   fluxer_voice:
     path: packages/fluxer_voice
   foldable: ^1.0.5

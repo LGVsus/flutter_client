@@ -1164,6 +1164,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  fluxer_mesh:
+    dependency: "direct main"
+    description:
+      path: "packages/fluxer_mesh"
+      relative: true
+    source: path
+    version: "0.0.1"
   fluxer_voice:
     dependency: "direct main"
     description:

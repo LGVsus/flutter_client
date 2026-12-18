@@ -1,0 +1,19 @@
+name: fluxer_mesh
+description: Offline-first Fluxer mesh node bridge for Android.
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.24.0"
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.fluxer.mesh
+        pluginClass: FluxerMeshPlugin
+
+dependencies:
+  flutter:
+    sdk: flutter
