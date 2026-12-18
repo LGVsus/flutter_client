@@ -39,6 +39,8 @@ android {
         main.java.srcDirs += "src/main/kotlin"
         main.java.srcDirs += "mesh-core/src/main/kotlin"
         test.java.srcDirs += "src/test/kotlin"
+        test.java.srcDirs += "mesh-core/src/test/kotlin"
+        test.resources.srcDirs += "mesh-core/src/test/resources"
     }
 
     defaultConfig {
