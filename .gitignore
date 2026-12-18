@@ -27,6 +27,8 @@ migrate_working_dir/
 *.g.dart
 !packages/fluxer_voice/lib/src/messages.g.dart
 !packages/fluxer_voice/lib/src/noise_filter.g.dart
+!packages/fluxer_voice/lib/src/process_activity.g.dart
+!packages/fluxer_voice/lib/src/screen_share_service.g.dart
 !packages/fluxer_clipboard/lib/src/messages.g.dart
 !packages/fluxer_macos/lib/src/messages.g.dart
 !packages/passkeys_android_fdroid/lib/messages.g.dart
