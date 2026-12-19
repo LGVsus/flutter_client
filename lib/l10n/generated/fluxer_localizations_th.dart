@@ -7608,6 +7608,13 @@ class FluxerLocalizationsTh extends FluxerLocalizations {
       'ปัดข้อความหรือแตะส่วนหัวของช่องเพื่อเปิดรายละเอียดช่องในแผงด้านข้าง';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'แก้ไขข้อความ';
 
   @override

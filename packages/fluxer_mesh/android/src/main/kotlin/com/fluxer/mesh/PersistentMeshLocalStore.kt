@@ -156,6 +156,12 @@ internal class PersistentMeshLocalStore private constructor(
 
     override fun listMessages(spaceId: String): List<MeshMessage> = memory.listMessages(spaceId)
 
+    override fun attachmentReceivedChunks(messageEventId: String, attachmentId: String): Int =
+        memory.attachmentReceivedChunks(messageEventId, attachmentId)
+
+    override fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray? =
+        memory.getAttachmentData(messageEventId, attachmentId)
+
     override fun getGroup(spaceId: String): MeshGroup? = memory.getGroup(spaceId)
 
     override fun listGroups(): List<MeshGroup> = memory.listGroups()

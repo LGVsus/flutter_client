@@ -6215,9 +6215,9 @@
     "@instanceUrlPlaceholder": {
         "description": "Placeholder for the self-hosted instance URL input."
     },
-    "resetToDefaultInstance": "Restablecer a Fluxer",
+    "resetToDefaultInstance": "Restablecer a la instancia predeterminada",
     "@resetToDefaultInstance": {
-        "description": "Tooltip for the button that resets the instance URL to the official Fluxer instance."
+        "description": "Tooltip for the button that resets the instance URL to the default instance."
     },
     "instanceConnect": "Conectar",
     "@instanceConnect": {
@@ -17726,6 +17726,14 @@
     "messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription": "Desliza un mensaje o toca el encabezado del canal para abrir los detalles del canal en un panel lateral.",
     "@messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription": {
         "description": "Help text for swipe to channel details."
+    },
+    "messagesMediaGesturesSwipeAngleLabel": "Ángulo del gesto horizontal",
+    "@messagesMediaGesturesSwipeAngleLabel": {
+        "description": "Label for the horizontal swipe angle slider."
+    },
+    "messagesMediaGesturesSwipeAngleDescription": "Cuánto puede inclinarse un gesto diagonal respecto a la horizontal. Los valores más altos facilitan activar el gesto, pero pueden interferir con el desplazamiento vertical.",
+    "@messagesMediaGesturesSwipeAngleDescription": {
+        "description": "Description for the horizontal swipe angle slider."
     },
     "chatMessageDeleteAttachmentConfirmDescription": "¿Estás seguro de que quieres eliminar este archivo adjunto?",
     "@chatMessageDeleteAttachmentConfirmDescription": {

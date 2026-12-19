@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/features/shell/presentation/swipe_constants.dart';
 import 'package:fluxer_app/shared/gestures/directional_horizontal_drag_recognizer.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 
 enum HorizontalRevealEdge { left, right }
 
@@ -109,6 +110,7 @@ Map<Type, GestureRecognizerFactory> horizontalRevealDragGestures({
   required bool Function(PointerDownEvent) shouldDefer,
   required void Function(double deltaDx) onDragUpdate,
   required void Function(DragEndDetails details) onDragEnd,
+  double angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
 }) {
   return <Type, GestureRecognizerFactory>{
     DirectionalHorizontalDragRecognizer:
@@ -121,6 +123,7 @@ Map<Type, GestureRecognizerFactory> horizontalRevealDragGestures({
               translate: translateController.value,
             ),
             shouldDefer: shouldDefer,
+            angleDegrees: angleDegrees,
           ),
           (DirectionalHorizontalDragRecognizer recognizer) {
             recognizer

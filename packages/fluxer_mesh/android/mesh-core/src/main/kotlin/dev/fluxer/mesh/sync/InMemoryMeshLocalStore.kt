@@ -10,6 +10,7 @@ import dev.fluxer.mesh.json.JsonValue
 import dev.fluxer.mesh.json.MeshJson
 import dev.fluxer.mesh.meshEventHash
 import dev.fluxer.mesh.meshEventToJson
+import dev.fluxer.mesh.sha256Hex
 import java.security.PublicKey
 import java.time.Instant
 
@@ -59,6 +60,8 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 	private val edits = mutableMapOf<String, MutableMap<String, EditRecord>>()
 	private val deletes = mutableMapOf<String, MutableMap<String, DeleteRecord>>()
 	private val messages = mutableMapOf<String, MeshMessage>()
+	private val attachmentChunks =
+		mutableMapOf<Pair<String, String>, MutableMap<Int, ByteArray>>()
 	private val groupMeta = mutableMapOf<String, MutableMap<String, GroupMetaRecord>>()
 	private val groupMemberships = mutableMapOf<String, MutableMap<String, MembershipRecord>>()
 	private val groups = mutableMapOf<String, MeshGroup>()
@@ -251,6 +254,7 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 				}
 				MeshIngestResult(status, action.targetEventId)
 			}
+			is MeshContentAction.AttachmentChunk -> projectAttachmentChunk(event, action)
 			is MeshContentAction.GroupMetaUpdate -> {
 				groupMeta.getOrPut(event.spaceId) { linkedMapOf() }[event.eventId] = GroupMetaRecord(event, action)
 				recomputeGroup(event.spaceId)
@@ -302,6 +306,50 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 		}
 	}
 
+	private fun projectAttachmentChunk(
+		event: SignedMeshEvent,
+		action: MeshContentAction.AttachmentChunk,
+	): MeshIngestResult {
+		val create = creates[action.messageEventId]
+			?: return MeshIngestResult(MeshIngestStatus.IGNORED)
+		if (create.event.spaceId != event.spaceId) {
+			return MeshIngestResult(MeshIngestStatus.IGNORED)
+		}
+		if (create.action.author.userId != action.author.userId) {
+			return MeshIngestResult(MeshIngestStatus.IGNORED)
+		}
+		val message = messages[action.messageEventId]
+		if (message?.isDeleted == true) {
+			return MeshIngestResult(MeshIngestStatus.IGNORED)
+		}
+		val attachment = create.action.attachments.firstOrNull { it.id == action.attachmentId }
+			?: return MeshIngestResult(MeshIngestStatus.IGNORED)
+		if (action.index !in 0 until attachment.chunkCount) {
+			return MeshIngestResult(MeshIngestStatus.IGNORED)
+		}
+		val expectedSize =
+			if (action.index == attachment.chunkCount - 1) {
+				(attachment.size - attachment.chunkSize.toLong() * action.index).toInt()
+			} else {
+				attachment.chunkSize
+			}
+		if (action.data.size != expectedSize) {
+			return MeshIngestResult(MeshIngestStatus.IGNORED)
+		}
+		val chunks =
+			attachmentChunks.getOrPut(action.messageEventId to action.attachmentId) { mutableMapOf() }
+		val existing = chunks[action.index]
+		if (existing != null) {
+			return if (existing.contentEquals(action.data)) {
+				MeshIngestResult(MeshIngestStatus.DUPLICATE)
+			} else {
+				MeshIngestResult(MeshIngestStatus.IGNORED)
+			}
+		}
+		chunks[action.index] = action.data.copyOf()
+		return MeshIngestResult(MeshIngestStatus.APPLIED, action.messageEventId)
+	}
+
 	private fun isActiveAdmin(group: MeshGroup, origin: String, authorUserId: String): Boolean =
 		authorUserId == group.adminUserId &&
 			group.members.firstOrNull { it.deviceId == origin }?.userId == group.adminUserId
@@ -330,6 +378,8 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 			is MeshContentAction.MessageEdit ->
 				activeMemberAllows(event.spaceId, event.origin, action.author.userId)
 			is MeshContentAction.MessageDelete ->
+				activeMemberAllows(event.spaceId, event.origin, action.author.userId)
+			is MeshContentAction.AttachmentChunk ->
 				activeMemberAllows(event.spaceId, event.origin, action.author.userId)
 			is MeshContentAction.GroupMetaUpdate -> {
 				val group = groups[event.spaceId]
@@ -402,6 +452,7 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 		}
 		val latestEdit = validEdits.maxWithOrNull(editOrder)
 		val deleted = chosenDelete != null
+		if (deleted) attachmentChunks.keys.removeAll { it.first == targetEventId }
 		messages[targetEventId] = MeshMessage(
 			eventId = targetEventId,
 			spaceId = create.event.spaceId,
@@ -417,6 +468,7 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 			contentEventId = latestEdit?.event?.eventId ?: targetEventId,
 			deletedAt = chosenDelete?.action?.deletedAt,
 			deleteEventId = chosenDelete?.event?.eventId,
+			attachments = if (deleted) emptyList() else create.action.attachments,
 		)
 	}
 
@@ -477,6 +529,30 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 		messages.values
 			.filter { it.spaceId == spaceId }
 			.sortedWith(messageOrder)
+
+	override fun attachmentReceivedChunks(messageEventId: String, attachmentId: String): Int =
+		attachmentChunks[messageEventId to attachmentId]?.size ?: 0
+
+	override fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray? {
+		val message = messages[messageEventId] ?: return null
+		if (message.isDeleted) return null
+		val attachment = message.attachments.firstOrNull { it.id == attachmentId } ?: return null
+		if (attachment.chunkCount == 0) {
+			val empty = ByteArray(0)
+			return if ("sha256:${sha256Hex(empty)}" == attachment.sha256) empty else null
+		}
+		val chunks = attachmentChunks[messageEventId to attachmentId] ?: return null
+		if (chunks.size != attachment.chunkCount) return null
+		val result = ByteArray(attachment.size.toInt())
+		for (index in 0 until attachment.chunkCount) {
+			val chunk = chunks[index] ?: return null
+			val offset = index.toLong() * attachment.chunkSize
+			if (offset < 0 || offset + chunk.size > result.size) return null
+			chunk.copyInto(result, offset.toInt())
+		}
+		if ("sha256:${sha256Hex(result)}" != attachment.sha256) return null
+		return result
+	}
 
 	override fun getGroup(spaceId: String): MeshGroup? = groups[spaceId]
 

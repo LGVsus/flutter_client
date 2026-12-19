@@ -7740,6 +7740,13 @@ class FluxerLocalizationsUk extends FluxerLocalizations {
       'Проведіть по повідомленню або торкніться заголовка каналу, щоб відкрити відомості про канал на бічній панелі.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Редагувати повідомлення';
 
   @override

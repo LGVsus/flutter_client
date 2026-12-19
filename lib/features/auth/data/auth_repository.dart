@@ -466,7 +466,7 @@ class AuthRepository {
       userId,
     );
     if (json == null || json.isEmpty) {
-      return InstanceConfigSnapshot.officialDefault();
+      return InstanceConfigSnapshot.defaultInstance();
     }
     return InstanceConfigSnapshot.fromJson(json);
   }
@@ -483,18 +483,18 @@ class AuthRepository {
     const InstanceEndpointNormalizer normalizer = InstanceEndpointNormalizer();
     final String? parsed = _parseDisplayDomain(instanceSnapshotJson);
     final String raw =
-        parsed ?? InstanceConfigSnapshot.officialDefault().displayDomain;
+        parsed ?? InstanceConfigSnapshot.defaultInstance().displayDomain;
     return normalizer.formatDisplayDomain(raw);
   }
 
   String _resolveMediaBaseUrl(String? instanceSnapshotJson) {
     if (instanceSnapshotJson == null || instanceSnapshotJson.isEmpty) {
-      return InstanceConfigSnapshot.officialDefault().mediaBaseUrl;
+      return InstanceConfigSnapshot.defaultInstance().mediaBaseUrl;
     }
     try {
       return InstanceConfigSnapshot.fromJson(instanceSnapshotJson).mediaBaseUrl;
     } on Object {
-      return InstanceConfigSnapshot.officialDefault().mediaBaseUrl;
+      return InstanceConfigSnapshot.defaultInstance().mediaBaseUrl;
     }
   }
 

@@ -7747,6 +7747,13 @@ class FluxerLocalizationsDe extends FluxerLocalizations {
       'Wische über eine Nachricht oder tippe auf die Kanalkopfzeile, um die Kanaldetails in einem Seitenbereich zu öffnen.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Nachricht bearbeiten';
 
   @override

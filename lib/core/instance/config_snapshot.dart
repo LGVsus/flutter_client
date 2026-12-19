@@ -37,6 +37,14 @@ class InstanceConfigSnapshot {
 
   factory InstanceConfigSnapshot.officialDefault() {
     return const InstanceConfigSnapshot(
+      apiBaseUrl: InstanceConstants.officialApiBaseUrl,
+      gatewayUrl: InstanceConstants.officialGatewayUrl,
+      displayDomain: InstanceConstants.officialInstanceInputUrl,
+    );
+  }
+
+  factory InstanceConfigSnapshot.defaultInstance() {
+    return const InstanceConfigSnapshot(
       apiBaseUrl: InstanceConstants.defaultApiBaseUrl,
       gatewayUrl: InstanceConstants.defaultGatewayUrl,
       displayDomain: InstanceConstants.defaultInstanceInputUrl,
@@ -120,18 +128,51 @@ class InstanceConfigSnapshot {
       case final WellKnownFluxerResponse response:
         InstanceEndpoints.apply(response);
       case null:
-        InstanceEndpoints.resetToDefaults();
+        InstanceEndpoints.applySnapshotFallback(
+          apiBaseUrl: apiBaseUrl,
+          official: const InstanceEndpointNormalizer().isOfficialInstanceInput(
+            apiBaseUrl,
+          ),
+        );
     }
   }
 
-  String get mediaBaseUrl => InstanceEndpoints.mediaOf(wellKnown);
+  bool get _isOfficialInstance =>
+      const InstanceEndpointNormalizer().isOfficialInstanceInput(apiBaseUrl);
+
+  String? get _fallbackOrigin {
+    final Uri? uri = Uri.tryParse(apiBaseUrl.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return null;
+    }
+    return Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+    ).toString().replaceAll(RegExp(r'/+$'), '');
+  }
+
+  String get mediaBaseUrl {
+    final WellKnownFluxerResponse? response = wellKnown;
+    if (response != null) {
+      return InstanceEndpoints.mediaOf(response);
+    }
+    if (_isOfficialInstance) {
+      return InstanceEndpoints.defaultMedia;
+    }
+    final String? origin = _fallbackOrigin;
+    return origin == null ? InstanceEndpoints.defaultMedia : '$origin/media';
+  }
 
   String get staticCdnBaseUrl {
     final String configured = wellKnown?.endpoints.staticCdn.trim() ?? '';
-    if (configured.isEmpty) {
+    if (configured.isNotEmpty) {
+      return configured.replaceAll(RegExp(r'/+$'), '');
+    }
+    if (_isOfficialInstance) {
       return InstanceEndpoints.defaultStaticCdn;
     }
-    return configured.replaceAll(RegExp(r'/+$'), '');
+    return _fallbackOrigin ?? InstanceEndpoints.defaultStaticCdn;
   }
 
   InstanceSsoSchema? get ssoConfig => wellKnown?.sso;

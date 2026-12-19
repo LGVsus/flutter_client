@@ -25,6 +25,7 @@ private val MESH_CONTENT_TYPES = setOf(
 	"message.create",
 	"message.edit",
 	"message.delete",
+	"attachment.chunk",
 	"group.invite",
 	"group.member.add",
 	"group.member.remove",

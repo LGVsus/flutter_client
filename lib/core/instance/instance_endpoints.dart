@@ -55,6 +55,35 @@ abstract final class InstanceEndpoints {
     return trimmed.replaceAll(RegExp(r'/+$'), '');
   }
 
+  static void applySnapshotFallback({
+    required String apiBaseUrl,
+    required bool official,
+  }) {
+    if (official) {
+      resetToDefaults();
+      return;
+    }
+    final Uri? uri = Uri.tryParse(apiBaseUrl.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      resetToDefaults();
+      return;
+    }
+    final String origin = Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+    ).toString().replaceAll(RegExp(r'/+$'), '');
+    staticCdn = origin;
+    media = '$origin/media';
+    invite = '$origin/invite';
+    gift = '$origin/gift';
+    webApp = origin;
+    api = _normalizeBaseUrl(apiBaseUrl);
+    gateway = '';
+    selfHosted = true;
+    proxyAttachmentsThroughApi = false;
+  }
+
   static void resetToDefaults() {
     staticCdn = defaultStaticCdn;
     media = defaultMedia;

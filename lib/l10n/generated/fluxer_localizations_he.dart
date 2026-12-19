@@ -7581,6 +7581,13 @@ class FluxerLocalizationsHe extends FluxerLocalizations {
       'החלק הודעה או הקש על כותרת הערוץ כדי לפתוח את פרטי הערוץ בחלונית צד.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'עריכת הודעה';
 
   @override

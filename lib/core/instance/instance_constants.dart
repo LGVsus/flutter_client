@@ -1,8 +1,14 @@
 abstract final class InstanceConstants {
   static const int apiCodeVersion = 1;
-  static const String defaultApiBaseUrl = 'https://fluxer.com/api/v1';
-  static const String defaultGatewayUrl = 'wss://gateway.fluxer.com';
-  static const String defaultInstanceInputUrl = 'fluxer.com';
+  static const String officialApiBaseUrl = 'https://fluxer.com/api/v1';
+  static const String officialGatewayUrl = 'wss://gateway.fluxer.com';
+  static const String officialInstanceInputUrl = 'fluxer.com';
+  static const String defaultApiBaseUrl =
+      'https://cachyos-x8664-1.tailc04d34.ts.net/api';
+  static const String defaultGatewayUrl =
+      'wss://cachyos-x8664-1.tailc04d34.ts.net/gateway';
+  static const String defaultInstanceInputUrl =
+      'cachyos-x8664-1.tailc04d34.ts.net';
   static const String canaryApiBaseUrl = 'https://canary.fluxer.com/api/v1';
   static const String canaryInstanceInputUrl = 'canary.fluxer.com';
   static const String defaultTermsUrl = 'https://fluxer.com/terms';

@@ -11,6 +11,7 @@ import 'package:fluxer_app/features/chat/providers/channel/details_drawer_provid
 import 'package:fluxer_app/features/chat/utils/channel_details_jump.dart';
 import 'package:fluxer_app/features/dm/domain/dm_conversation.dart';
 import 'package:fluxer_app/features/dm/providers/dm_view_model.dart';
+import 'package:fluxer_app/features/settings/providers/preferences/horizontal_gesture_preferences_provider.dart';
 import 'package:fluxer_app/features/shell/presentation/sidebar_drawer.dart';
 import 'package:fluxer_app/features/shell/presentation/swipe_constants.dart';
 import 'package:fluxer_app/features/ui/overlay/fluxer_route_semantics.dart';
@@ -262,11 +263,14 @@ class _ChannelDetailsDrawerOverlayState
     );
   }
 
-  Map<Type, GestureRecognizerFactory> _drawerGestures() {
+  Map<Type, GestureRecognizerFactory> _drawerGestures(
+    double angleDegrees,
+  ) {
     return horizontalRevealDragGestures(
       translateController: _translateController,
       edge: _revealEdge,
       shouldDefer: _shouldDeferDrawerGesture,
+      angleDegrees: angleDegrees,
       onDragUpdate: _applyDragDelta,
       onDragEnd: (DragEndDetails details) {
         unawaited(_onApplyTranslation(details));
@@ -399,7 +403,18 @@ class _ChannelDetailsDrawerOverlayState
       child: RawGestureDetector(
         excludeFromSemantics: true,
         behavior: HitTestBehavior.translucent,
-        gestures: deferPanelToChatGestures ? const {} : _drawerGestures(),
+        gestures: deferPanelToChatGestures
+            ? const {}
+            : _drawerGestures(
+                ref
+                    .watch(
+                      horizontalGesturePreferencesProvider.select(
+                        (HorizontalGesturePreferencesState state) =>
+                            state.angleDegrees,
+                      ),
+                    )
+                    .toDouble(),
+              ),
         child: IgnorePointer(
           ignoring: deferPanelToChatGestures,
           child: SizedBox.expand(

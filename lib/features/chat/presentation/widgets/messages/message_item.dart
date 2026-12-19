@@ -98,6 +98,7 @@ import 'package:fluxer_app/features/profile/presentation/user_profile_sheet.dart
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/appearance_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/chat_preferences_provider.dart';
+import 'package:fluxer_app/features/settings/providers/preferences/horizontal_gesture_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/interface_extras_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/message_ui_preferences_providers.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/time_format_providers.dart';
@@ -1237,6 +1238,14 @@ class _MessageItemState extends ConsumerState<MessageItem> {
         focused: isKeyboardFocused,
         child: SwipeToReply(
           enabled: widget.canSendMessages && widget.swipeToReplyEnabled,
+          angleDegrees: ref
+              .watch(
+                horizontalGesturePreferencesProvider.select(
+                  (HorizontalGesturePreferencesState state) =>
+                      state.angleDegrees,
+                ),
+              )
+              .toDouble(),
           onReply: onReply,
           onEdit: canEditOwnMessage ? widget.onEdit : null,
           child: semanticBody,

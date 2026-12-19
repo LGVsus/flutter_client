@@ -7376,6 +7376,13 @@ class FluxerLocalizationsKo extends FluxerLocalizations {
       '메시지를 스와이프하거나 채널 헤더를 탭하면 측면 패널에 채널 세부 정보가 열립니다.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => '메시지 수정';
 
   @override

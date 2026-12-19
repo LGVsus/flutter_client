@@ -35,6 +35,7 @@ data class MeshMessage(
 	val contentEventId: String = eventId,
 	val deletedAt: String? = null,
 	val deleteEventId: String? = null,
+	val attachments: List<MeshAttachment> = emptyList(),
 ) {
 	val isDeleted: Boolean get() = deletedAt != null
 }
@@ -87,6 +88,8 @@ interface MeshLocalStore {
 
 	fun getMessage(eventId: String): MeshMessage?
 	fun listMessages(spaceId: String): List<MeshMessage>
+	fun attachmentReceivedChunks(messageEventId: String, attachmentId: String): Int
+	fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray?
 	fun getGroup(spaceId: String): MeshGroup?
 	fun listGroups(): List<MeshGroup>
 	fun listEvents(): List<SignedMeshEvent>

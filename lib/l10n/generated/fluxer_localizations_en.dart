@@ -7634,6 +7634,13 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
       'Swipe a message or tap the channel header to open channel details in a side panel.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Edit message';
 
   @override
@@ -13199,7 +13206,7 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
       'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.';
 
   @override
-  String get resetToDefaultInstance => 'Reset to Fluxer';
+  String get resetToDefaultInstance => 'Reset to default instance';
 
   @override
   String get instanceConnect => 'Connect';
@@ -31139,6 +31146,13 @@ class FluxerLocalizationsEnGb extends FluxerLocalizationsEn {
       'Swipe a message or tap the channel header to open channel details in a side panel.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Edit message';
 
   @override
@@ -35736,7 +35750,7 @@ class FluxerLocalizationsEnGb extends FluxerLocalizationsEn {
       'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.';
 
   @override
-  String get resetToDefaultInstance => 'Reset to Fluxer';
+  String get resetToDefaultInstance => 'Reset to default instance';
 
   @override
   String get instanceConnect => 'Connect';
@@ -48035,6 +48049,13 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
       'Swipe a message or tap the channel header to open channel details in a side panel.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Edit message';
 
   @override
@@ -52368,7 +52389,7 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
       'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.';
 
   @override
-  String get resetToDefaultInstance => 'Reset to Fluxer';
+  String get resetToDefaultInstance => 'Reset to default instance';
 
   @override
   String get instanceConnect => 'Connect';

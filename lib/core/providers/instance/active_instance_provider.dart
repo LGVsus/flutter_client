@@ -21,13 +21,18 @@ class ActiveInstance extends _$ActiveInstance {
   InstanceConfigSnapshot build() {
     final String configuredBaseUrl = _kFluxerBaseUrl.trim();
     if (configuredBaseUrl.isNotEmpty) {
-      return InstanceConfigSnapshot(
+      final InstanceConfigSnapshot snapshot = InstanceConfigSnapshot(
         apiBaseUrl: configuredBaseUrl,
         gatewayUrl: '',
         displayDomain: _normalizer.extractDisplayDomain(configuredBaseUrl),
       );
+      snapshot.apply();
+      return snapshot;
     }
-    return InstanceConfigSnapshot.officialDefault();
+    final InstanceConfigSnapshot snapshot =
+        InstanceConfigSnapshot.defaultInstance();
+    snapshot.apply();
+    return snapshot;
   }
 
   String describeApiEndpoint() {
@@ -85,8 +90,8 @@ class ActiveInstance extends _$ActiveInstance {
     state = snapshot;
   }
 
-  void resetToOfficialDefault() {
-    applySnapshot(InstanceConfigSnapshot.officialDefault());
+  void resetToDefault() {
+    applySnapshot(InstanceConfigSnapshot.defaultInstance());
   }
 }
 

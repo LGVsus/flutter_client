@@ -7231,6 +7231,13 @@ class FluxerLocalizationsZh extends FluxerLocalizations {
       '滑动消息或点按频道标题，在侧边面板中打开频道详情。';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => '编辑消息';
 
   @override
@@ -29461,6 +29468,13 @@ class FluxerLocalizationsZhHant extends FluxerLocalizationsZh {
   @override
   String get messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription =>
       '滑動訊息或輕觸頻道標題，即可在側邊面板中開啟頻道詳細資訊。';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
 
   @override
   String get chatMessageEdit => '編輯訊息';

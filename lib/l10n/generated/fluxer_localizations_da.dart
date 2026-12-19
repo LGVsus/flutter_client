@@ -7665,6 +7665,13 @@ class FluxerLocalizationsDa extends FluxerLocalizations {
       'Stryg på en besked, eller tryk på kanalens overskrift for at åbne kanaldetaljer i et sidepanel.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Rediger besked';
 
   @override

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/gestures/directional_horizontal_drag_recognizer.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 
 void main() {
   const double slop = 18;
@@ -60,6 +61,54 @@ void main() {
           },
         ),
         isFalse,
+      );
+    });
+  });
+
+  group('horizontal swipe angle', () {
+    test('clamps the configured angle to the supported range', () {
+      expect(clampHorizontalSwipeAngleDegrees(10), 20);
+      expect(clampHorizontalSwipeAngleDegrees(35), 35);
+      expect(clampHorizontalSwipeAngleDegrees(90), 45);
+    });
+
+    test('uses a 45 degree diagonal at the maximum angle', () {
+      expect(
+        horizontalSwipeMinHorizontalToVerticalRatio(45),
+        closeTo(1, 0.000001),
+      );
+    });
+
+    test('accepts a diagonal based on the configured angle', () {
+      const Offset diagonal = Offset(40, 24);
+      const Set<HorizontalClaimDirection> directions =
+          <HorizontalClaimDirection>{HorizontalClaimDirection.right};
+
+      expect(
+        claimsClearHorizontalDrag(
+          deltaFromStart: diagonal,
+          slop: slop,
+          directions: directions,
+        ),
+        isTrue,
+      );
+      expect(
+        claimsClearHorizontalDrag(
+          deltaFromStart: diagonal,
+          slop: slop,
+          directions: directions,
+          angleDegrees: 30,
+        ),
+        isFalse,
+      );
+      expect(
+        claimsClearHorizontalDrag(
+          deltaFromStart: diagonal,
+          slop: slop,
+          directions: directions,
+          angleDegrees: 45,
+        ),
+        isTrue,
       );
     });
   });

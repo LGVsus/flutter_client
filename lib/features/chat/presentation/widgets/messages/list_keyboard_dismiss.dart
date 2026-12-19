@@ -1,17 +1,20 @@
 import 'package:flutter/gestures.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/gestures/directional_horizontal_drag_recognizer.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 import 'package:fluxer_app/shared/utils/input_modality.dart';
 
 class ChatListKeyboardDismiss extends StatefulWidget {
   const ChatListKeyboardDismiss({
     required this.child,
     this.onDismissPanels,
+    this.angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
     super.key,
   });
 
   final Widget child;
   final VoidCallback? onDismissPanels;
+  final double angleDegrees;
 
   @override
   State<ChatListKeyboardDismiss> createState() =>
@@ -78,6 +81,7 @@ class _ChatListKeyboardDismissState extends State<ChatListKeyboardDismiss> {
         else
           HorizontalClaimDirection.left,
       },
+      angleDegrees: widget.angleDegrees,
     )) {
       return;
     }

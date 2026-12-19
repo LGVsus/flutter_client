@@ -191,7 +191,7 @@ class AccountManager extends _$AccountManager {
     if (state.accounts.isEmpty) {
       await _turnOffAppLock();
       if (!keepInstance) {
-        ref.read(activeInstanceProvider.notifier).resetToOfficialDefault();
+        ref.read(activeInstanceProvider.notifier).resetToDefault();
       }
       ref.invalidate(instanceSelectorProvider);
     }

@@ -96,11 +96,11 @@ class _InstanceSelectorControlState
     }
   }
 
-  Future<void> _resetToOfficialDefault() async {
+  Future<void> _resetToDefault() async {
     _replaceDraft(InstanceConstants.defaultInstanceInputUrl);
     final bool connected = await ref
         .read(instanceSelectorProvider.notifier)
-        .resetToOfficialDefault();
+        .resetToDefault();
     if (connected && mounted) {
       widget.onConnected?.call();
     }
@@ -177,12 +177,12 @@ class _InstanceSelectorControlState
                   : l10n.instanceConnect,
               isLoading: discovering,
             ),
-            if (_shouldShowReset(viewState, isOfficial)) ...[
+            if (_shouldShowReset(viewState)) ...[
               SizedBox(height: context.layout.s2),
               Center(
                 child: FluxerButton.ghost(
                   onPressed: canSubmit
-                      ? () => unawaited(_resetToOfficialDefault())
+                      ? () => unawaited(_resetToDefault())
                       : null,
                   label: l10n.resetToDefaultInstance,
                   fitContent: true,
@@ -208,13 +208,13 @@ class _InstanceSelectorControlState
     );
   }
 
-  bool _shouldShowReset(InstanceSelectorState selector, bool isOfficial) {
+  bool _shouldShowReset(InstanceSelectorState selector) {
     if (selector.status == InstanceDiscoveryStatus.discovering) {
       return false;
     }
     final String current = selector.instanceUrl.trim().toLowerCase();
     const String defaultUrl = InstanceConstants.defaultInstanceInputUrl;
-    return !isOfficial || current != defaultUrl || selector.requiresDiscovery;
+    return selector.requiresDiscovery || current != defaultUrl;
   }
 
   Widget? _buildStatusIcon(

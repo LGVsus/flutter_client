@@ -1,6 +1,7 @@
 import 'package:fluxer_app/core/audio/notification_sound_cooldown.dart';
 import 'package:fluxer_app/core/local_settings/local_setting_codec.dart';
 import 'package:fluxer_app/core/local_settings/local_setting_key.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 
 abstract final class LocalSettingKeys {
   static const DeviceFlag hapticsEnabled = DeviceFlag(
@@ -54,6 +55,12 @@ abstract final class LocalSettingKeys {
   static const DeviceFlag sequentialFileSend = DeviceFlag(
     'interface_sequential_file_send',
   );
+  static const DeviceSettingKey<int> horizontalSwipeAngleDegrees =
+      DeviceSettingKey<int>(
+        'interface_horizontal_swipe_angle_degrees',
+        defaultValue: kDefaultHorizontalSwipeAngleDegrees,
+        codec: IntSettingCodec(),
+      );
 
   static const DeviceFlag notificationsEnabled = DeviceFlag(
     'notification_prefs_enabled',

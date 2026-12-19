@@ -120,14 +120,14 @@ class InstanceLegacyEndpointMigrator {
     if (normalized.startsWith('canary.')) {
       return const _OfficialTargets(
         apiBaseUrl: InstanceConstants.canaryApiBaseUrl,
-        gatewayUrl: InstanceConstants.defaultGatewayUrl,
+        gatewayUrl: InstanceConstants.officialGatewayUrl,
         displayDomain: InstanceConstants.canaryInstanceInputUrl,
       );
     }
     return const _OfficialTargets(
-      apiBaseUrl: InstanceConstants.defaultApiBaseUrl,
-      gatewayUrl: InstanceConstants.defaultGatewayUrl,
-      displayDomain: InstanceConstants.defaultInstanceInputUrl,
+      apiBaseUrl: InstanceConstants.officialApiBaseUrl,
+      gatewayUrl: InstanceConstants.officialGatewayUrl,
+      displayDomain: InstanceConstants.officialInstanceInputUrl,
     );
   }
 }

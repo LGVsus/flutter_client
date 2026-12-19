@@ -17,10 +17,12 @@ import dev.fluxer.mesh.relay.MeshRelayClient
 import dev.fluxer.mesh.relay.MeshRelayError
 import dev.fluxer.mesh.relay.MeshRelayResult
 import dev.fluxer.mesh.sync.MeshLocalStore
+import dev.fluxer.mesh.sync.MeshAttachment
 import dev.fluxer.mesh.sync.MeshGroup
 import dev.fluxer.mesh.sync.MeshGroupMember
 import dev.fluxer.mesh.sync.MeshInboxRetrySummary
 import dev.fluxer.mesh.sync.MeshMessage
+import dev.fluxer.mesh.sync.MeshOutgoingAttachment
 import dev.fluxer.mesh.sync.MeshPublishSummary
 import dev.fluxer.mesh.sync.MeshPullSummary
 import dev.fluxer.mesh.sync.MeshSyncEngine
@@ -199,9 +201,15 @@ class MeshNodeController(
     fun createMessage(
         spaceId: String,
         content: String,
+        attachments: List<MeshOutgoingAttachment> = emptyList(),
     ): Map<String, Any?> {
         val currentEngine = requireEngine()
-        val event = currentEngine.createMessage(spaceId, content)
+        val event =
+            currentEngine.createMessage(
+                spaceId = spaceId,
+                content = content,
+                attachments = attachments,
+            )
         val message =
             currentEngine.getMessage(event.eventId)
                 ?: throw MeshCallException("message_not_projected", "Message was not projected")
@@ -211,6 +219,32 @@ class MeshNodeController(
     fun listMessages(spaceId: String): List<Map<String, Any?>> =
         requireEngine().listMessages(spaceId).map(::messageMap)
 
+    fun attachmentStatus(
+        messageEventId: String,
+        attachmentId: String,
+    ): Map<String, Any?> {
+        val currentEngine = requireEngine()
+        val message =
+            currentEngine.getMessage(messageEventId)
+                ?: throw MeshCallException("unknown_message", "Message $messageEventId is not known")
+        val attachment =
+            message.attachments.firstOrNull { it.id == attachmentId }
+                ?: throw MeshCallException(
+                    "unknown_attachment",
+                    "Attachment $attachmentId is not part of message $messageEventId",
+                )
+        return mapOf(
+            "received_chunks" to
+                currentEngine.attachmentReceivedChunks(messageEventId, attachmentId),
+            "chunk_count" to attachment.chunkCount,
+        )
+    }
+
+    fun getAttachmentData(
+        messageEventId: String,
+        attachmentId: String,
+    ): ByteArray? = requireEngine().getAttachmentData(messageEventId, attachmentId)
+
     fun publishPending(): Map<String, Any?> =
         publishSummaryMap(requireEngine().publishPending())
 
@@ -219,6 +253,9 @@ class MeshNodeController(
 
     fun sync(origins: List<String>?): Map<String, Any?> =
         syncSummaryMap(requireEngine().sync(origins))
+
+    fun miniSync(origins: List<String>?): Map<String, Any?> =
+        syncSummaryMap(requireEngine().miniSync(origins))
 
     fun requeueOutbox(eventId: String): Boolean =
         requireEngine().requeueOutbox(eventId)
@@ -295,7 +332,28 @@ class MeshNodeController(
             "content_event_id" to message.contentEventId,
             "deleted_at" to message.deletedAt,
             "delete_event_id" to message.deleteEventId,
+            "attachments" to message.attachments.map(::attachmentMap),
         )
+
+    private fun attachmentMap(attachment: MeshAttachment): Map<String, Any?> {
+        val values = linkedMapOf<String, Any?>(
+            "id" to attachment.id,
+            "filename" to attachment.filename,
+            "content_type" to attachment.contentType,
+            "size" to attachment.size,
+            "sha256" to attachment.sha256,
+            "chunk_size" to attachment.chunkSize,
+            "chunk_count" to attachment.chunkCount,
+        )
+        attachment.description?.let { values["description"] = it }
+        attachment.placeholder?.let { values["placeholder"] = it }
+        attachment.width?.let { values["width"] = it }
+        attachment.height?.let { values["height"] = it }
+        attachment.durationMs?.let { values["duration_ms"] = it }
+        attachment.waveform?.let { values["waveform"] = it }
+        if (attachment.flags != 0) values["flags"] = attachment.flags
+        return values
+    }
 
     private fun publishSummaryMap(summary: MeshPublishSummary): Map<String, Any?> =
         mapOf(

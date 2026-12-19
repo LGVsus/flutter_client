@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/router/route_kind.dart';
 import 'package:fluxer_app/core/router/route_names.dart';
 import 'package:fluxer_app/core/router/route_state_providers.dart';
+import 'package:fluxer_app/features/settings/providers/preferences/horizontal_gesture_preferences_provider.dart';
 import 'package:fluxer_app/features/shell/navigation/back_handler.dart';
 import 'package:fluxer_app/features/shell/navigation/back_resolver.dart';
 import 'package:fluxer_app/features/shell/navigation/chat_back.dart';
@@ -372,6 +373,13 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer>
     final bool blocksHorizontalGestures = ref.watch(
       shellBlocksHorizontalGesturesProvider,
     );
+    final double horizontalSwipeAngleDegrees = ref
+        .watch(
+          horizontalGesturePreferencesProvider.select(
+            (HorizontalGesturePreferencesState state) => state.angleDegrees,
+          ),
+        )
+        .toDouble();
     ref
       ..listen<RevealSide>(currentRevealSideProvider, (
         RevealSide? prev,
@@ -416,6 +424,7 @@ class _SidebarDrawerState extends ConsumerState<SidebarDrawer>
             translateController: _animationController,
             edge: _revealEdge,
             shouldDefer: _shouldDeferDrawerGesture,
+            angleDegrees: horizontalSwipeAngleDegrees,
             onDragUpdate: _onTranslate,
             onDragEnd: (DragEndDetails details) {
               unawaited(_onApplyTranslation(details));

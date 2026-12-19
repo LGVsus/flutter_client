@@ -7696,6 +7696,13 @@ class FluxerLocalizationsHr extends FluxerLocalizations {
       'Povucite poruku ili dodirnite zaglavlje kanala da biste otvorili pojedinosti kanala u bočnoj ploči.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Uredi poruku';
 
   @override

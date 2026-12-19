@@ -7755,6 +7755,14 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
       'Desliza un mensaje o toca el encabezado del canal para abrir los detalles del canal en un panel lateral.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel =>
+      'Ángulo del gesto horizontal';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'Cuánto puede inclinarse un gesto diagonal respecto a la horizontal. Los valores más altos facilitan activar el gesto, pero pueden interferir con el desplazamiento vertical.';
+
+  @override
   String get chatMessageEdit => 'Editar mensaje';
 
   @override
@@ -13414,7 +13422,7 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
       'Usa fluxer.com para la instancia oficial o la URL exacta de una instancia autohospedada.';
 
   @override
-  String get resetToDefaultInstance => 'Restablecer a Fluxer';
+  String get resetToDefaultInstance => 'Restablecer a la instancia predeterminada';
 
   @override
   String get instanceConnect => 'Conectar';
@@ -31295,6 +31303,14 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
       'Desliza un mensaje o toca el encabezado del canal para abrir los detalles del canal en un panel lateral.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel =>
+      'Ángulo del gesto horizontal';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'Cuánto puede inclinarse un gesto diagonal respecto a la horizontal. Los valores más altos facilitan activar el gesto, pero pueden interferir con el desplazamiento vertical.';
+
+  @override
   String get chatMessageEdit => 'Editar mensaje';
 
   @override
@@ -35720,7 +35736,7 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
       'Usa fluxer.com para la instancia oficial o la URL exacta de una instancia propia.';
 
   @override
-  String get resetToDefaultInstance => 'Restablecer a Fluxer';
+  String get resetToDefaultInstance => 'Restablecer a la instancia predeterminada';
 
   @override
   String get instanceConnect => 'Conectar';

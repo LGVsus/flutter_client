@@ -7,6 +7,7 @@ import dev.fluxer.mesh.MESH_AEAD_NONCE_BYTES
 import dev.fluxer.mesh.MESH_AEAD_TAG_BYTES
 import dev.fluxer.mesh.MeshGroupKeyEnvelope
 import dev.fluxer.mesh.decodeBase64Url
+import dev.fluxer.mesh.encodeBase64Url
 import dev.fluxer.mesh.isValidMeshNodeId
 import dev.fluxer.mesh.json.JsonValue
 import dev.fluxer.mesh.json.MeshJson
@@ -42,6 +43,16 @@ sealed interface MeshContentAction {
 		val content: String,
 		val createdAt: String,
 		val replyTo: String?,
+		val attachments: List<MeshAttachment> = emptyList(),
+	) : MeshContentAction
+
+	data class AttachmentChunk(
+		val author: MeshAuthor,
+		val attachmentId: String,
+		val messageEventId: String,
+		val index: Int,
+		val data: ByteArray,
+		val createdAt: String,
 	) : MeshContentAction
 
 	data class MessageEdit(
@@ -285,6 +296,7 @@ private fun parseRecipientKeyEnvelope(value: JsonValue?): MeshRecipientKeyEnvelo
 
 fun meshContentAuthor(action: MeshContentAction): MeshAuthor? = when (action) {
 	is MeshContentAction.MessageCreate -> action.author
+	is MeshContentAction.AttachmentChunk -> action.author
 	is MeshContentAction.MessageEdit -> action.author
 	is MeshContentAction.MessageDelete -> action.author
 	is MeshContentAction.GroupMetaUpdate -> action.author
@@ -317,6 +329,33 @@ fun parseMeshContent(content: JsonValue.Obj): MeshContentAction {
 				content = parseMessageContent(content.values["content"]),
 				createdAt = parseTimestamp(content.values["created_at"], "created_at"),
 				replyTo = replyTo,
+				attachments = parseMeshAttachments(content.values["attachments"]),
+			)
+		}
+		"attachment.chunk" -> {
+			val attachmentId = (content.values["attachment_id"] as? JsonValue.Str)?.value
+			if (attachmentId == null || !isValidMeshAttachmentId(attachmentId)) {
+				throw MeshContentException("invalid_attachment", "attachment_id is invalid")
+			}
+			val messageEventId = parseTarget(content.values["message_event_id"])
+			val index = (content.values["chunk_index"] as? JsonValue.Num)?.value
+			if (index == null || index < 0 || index > Int.MAX_VALUE) {
+				throw MeshContentException("invalid_attachment", "chunk_index is invalid")
+			}
+			val dataText = (content.values["data"] as? JsonValue.Str)?.value
+				?: throw MeshContentException("invalid_attachment", "chunk data is missing")
+			val data = decodeBase64Url(dataText)
+				?: throw MeshContentException("invalid_attachment", "chunk data must be base64url")
+			if (data.isEmpty() || data.size > MESH_ATTACHMENT_MAX_CHUNK_BYTES) {
+				throw MeshContentException("invalid_attachment", "chunk data has an invalid length")
+			}
+			MeshContentAction.AttachmentChunk(
+				author = parseAuthor(content.values["author"]),
+				attachmentId = attachmentId,
+				messageEventId = messageEventId,
+				index = index.toInt(),
+				data = data,
+				createdAt = parseTimestamp(content.values["created_at"], "created_at"),
 			)
 		}
 		"message.edit" -> MeshContentAction.MessageEdit(
@@ -432,14 +471,48 @@ fun buildMessageCreateContent(
 	content: String,
 	createdAt: String,
 	replyTo: String? = null,
-): JsonValue.Obj =
-	MeshJson.obj(
+	attachments: List<MeshAttachment> = emptyList(),
+): JsonValue.Obj {
+	val fields = mutableListOf<Pair<String, JsonValue>>(
 		"type" to MeshJson.str("message.create"),
 		"author" to authorToJson(author),
 		"content" to MeshJson.str(content),
 		"created_at" to MeshJson.str(createdAt),
 		"reply_to" to (replyTo?.let { MeshJson.str(it) } ?: JsonValue.Null),
 	)
+	if (attachments.isNotEmpty()) {
+		fields += "attachments" to JsonValue.Arr(attachments.map(::meshAttachmentToJson))
+	}
+	return MeshJson.obj(*fields.toTypedArray())
+}
+
+fun buildAttachmentChunkContent(
+	author: MeshAuthor,
+	attachmentId: String,
+	messageEventId: String,
+	index: Int,
+	data: ByteArray,
+	createdAt: String,
+): JsonValue.Obj {
+	if (!isValidMeshAttachmentId(attachmentId)) {
+		throw MeshContentException("invalid_attachment", "attachment_id is invalid")
+	}
+	if (index < 0) {
+		throw MeshContentException("invalid_attachment", "chunk_index is invalid")
+	}
+	if (data.isEmpty() || data.size > MESH_ATTACHMENT_MAX_CHUNK_BYTES) {
+		throw MeshContentException("invalid_attachment", "chunk data has an invalid length")
+	}
+	return MeshJson.obj(
+		"type" to MeshJson.str("attachment.chunk"),
+		"author" to authorToJson(author),
+		"attachment_id" to MeshJson.str(attachmentId),
+		"message_event_id" to MeshJson.str(messageEventId),
+		"chunk_index" to MeshJson.num(index.toLong()),
+		"data" to MeshJson.str(encodeBase64Url(data)),
+		"created_at" to MeshJson.str(createdAt),
+	)
+}
 
 fun buildMessageEditContent(
 	targetEventId: String,

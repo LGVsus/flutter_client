@@ -214,10 +214,10 @@ void main() {
           'fluxer.com',
         );
 
-        expect(snapshot.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
+        expect(snapshot.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
         expect(
           snapshot.displayDomain,
-          InstanceConstants.defaultInstanceInputUrl,
+          InstanceConstants.officialInstanceInputUrl,
         );
       },
     );
@@ -231,8 +231,11 @@ void main() {
         'fluxer.app',
       );
 
-      expect(snapshot.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
-      expect(snapshot.displayDomain, InstanceConstants.defaultInstanceInputUrl);
+      expect(snapshot.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
+      expect(
+        snapshot.displayDomain,
+        InstanceConstants.officialInstanceInputUrl,
+      );
     });
 
     test('rejects http for public hosts when the flag is on', () async {
@@ -301,10 +304,10 @@ void main() {
           'chat.example.com',
         );
 
-        expect(snapshot.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
+        expect(snapshot.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
         expect(
           snapshot.displayDomain,
-          InstanceConstants.defaultInstanceInputUrl,
+          InstanceConstants.officialInstanceInputUrl,
         );
       },
     );

@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
+import 'package:fluxer_app/core/instance/config_snapshot.dart';
 import 'package:fluxer_app/core/instance/endpoint_normalizer.dart';
 import 'package:fluxer_app/core/instance/instance_endpoints.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -55,6 +56,9 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container
+          .read(activeInstanceProvider.notifier)
+          .applySnapshot(InstanceConfigSnapshot.officialDefault());
 
       unawaited(container.read(wellKnownProvider.future));
       await officialStarted.future;

@@ -114,14 +114,14 @@ class InstanceSelector extends _$InstanceSelector {
     }
   }
 
-  Future<bool> resetToOfficialDefault() async {
+  Future<bool> resetToDefault() async {
     final InstanceSelectorState? current = state.asData?.value;
     if (current == null) {
       return false;
     }
     ++_connectSeq;
     if (!_isolatesActiveInstance) {
-      ref.read(activeInstanceProvider.notifier).resetToOfficialDefault();
+      ref.read(activeInstanceProvider.notifier).resetToDefault();
     }
     state = AsyncData(
       current.copyWith(
@@ -131,7 +131,7 @@ class InstanceSelector extends _$InstanceSelector {
         clearError: true,
         clearPendingSnapshot: !_isolatesActiveInstance,
         pendingSnapshot: _isolatesActiveInstance
-            ? InstanceConfigSnapshot.officialDefault()
+            ? InstanceConfigSnapshot.defaultInstance()
             : null,
       ),
     );
@@ -171,7 +171,7 @@ class InstanceSelector extends _$InstanceSelector {
     if (url.isEmpty) {
       ++_connectSeq;
       if (!_isolatesActiveInstance) {
-        ref.read(activeInstanceProvider.notifier).resetToOfficialDefault();
+        ref.read(activeInstanceProvider.notifier).resetToDefault();
       }
       state = AsyncData(
         current.copyWith(
@@ -181,7 +181,7 @@ class InstanceSelector extends _$InstanceSelector {
           clearError: true,
           clearPendingSnapshot: !_isolatesActiveInstance,
           pendingSnapshot: _isolatesActiveInstance
-              ? InstanceConfigSnapshot.officialDefault()
+              ? InstanceConfigSnapshot.defaultInstance()
               : null,
         ),
       );
@@ -190,14 +190,16 @@ class InstanceSelector extends _$InstanceSelector {
     if (_normalizer.isOfficialInstanceInput(url)) {
       final int connectId = ++_connectSeq;
       if (!_isolatesActiveInstance) {
-        ref.read(activeInstanceProvider.notifier).resetToOfficialDefault();
+        ref
+            .read(activeInstanceProvider.notifier)
+            .applySnapshot(InstanceConfigSnapshot.officialDefault());
       }
       if (connectId != _connectSeq) {
         return false;
       }
       state = AsyncData(
         current.copyWith(
-          instanceUrl: InstanceConstants.defaultInstanceInputUrl,
+          instanceUrl: InstanceConstants.officialInstanceInputUrl,
           status: InstanceDiscoveryStatus.success,
           requiresDiscovery: false,
           clearError: true,

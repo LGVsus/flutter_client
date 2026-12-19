@@ -7,6 +7,7 @@ import 'package:fluxer_app/features/shell/presentation/swipe_constants.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/gestures/defer_horizontal_drag_while_coasting.dart';
 import 'package:fluxer_app/shared/gestures/directional_horizontal_drag_recognizer.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 import 'package:fluxer_app/shared/gestures/nested_horizontal_scrollable.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_app/shared/utils/fluxer_haptics.dart';
@@ -30,6 +31,7 @@ class SwipeToReply extends StatefulWidget {
     required this.onReply,
     this.onEdit,
     this.enabled = true,
+    this.angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
     super.key,
   });
 
@@ -37,6 +39,7 @@ class SwipeToReply extends StatefulWidget {
   final VoidCallback onReply;
   final VoidCallback? onEdit;
   final bool enabled;
+  final double angleDegrees;
 
   @override
   State<SwipeToReply> createState() => _SwipeToReplyState();
@@ -264,6 +267,7 @@ class _SwipeToReplyState extends State<SwipeToReply>
                           HorizontalClaimDirection.left,
                       },
                       shouldDefer: _shouldDeferToHorizontalScroll,
+                      angleDegrees: widget.angleDegrees,
                       supportedDevices: kTouchPointerDeviceKinds,
                     ),
                     (recognizer) {

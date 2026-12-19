@@ -66,7 +66,7 @@ class StoredAccount {
 
   String get instanceDomain {
     final String raw =
-        displayDomain ?? InstanceConfigSnapshot.officialDefault().displayDomain;
+        displayDomain ?? InstanceConfigSnapshot.defaultInstance().displayDomain;
     return const InstanceEndpointNormalizer().formatDisplayDomain(raw);
   }
 

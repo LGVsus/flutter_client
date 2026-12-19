@@ -7653,6 +7653,13 @@ class FluxerLocalizationsId extends FluxerLocalizations {
       'Geser pesan atau ketuk header saluran untuk membuka detail saluran di panel samping.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Edit pesan';
 
   @override

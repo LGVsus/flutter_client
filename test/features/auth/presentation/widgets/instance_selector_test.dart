@@ -19,7 +19,7 @@ class _FixedInstanceSelector extends InstanceSelector {
   Future<InstanceSelectorState> build() async => _state;
 }
 
-InstanceSelectorState _officialState({
+InstanceSelectorState _defaultState({
   List<RecentInstance> recentInstances = const <RecentInstance>[],
   InstanceDiscoveryStatus status = InstanceDiscoveryStatus.success,
   bool requiresDiscovery = false,
@@ -35,16 +35,16 @@ InstanceSelectorState _officialState({
 }
 
 void main() {
-  testWidgets('login entry shows official domain and Change', (tester) async {
+  testWidgets('login entry shows default domain and Change', (tester) async {
     var opened = false;
     await tester.pumpWidget(
       pumpFluxerApp(
         overrides: [
           instanceSelectorProvider.overrideWith(
-            () => _FixedInstanceSelector(_officialState()),
+            () => _FixedInstanceSelector(_defaultState()),
           ),
           activeInstanceProvider.overrideWithValue(
-            InstanceConfigSnapshot.officialDefault(),
+            InstanceConfigSnapshot.defaultInstance(),
           ),
         ],
         child: Scaffold(
@@ -123,7 +123,7 @@ void main() {
             ),
           ),
           activeInstanceProvider.overrideWithValue(
-            InstanceConfigSnapshot.officialDefault(),
+            InstanceConfigSnapshot.defaultInstance(),
           ),
         ],
         child: const Scaffold(
@@ -144,7 +144,7 @@ void main() {
         overrides: [
           instanceSelectorProvider.overrideWith(
             () => _FixedInstanceSelector(
-              _officialState(
+              _defaultState(
                 status: InstanceDiscoveryStatus.error,
                 requiresDiscovery: true,
                 errorMessage: 'unreachable',
@@ -152,7 +152,7 @@ void main() {
             ),
           ),
           activeInstanceProvider.overrideWithValue(
-            InstanceConfigSnapshot.officialDefault(),
+            InstanceConfigSnapshot.defaultInstance(),
           ),
         ],
         child: const Scaffold(
@@ -166,7 +166,7 @@ void main() {
     expect(find.text(testL10n.changeInstance), findsOneWidget);
   });
 
-  testWidgets('control shows helper copy, official domain, and recents', (
+  testWidgets('control shows helper copy, default domain, and recents', (
     tester,
   ) async {
     final DateTime used = DateTime.utc(2026, 1, 2);
@@ -175,7 +175,7 @@ void main() {
         overrides: [
           instanceSelectorProvider.overrideWith(
             () => _FixedInstanceSelector(
-              _officialState(
+              _defaultState(
                 recentInstances: <RecentInstance>[
                   RecentInstance(
                     domain: 'chat.example.com',
@@ -187,7 +187,7 @@ void main() {
             ),
           ),
           activeInstanceProvider.overrideWithValue(
-            InstanceConfigSnapshot.officialDefault(),
+            InstanceConfigSnapshot.defaultInstance(),
           ),
         ],
         child: const Scaffold(

@@ -43,8 +43,11 @@ class InstanceEndpointNormalizer {
   }
 
   String describeApiEndpoint(String endpoint) {
-    if (endpoint.isEmpty || isOfficialInstanceInput(endpoint)) {
+    if (endpoint.isEmpty) {
       return InstanceConstants.defaultInstanceInputUrl;
+    }
+    if (isOfficialInstanceInput(endpoint)) {
+      return InstanceConstants.officialInstanceInputUrl;
     }
     try {
       final String trimmed = endpoint.trim();

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/features/channels/domain/channel.dart';
 import 'package:fluxer_app/features/chat/providers/channel/details_drawer_drag_bridge.dart';
 import 'package:fluxer_app/features/dm/domain/dm_conversation.dart';
+import 'package:fluxer_app/features/settings/providers/preferences/horizontal_gesture_preferences_provider.dart';
 import 'package:fluxer_app/features/shell/presentation/sidebar_drawer.dart';
 import 'package:fluxer_app/features/shell/presentation/swipe_constants.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -75,6 +76,13 @@ class _SwipeToOpenChannelDetailsState
       return widget.child;
     }
     _isRtl = Directionality.of(context) == TextDirection.rtl;
+    final double angleDegrees = ref
+        .watch(
+          horizontalGesturePreferencesProvider.select(
+            (HorizontalGesturePreferencesState state) => state.angleDegrees,
+          ),
+        )
+        .toDouble();
     final double leadingReserve = leadingEdgeHorizontalSwipeReserveWidth(
       context,
     );
@@ -103,6 +111,7 @@ class _SwipeToOpenChannelDetailsState
                           HorizontalClaimDirection.left,
                       },
                       shouldDefer: _shouldDeferToHorizontalScroll,
+                      angleDegrees: angleDegrees,
                       supportedDevices: kTouchPointerDeviceKinds,
                     ),
                     (recognizer) {

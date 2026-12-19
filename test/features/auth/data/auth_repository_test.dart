@@ -267,15 +267,15 @@ void main() {
 
         final InstanceConfigSnapshot restored = await repository
             .resolveInstanceSnapshotForUser('user-1');
-        expect(restored.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
-        expect(restored.gatewayUrl, InstanceConstants.defaultGatewayUrl);
+        expect(restored.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
+        expect(restored.gatewayUrl, InstanceConstants.officialGatewayUrl);
         expect(
           restored.displayDomain,
-          InstanceConstants.defaultInstanceInputUrl,
+          InstanceConstants.officialInstanceInputUrl,
         );
         expect(
           await tokenStorage.readApiBaseUrl('user-1'),
-          InstanceConstants.defaultApiBaseUrl,
+          InstanceConstants.officialApiBaseUrl,
         );
       },
     );
@@ -703,7 +703,7 @@ void main() {
       expect(await tokenStorage.readToken('123'), 'session-token');
       expect(
         await tokenStorage.readApiBaseUrl('123'),
-        InstanceConstants.defaultApiBaseUrl,
+        InstanceConstants.officialApiBaseUrl,
       );
     });
 

@@ -5,7 +5,9 @@ import android.os.Looper
 import dev.fluxer.mesh.MeshCryptoException
 import dev.fluxer.mesh.MeshEventException
 import dev.fluxer.mesh.json.JsonParseException
+import dev.fluxer.mesh.sync.MESH_ATTACHMENT_DEFAULT_CHUNK_BYTES
 import dev.fluxer.mesh.sync.MeshContentException
+import dev.fluxer.mesh.sync.MeshOutgoingAttachment
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -96,11 +98,23 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             controller.createMessage(
                                 spaceId = args.requireString("space_id"),
                                 content = args.requireText("content"),
+                                attachments = args.optionalAttachments("attachments"),
                             )
                         "listMessages" -> controller.listMessages(args.requireString("space_id"))
+                        "attachmentStatus" ->
+                            controller.attachmentStatus(
+                                messageEventId = args.requireString("message_event_id"),
+                                attachmentId = args.requireString("attachment_id"),
+                            )
+                        "getAttachmentData" ->
+                            controller.getAttachmentData(
+                                messageEventId = args.requireString("message_event_id"),
+                                attachmentId = args.requireString("attachment_id"),
+                            )
                         "publishPending" -> controller.publishPending()
                         "pullOrigin" -> controller.pullOrigin(args.requireString("origin"))
                         "sync" -> controller.sync(args.optionalStringList("origins"))
+                        "miniSync" -> controller.miniSync(args.optionalStringList("origins"))
                         "requeueOutbox" ->
                             controller.requeueOutbox(args.requireString("event_id"))
                         "retryInbox" -> controller.retryInbox(args.optionalInt("limit") ?: 100)
@@ -153,10 +167,57 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
+    private fun Map<*, *>.optionalAttachments(key: String): List<MeshOutgoingAttachment> {
+        if (!containsKey(key) || this[key] == null) return emptyList()
+        val raw = this[key] as? List<*>
+            ?: throw MeshCallException("invalid_args", "$key must be a list")
+        return raw.mapIndexed { index, item ->
+            val attachment = item as? Map<*, *>
+                ?: throw MeshCallException("invalid_args", "$key[$index] must be an object")
+            MeshOutgoingAttachment(
+                filename = attachment.requireString("filename"),
+                contentType = attachment.requireString("content_type"),
+                data = attachment.requireBytes("data"),
+                description = attachment.optionalString("description"),
+                placeholder = attachment.optionalString("placeholder"),
+                width = attachment.optionalInt("width"),
+                height = attachment.optionalInt("height"),
+                durationMs = attachment.optionalLong("duration_ms"),
+                waveform = attachment.optionalString("waveform"),
+                flags = attachment.optionalInt("flags") ?: 0,
+                chunkSize =
+                    attachment.optionalInt("chunk_size")
+                        ?: MESH_ATTACHMENT_DEFAULT_CHUNK_BYTES,
+            )
+        }
+    }
+
+    private fun Map<*, *>.requireBytes(key: String): ByteArray =
+        this[key] as? ByteArray
+            ?: throw MeshCallException("invalid_args", "$key must be bytes")
+
+    private fun Map<*, *>.optionalString(key: String): String? {
+        if (!containsKey(key) || this[key] == null) return null
+        return this[key] as? String
+            ?: throw MeshCallException("invalid_args", "$key must be a string")
+    }
+
+    private fun Map<*, *>.optionalLong(key: String): Long? {
+        if (!containsKey(key) || this[key] == null) return null
+        val value = this[key]
+        if (value !is Int && value !is Long) {
+            throw MeshCallException("invalid_args", "$key must be an integer")
+        }
+        return (value as Number).toLong()
+    }
+
     private fun Map<*, *>.optionalInt(key: String): Int? {
         if (!containsKey(key) || this[key] == null) return null
-        return (this[key] as? Number)?.toInt()
-            ?: throw MeshCallException("invalid_args", "$key must be an integer")
+        val number = optionalLong(key) ?: return null
+        if (number < Int.MIN_VALUE || number > Int.MAX_VALUE) {
+            throw MeshCallException("invalid_args", "$key is out of range")
+        }
+        return number.toInt()
     }
 
     private companion object {
@@ -174,9 +235,12 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "acceptGroupInvite",
                 "createMessage",
                 "listMessages",
+                "attachmentStatus",
+                "getAttachmentData",
                 "publishPending",
                 "pullOrigin",
                 "sync",
+                "miniSync",
                 "requeueOutbox",
                 "retryInbox",
                 "transferStats",

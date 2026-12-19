@@ -26,7 +26,7 @@ const String kFluxerFeedbackUrl = 'https://feedback.fluxer.com';
 
 bool userSettingsIsMainFluxerInstance(WidgetRef ref) {
   return ref.watch(fluxerBaseUrlProvider) ==
-      InstanceConstants.defaultApiBaseUrl;
+      InstanceConstants.officialApiBaseUrl;
 }
 
 bool userSettingsShowGiveFeedbackNav(WidgetRef ref) {

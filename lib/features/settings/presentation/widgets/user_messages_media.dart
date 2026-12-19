@@ -8,6 +8,7 @@ import 'package:fluxer_app/features/chat/presentation/sheets/double_tap_reaction
 import 'package:fluxer_app/features/chat/presentation/widgets/message_actions/double_tap_reaction_hint.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_content_layout.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/chat_preferences_provider.dart';
+import 'package:fluxer_app/features/settings/providers/preferences/horizontal_gesture_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/message_ui_preferences_providers.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/synced_extras_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/view_models/user_settings_view_model.dart';
@@ -16,6 +17,7 @@ import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/external_links/external_link_utils.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_app/shared/providers/input_modality_provider.dart';
 import 'package:fluxer_dart/export.dart';
@@ -51,6 +53,12 @@ class UserMessagesMedia extends ConsumerWidget {
     );
     final swipeRightToLeftPrefsNotifier = ref.read(
       swipeRightToLeftActionPreferencesProvider.notifier,
+    );
+    final horizontalGesturePrefs = ref.watch(
+      horizontalGesturePreferencesProvider,
+    );
+    final horizontalGesturePrefsNotifier = ref.read(
+      horizontalGesturePreferencesProvider.notifier,
     );
     final swipeRightToLeftAction =
         swipeRightToLeftPrefs.action ==
@@ -299,6 +307,38 @@ class UserMessagesMedia extends ConsumerWidget {
                               .messagesMediaGesturesSwipeRightToLeftChannelDetailsName,
                           description: l10n
                               .messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: context.layout.s4),
+                    FluxerSettingsSubsection(
+                      title: l10n.messagesMediaGesturesSwipeAngleLabel,
+                      description:
+                          l10n.messagesMediaGesturesSwipeAngleDescription,
+                      children: [
+                        FluxerSlider(
+                          defaultValue:
+                              horizontalGesturePrefs.angleDegrees.toDouble(),
+                          value:
+                              horizontalGesturePrefs.angleDegrees.toDouble(),
+                          factoryDefaultValue:
+                              kDefaultHorizontalSwipeAngleDegrees.toDouble(),
+                          minValue: kMinHorizontalSwipeAngleDegrees.toDouble(),
+                          maxValue: kMaxHorizontalSwipeAngleDegrees.toDouble(),
+                          step: 1,
+                          markerLabelWidth: 32,
+                          markers: const <double>[20, 25, 30, 35, 40, 45],
+                          semanticLabel:
+                              l10n.messagesMediaGesturesSwipeAngleLabel,
+                          semanticValue: (double value) => '${value.round()}°',
+                          onMarkerRender: (double value) =>
+                              Text('${value.round()}°'),
+                          onValueRender: (double value) =>
+                              Text('${value.round()}°'),
+                          onValueChange: (double value) =>
+                              horizontalGesturePrefsNotifier.setAngleDegrees(
+                                value.round(),
+                              ),
                         ),
                       ],
                     ),

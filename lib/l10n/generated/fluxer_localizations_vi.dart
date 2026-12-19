@@ -7657,6 +7657,13 @@ class FluxerLocalizationsVi extends FluxerLocalizations {
       'Vuốt một tin nhắn hoặc nhấn vào tiêu đề kênh để mở chi tiết kênh trong bảng bên.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Chỉnh sửa tin nhắn';
 
   @override

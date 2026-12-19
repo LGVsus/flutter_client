@@ -12274,6 +12274,18 @@ abstract class FluxerLocalizations {
   /// **'Swipe a message or tap the channel header to open channel details in a side panel.'**
   String get messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription;
 
+  /// Label for the horizontal swipe angle slider.
+  ///
+  /// In en, this message translates to:
+  /// **'Horizontal swipe angle'**
+  String get messagesMediaGesturesSwipeAngleLabel;
+
+  /// Description for the horizontal swipe angle slider.
+  ///
+  /// In en, this message translates to:
+  /// **'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.'**
+  String get messagesMediaGesturesSwipeAngleDescription;
+
   /// Action label for editing a sent message.
   ///
   /// In en, this message translates to:

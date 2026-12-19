@@ -7709,6 +7709,13 @@ class FluxerLocalizationsPt extends FluxerLocalizations {
       'Deslize uma mensagem ou toque no cabeçalho do canal para abrir os detalhes do canal em um painel lateral.';
 
   @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
+
+  @override
   String get chatMessageEdit => 'Editar mensagem';
 
   @override
@@ -31163,6 +31170,13 @@ class FluxerLocalizationsPtBr extends FluxerLocalizationsPt {
   @override
   String get messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription =>
       'Deslize uma mensagem ou toque no cabeçalho do canal para abrir os detalhes do canal em um painel lateral.';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
+
+  @override
+  String get messagesMediaGesturesSwipeAngleDescription =>
+      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
 
   @override
   String get chatMessageEdit => 'Editar mensagem';

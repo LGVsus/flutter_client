@@ -1,17 +1,20 @@
 import 'package:flutter/gestures.dart';
+import 'package:fluxer_app/shared/gestures/horizontal_swipe_angle.dart';
 
 enum HorizontalClaimDirection { left, right }
-
-const double _kClearHorizontalDominanceRatio = 2;
 
 bool claimsClearHorizontalDrag({
   required Offset deltaFromStart,
   required double slop,
   required Set<HorizontalClaimDirection> directions,
+  double angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
 }) {
   final double dx = deltaFromStart.dx.abs();
   final double dy = deltaFromStart.dy.abs();
-  if (dx < slop || dx <= dy * _kClearHorizontalDominanceRatio) {
+  final double minRatio = horizontalSwipeMinHorizontalToVerticalRatio(
+    angleDegrees,
+  );
+  if (dx < slop || dx <= dy * minRatio) {
     return false;
   }
   final HorizontalClaimDirection way = deltaFromStart.dx < 0
@@ -25,11 +28,13 @@ class DirectionalHorizontalDragRecognizer
   DirectionalHorizontalDragRecognizer({
     required this.directions,
     required this.shouldDefer,
+    this.angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
     super.supportedDevices,
   });
 
   final Set<HorizontalClaimDirection> Function() directions;
   final bool Function(PointerDownEvent event) shouldDefer;
+  final double angleDegrees;
 
   final Map<int, Offset> _initialPositions = <int, Offset>{};
   final Set<int> _resolved = <int>{};
@@ -66,6 +71,7 @@ class DirectionalHorizontalDragRecognizer
           deltaFromStart: delta,
           slop: slop,
           directions: directions(),
+          angleDegrees: angleDegrees,
         )) {
           _resolved.add(event.pointer);
           resolve(GestureDisposition.accepted);

@@ -101,11 +101,73 @@ void main() {
             normalizer: const InstanceEndpointNormalizer(),
           );
 
-      expect(snapshot.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
-      expect(snapshot.gatewayUrl, InstanceConstants.defaultGatewayUrl);
-      expect(snapshot.displayDomain, 'fluxer.com');
+      expect(snapshot.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
+      expect(snapshot.gatewayUrl, InstanceConstants.officialGatewayUrl);
+      expect(
+        snapshot.displayDomain,
+        InstanceConstants.officialInstanceInputUrl,
+      );
       expect(snapshot.termsUrl, InstanceConstants.defaultTermsUrl);
       expect(snapshot.privacyUrl, InstanceConstants.defaultPrivacyUrl);
+    });
+  });
+
+  group('default snapshots', () {
+    test('keeps official Fluxer and the configured default separate', () {
+      final InstanceConfigSnapshot official =
+          InstanceConfigSnapshot.officialDefault();
+      final InstanceConfigSnapshot configured =
+          InstanceConfigSnapshot.defaultInstance();
+
+      expect(official.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
+      expect(official.gatewayUrl, InstanceConstants.officialGatewayUrl);
+      expect(
+        official.displayDomain,
+        InstanceConstants.officialInstanceInputUrl,
+      );
+      expect(configured.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
+      expect(configured.gatewayUrl, InstanceConstants.defaultGatewayUrl);
+      expect(
+        configured.displayDomain,
+        InstanceConstants.defaultInstanceInputUrl,
+      );
+      expect(official.mediaBaseUrl, InstanceEndpoints.defaultMedia);
+      expect(
+        configured.mediaBaseUrl,
+        'https://cachyos-x8664-1.tailc04d34.ts.net/media',
+      );
+      expect(
+        configured.staticCdnBaseUrl,
+        'https://cachyos-x8664-1.tailc04d34.ts.net',
+      );
+    });
+
+    test('uses the configured origin as fallback before well-known loads', () {
+      addTearDown(InstanceEndpoints.resetToDefaults);
+
+      InstanceConfigSnapshot.defaultInstance().apply();
+
+      expect(
+        InstanceEndpoints.media,
+        'https://cachyos-x8664-1.tailc04d34.ts.net/media',
+      );
+      expect(
+        InstanceEndpoints.staticCdn,
+        'https://cachyos-x8664-1.tailc04d34.ts.net',
+      );
+      expect(
+        InstanceEndpoints.invite,
+        'https://cachyos-x8664-1.tailc04d34.ts.net/invite',
+      );
+      expect(
+        InstanceEndpoints.gift,
+        'https://cachyos-x8664-1.tailc04d34.ts.net/gift',
+      );
+      expect(
+        InstanceEndpoints.webApp,
+        'https://cachyos-x8664-1.tailc04d34.ts.net',
+      );
+      expect(InstanceEndpoints.selfHosted, isTrue);
     });
   });
 

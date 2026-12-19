@@ -9691,6 +9691,14 @@
   "@messagesMediaGesturesSwipeRightToLeftChannelDetailsDescription": {
     "description": "Help text for swipe to channel details."
   },
+  "messagesMediaGesturesSwipeAngleLabel": "Horizontal swipe angle",
+  "@messagesMediaGesturesSwipeAngleLabel": {
+    "description": "Label for the horizontal swipe angle slider."
+  },
+  "messagesMediaGesturesSwipeAngleDescription": "How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.",
+  "@messagesMediaGesturesSwipeAngleDescription": {
+    "description": "Description for the horizontal swipe angle slider."
+  },
   "chatMessageEdit": "Edit message",
   "@chatMessageEdit": {
     "description": "Action label for editing a sent message."
@@ -16165,9 +16173,9 @@
   "@instanceUrlHelper": {
     "description": "Helper text explaining official vs self-hosted instance URLs."
   },
-  "resetToDefaultInstance": "Reset to Fluxer",
+  "resetToDefaultInstance": "Reset to default instance",
   "@resetToDefaultInstance": {
-    "description": "Tooltip for the button that resets the instance URL to the official Fluxer instance."
+    "description": "Tooltip for the button that resets the instance URL to the default instance."
   },
   "instanceConnect": "Connect",
   "@instanceConnect": {

@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/api/service_unavailable.dart';
 import 'package:fluxer_app/core/bootstrap/startup_first_frame_gate.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart'
     show FluxerDatabase;
+import 'package:fluxer_app/core/instance/instance_constants.dart';
 import 'package:fluxer_app/core/providers/app/splash_exit_allowed_provider.dart';
 import 'package:fluxer_app/core/providers/app/startup_provider.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -405,7 +406,10 @@ void main() {
     await tester.pump();
 
     expect(find.text(testL10n.profileTabMenuSwitchAccounts), findsOneWidget);
-    expect(find.text('fluxer.com'), findsOneWidget);
+    expect(
+      find.text(InstanceConstants.defaultInstanceInputUrl),
+      findsOneWidget,
+    );
     await releaseTestWidgetTree(tester);
   });
 

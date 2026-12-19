@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
@@ -97,6 +98,108 @@ class MeshGroup {
   final List<MeshGroupMember> members;
 }
 
+const int meshAttachmentDefaultChunkBytes = 256 * 1024;
+const int meshAttachmentMaxBytes = 16 * 1024 * 1024;
+const int meshAttachmentMaxTotalBytes = 32 * 1024 * 1024;
+const int meshAttachmentMaxCount = 10;
+
+class MeshAttachment {
+  const MeshAttachment({
+    required this.id,
+    required this.filename,
+    required this.contentType,
+    required this.size,
+    required this.sha256,
+    required this.chunkSize,
+    required this.chunkCount,
+    this.description,
+    this.placeholder,
+    this.width,
+    this.height,
+    this.durationMs,
+    this.waveform,
+    this.flags = 0,
+  });
+
+  factory MeshAttachment.fromMap(Map<Object?, Object?> map) {
+    return MeshAttachment(
+      id: _asString(map['id']),
+      filename: _asString(map['filename']),
+      contentType: _asString(map['content_type']),
+      size: _asInt(map['size']),
+      sha256: _asString(map['sha256']),
+      chunkSize: _asInt(map['chunk_size']),
+      chunkCount: _asInt(map['chunk_count']),
+      description: _asStringOrNull(map['description']),
+      placeholder: _asStringOrNull(map['placeholder']),
+      width: _asIntOrNull(map['width']),
+      height: _asIntOrNull(map['height']),
+      durationMs: _asIntOrNull(map['duration_ms']),
+      waveform: _asStringOrNull(map['waveform']),
+      flags: _asIntOrNull(map['flags']) ?? 0,
+    );
+  }
+
+  final String id;
+  final String filename;
+  final String contentType;
+  final int size;
+  final String sha256;
+  final int chunkSize;
+  final int chunkCount;
+  final String? description;
+  final String? placeholder;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+  final String? waveform;
+  final int flags;
+}
+
+class MeshOutgoingAttachment {
+  const MeshOutgoingAttachment({
+    required this.filename,
+    required this.contentType,
+    required this.data,
+    this.description,
+    this.placeholder,
+    this.width,
+    this.height,
+    this.durationMs,
+    this.waveform,
+    this.flags = 0,
+    this.chunkSize = meshAttachmentDefaultChunkBytes,
+  });
+
+  final String filename;
+  final String contentType;
+  final Uint8List data;
+  final String? description;
+  final String? placeholder;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+  final String? waveform;
+  final int flags;
+  final int chunkSize;
+}
+
+class MeshAttachmentStatus {
+  const MeshAttachmentStatus({required this.receivedChunks, required this.chunkCount});
+
+  factory MeshAttachmentStatus.fromMap(Map<Object?, Object?> map) {
+    return MeshAttachmentStatus(
+      receivedChunks: _asInt(map['received_chunks']),
+      chunkCount: _asInt(map['chunk_count']),
+    );
+  }
+
+  final int receivedChunks;
+  final int chunkCount;
+
+  bool get isComplete => receivedChunks == chunkCount;
+}
+
 class MeshMessage {
   const MeshMessage({
     required this.eventId,
@@ -113,6 +216,7 @@ class MeshMessage {
     required this.contentEventId,
     required this.deletedAt,
     required this.deleteEventId,
+    this.attachments = const <MeshAttachment>[],
   });
 
   factory MeshMessage.fromMap(Map<Object?, Object?> map) {
@@ -131,6 +235,9 @@ class MeshMessage {
       contentEventId: _asString(map['content_event_id']),
       deletedAt: _asStringOrNull(map['deleted_at']),
       deleteEventId: _asStringOrNull(map['delete_event_id']),
+      attachments: _asListOrEmpty(map['attachments'])
+          .map((Object? attachment) => MeshAttachment.fromMap(_asMap(attachment)))
+          .toList(growable: false),
     );
   }
 
@@ -148,6 +255,7 @@ class MeshMessage {
   final String contentEventId;
   final String? deletedAt;
   final String? deleteEventId;
+  final List<MeshAttachment> attachments;
 
   bool get isDeleted => deletedAt != null;
 }
@@ -462,10 +570,29 @@ Future<void> acceptMeshGroupInvite({required String inviteJson}) async {
 Future<MeshMessage> createMeshMessage({
   required String spaceId,
   required String content,
+  List<MeshOutgoingAttachment> attachments = const <MeshOutgoingAttachment>[],
 }) async {
   final Object? result = await _invoke<Object?>('createMessage', <String, Object?>{
     'space_id': spaceId,
     'content': content,
+    if (attachments.isNotEmpty)
+      'attachments': attachments
+          .map(
+            (MeshOutgoingAttachment attachment) => <String, Object?>{
+              'filename': attachment.filename,
+              'content_type': attachment.contentType,
+              'data': attachment.data,
+              'description': attachment.description,
+              'placeholder': attachment.placeholder,
+              'width': attachment.width,
+              'height': attachment.height,
+              'duration_ms': attachment.durationMs,
+              'waveform': attachment.waveform,
+              'flags': attachment.flags,
+              'chunk_size': attachment.chunkSize,
+            },
+          )
+          .toList(growable: false),
   });
   return MeshMessage.fromMap(_asMap(result));
 }
@@ -477,6 +604,27 @@ Future<List<MeshMessage>> listMeshMessages({required String spaceId}) async {
   return _asList(result)
       .map((Object? message) => MeshMessage.fromMap(_asMap(message)))
       .toList(growable: false);
+}
+
+Future<MeshAttachmentStatus> getMeshAttachmentStatus({
+  required String messageEventId,
+  required String attachmentId,
+}) async {
+  final Object? result = await _invoke<Object?>('attachmentStatus', <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+  });
+  return MeshAttachmentStatus.fromMap(_asMap(result));
+}
+
+Future<Uint8List?> getMeshAttachmentData({
+  required String messageEventId,
+  required String attachmentId,
+}) {
+  return _invoke<Uint8List?>('getAttachmentData', <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+  });
 }
 
 Future<MeshPublishSummary> publishPendingMeshEvents() async {
@@ -493,6 +641,13 @@ Future<MeshPullSummary> pullMeshOrigin({required String origin}) async {
 
 Future<MeshSyncSummary> syncMeshNode({List<String>? origins}) async {
   final Object? result = await _invoke<Object?>('sync', <String, Object?>{
+    if (origins != null) 'origins': origins,
+  });
+  return MeshSyncSummary.fromMap(_asMap(result));
+}
+
+Future<MeshSyncSummary> miniSyncMeshNode({List<String>? origins}) async {
+  final Object? result = await _invoke<Object?>('miniSync', <String, Object?>{
     if (origins != null) 'origins': origins,
   });
   return MeshSyncSummary.fromMap(_asMap(result));
@@ -529,6 +684,13 @@ List<Object?> _asList(Object? value) {
     return value;
   }
   throw const FormatException('Expected a list');
+}
+
+List<Object?> _asListOrEmpty(Object? value) {
+  if (value == null) {
+    return const <Object?>[];
+  }
+  return _asList(value);
 }
 
 String _asString(Object? value) {

@@ -17,9 +17,12 @@ void main() {
       final InstanceConfigSnapshot? migrated = migrator
           .migrateOfficialSnapshotIfNeeded(legacy);
       expect(migrated, isNotNull);
-      expect(migrated!.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
-      expect(migrated.gatewayUrl, InstanceConstants.defaultGatewayUrl);
-      expect(migrated.displayDomain, InstanceConstants.defaultInstanceInputUrl);
+      expect(migrated!.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
+      expect(migrated.gatewayUrl, InstanceConstants.officialGatewayUrl);
+      expect(
+        migrated.displayDomain,
+        InstanceConstants.officialInstanceInputUrl,
+      );
       expect(migrated.wellKnown, isNull);
     });
 
@@ -33,7 +36,7 @@ void main() {
           .migrateOfficialSnapshotIfNeeded(legacy);
       expect(migrated, isNotNull);
       expect(migrated!.apiBaseUrl, InstanceConstants.canaryApiBaseUrl);
-      expect(migrated.gatewayUrl, InstanceConstants.defaultGatewayUrl);
+      expect(migrated.gatewayUrl, InstanceConstants.officialGatewayUrl);
       expect(migrated.displayDomain, InstanceConstants.canaryInstanceInputUrl);
     });
 
@@ -48,7 +51,7 @@ void main() {
         final InstanceConfigSnapshot? migrated = migrator
             .migrateOfficialSnapshotIfNeeded(legacy);
         expect(migrated, isNotNull);
-        expect(migrated!.apiBaseUrl, InstanceConstants.defaultApiBaseUrl);
+        expect(migrated!.apiBaseUrl, InstanceConstants.officialApiBaseUrl);
       },
     );
 
@@ -72,14 +75,14 @@ void main() {
     test('rewrites legacy secure-storage api base url', () {
       expect(
         migrator.migrateOfficialApiBaseUrlIfNeeded('https://api.fluxer.app/v1'),
-        InstanceConstants.defaultApiBaseUrl,
+        InstanceConstants.officialApiBaseUrl,
       );
     });
 
     test('ignores current api base url', () {
       expect(
         migrator.migrateOfficialApiBaseUrlIfNeeded(
-          InstanceConstants.defaultApiBaseUrl,
+          InstanceConstants.officialApiBaseUrl,
         ),
         isNull,
       );
@@ -90,7 +93,7 @@ void main() {
     test('maps fluxer.app to fluxer.com', () {
       expect(
         migrator.migrateOfficialRecentDomainIfNeeded('fluxer.app'),
-        InstanceConstants.defaultInstanceInputUrl,
+        InstanceConstants.officialInstanceInputUrl,
       );
     });
 

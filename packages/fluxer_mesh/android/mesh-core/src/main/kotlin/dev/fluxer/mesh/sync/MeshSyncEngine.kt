@@ -69,6 +69,11 @@ data class MeshSyncSummary(
 	val ok: Boolean get() = publish.error == null && pulls.all { it.error == null }
 }
 
+enum class MeshSyncMode {
+	FULL,
+	MINI,
+}
+
 data class MeshInboxRetrySummary(
 	val attempts: Int,
 	val applied: Int,
@@ -399,18 +404,44 @@ class MeshSyncEngine(
 		content: String,
 		epoch: Long? = null,
 		replyTo: String? = null,
+		attachments: List<MeshOutgoingAttachment> = emptyList(),
 	): SignedMeshEvent {
 		requireActiveLocalMember(spaceId)
+		val preparedAttachments = prepareMeshAttachments(attachments)
 		val now = timestamp(clock())
 		val contentJson = buildMessageCreateContent(
 			author = MeshAuthor(userId, identity.nodeId),
 			content = content,
 			createdAt = now,
 			replyTo = replyTo,
+			attachments = preparedAttachments,
 		)
 		validateOutgoingContent(contentJson)
-		return appendLocalEvent(spaceId, epoch, now, contentJson)
+		val event = appendLocalEvent(spaceId, epoch, now, contentJson)
+		for ((attachment, draft) in preparedAttachments.zip(attachments)) {
+			for (index in 0 until attachment.chunkCount) {
+				val start = index * attachment.chunkSize
+				val end = minOf(start + attachment.chunkSize, draft.data.size)
+				val chunkJson = buildAttachmentChunkContent(
+					author = MeshAuthor(userId, identity.nodeId),
+					attachmentId = attachment.id,
+					messageEventId = event.eventId,
+					index = index,
+					data = draft.data.copyOfRange(start, end),
+					createdAt = now,
+				)
+				validateOutgoingContent(chunkJson)
+				appendLocalEvent(spaceId, event.epoch, now, chunkJson)
+			}
+		}
+		return event
 	}
+
+	fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray? =
+		store.getAttachmentData(messageEventId, attachmentId)
+
+	fun attachmentReceivedChunks(messageEventId: String, attachmentId: String): Int =
+		store.attachmentReceivedChunks(messageEventId, attachmentId)
 
 	fun editMessage(messageEventId: String, content: String): SignedMeshEvent {
 		val message = store.getMessage(messageEventId)
@@ -521,7 +552,7 @@ class MeshSyncEngine(
 
 	fun requeueOutbox(eventId: String): Boolean = store.resetOutboxRetry(eventId)
 
-	fun pullOrigin(origin: String): MeshPullSummary {
+	fun pullOrigin(origin: String, mode: MeshSyncMode = MeshSyncMode.FULL): MeshPullSummary {
 		var applied = 0
 		var duplicates = 0
 		var deferred = 0
@@ -618,6 +649,14 @@ class MeshSyncEngine(
 						MeshSyncError.Protocol("decrypt_failed", "${error.code}: ${error.message}"),
 					)
 				}
+				if (
+					mode == MeshSyncMode.MINI &&
+					(content.values["type"] as? JsonValue.Str)?.value == "attachment.chunk"
+				) {
+					deferred += 1
+					store.setCursor(origin, event.seq)
+					continue
+				}
 				val ingest = try {
 					store.ingestRemoteEvent(event, content)
 				} catch (error: MeshStoreConflictException) {
@@ -648,7 +687,7 @@ class MeshSyncEngine(
 				is MeshRelayResult.Failed -> return fail(MeshSyncError.Relay(ack.error))
 			}
 		}
-		if (store.inboxSize() > 0) retryInbox()
+		if (mode == MeshSyncMode.FULL && store.inboxSize() > 0) retryInbox()
 		return MeshPullSummary(
 			origin = origin,
 			applied = applied,
@@ -830,14 +869,29 @@ class MeshSyncEngine(
 		)
 	}
 
-	fun sync(origins: List<String>? = null): MeshSyncSummary {
-		val publish = publishPending()
+	fun sync(
+		origins: List<String>? = null,
+		mode: MeshSyncMode = MeshSyncMode.FULL,
+	): MeshSyncSummary {
+		val publish =
+			if (mode == MeshSyncMode.FULL) {
+				publishPending()
+			} else {
+				MeshPublishSummary(
+					accepted = 0,
+					duplicates = 0,
+					remaining = store.outboxSize(),
+				)
+			}
 		val targets = (origins ?: store.listKnownNodeIds())
 			.filter { it != identity.nodeId }
 			.distinct()
-		val pulls = targets.map { pullOrigin(it) }
+		val pulls = targets.map { pullOrigin(it, mode) }
 		return MeshSyncSummary(publish = publish, pulls = pulls)
 	}
+
+	fun miniSync(origins: List<String>? = null): MeshSyncSummary =
+		sync(origins = origins, mode = MeshSyncMode.MINI)
 
 	private fun extractInboundGroupKey(
 		event: SignedMeshEvent,
