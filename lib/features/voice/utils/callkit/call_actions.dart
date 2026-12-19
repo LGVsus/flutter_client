@@ -117,6 +117,7 @@ Future<StartDirectVoiceCallResult> startDirectVoiceCall(
       outboundRingRecipients: outboundRingRecipients,
       initialSelfVideo: startWithVideo,
       startP2p: startP2p,
+      p2pStartResolved: true,
     );
     if (result != VoiceJoinResult.succeeded) {
       return (

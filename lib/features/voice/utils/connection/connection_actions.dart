@@ -11,6 +11,7 @@ import 'package:fluxer_app/core/providers/gateway/connection_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/channels/domain/channel.dart';
+import 'package:fluxer_app/features/dm/providers/dm_view_model.dart';
 import 'package:fluxer_app/features/mature_content/utils/channel_gate_navigator.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/voice_settings_provider.dart';
@@ -29,6 +30,7 @@ import 'package:fluxer_app/features/voice/utils/e2ee/p2p_mode.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/utils/api_error_presentation.dart';
+import 'package:fluxer_app/shared/utils/chat_context_utils.dart';
 import 'package:fluxer_dart/gateway.dart';
 
 const Duration _kOtherDeviceDisconnectTimeout = Duration(seconds: 3);
@@ -195,6 +197,22 @@ int _otherVoiceConnectionCount({
   );
 }
 
+bool _isWithinP2pCallSize({
+  required ProviderContainer container,
+  required String? guildId,
+  required String channelId,
+}) {
+  if (guildId != null && guildId.isNotEmpty) {
+    return true;
+  }
+  final dm = findDmById(
+    container.read(dmViewModelProvider).conversations,
+    channelId,
+  );
+  return dm == null ||
+      dm.recipientCount <= container.read(voiceP2pMaxParticipantsProvider);
+}
+
 Future<bool?> _resolveJoinP2p({
   required ProviderContainer container,
   required BuildContext? context,
@@ -202,6 +220,7 @@ Future<bool?> _resolveJoinP2p({
   required String channelId,
   required Channel? channel,
   required bool startP2p,
+  required bool p2pStartResolved,
 }) async {
   if (startP2p) {
     return true;
@@ -210,11 +229,35 @@ Future<bool?> _resolveJoinP2p({
     voiceChannelModeForProvider(guildId: guildId, channelId: channelId),
   );
   final bool pinned = channel?.rtcP2p ?? false;
+  final bool p2pEnabled = container.read(voiceP2pEnabledProvider);
+  final bool canOfferP2pStart =
+      !p2pStartResolved &&
+      mode == VoiceChannelMode.empty &&
+      !pinned &&
+      p2pEnabled &&
+      !(channel?.type.isStage ?? false) &&
+      _isWithinP2pCallSize(
+        container: container,
+        guildId: guildId,
+        channelId: channelId,
+      );
+  if (canOfferP2pStart) {
+    final BuildContext? modalContext = _modalContext(context);
+    if (modalContext == null) {
+      return null;
+    }
+    final VoiceP2pStartChoice? choice = await showVoiceP2pStartSheet(
+      modalContext,
+      allowStandard: true,
+    );
+    if (choice == null) {
+      return null;
+    }
+    return choice == VoiceP2pStartChoice.p2p;
+  }
   final bool needsAgreement =
       mode == VoiceChannelMode.p2p ||
-      (mode == VoiceChannelMode.empty &&
-          pinned &&
-          container.read(voiceP2pEnabledProvider));
+      (mode == VoiceChannelMode.empty && pinned && p2pEnabled);
   if (!needsAgreement) {
     return false;
   }
@@ -229,9 +272,13 @@ Future<bool?> _resolveJoinP2p({
             channelId: channelId,
           ) >=
           container.read(voiceP2pMaxParticipantsProvider)) {
+    final FluxerLocalizations l10n = FluxerLocalizations.of(modalContext);
     await _showVoiceJoinFailedModal(
       modalContext,
-      message: FluxerLocalizations.of(modalContext).voiceChannelFullError,
+      message: pinned
+          ? l10n.voiceChannelFullError
+          : '${l10n.voiceChannelFullError}\n\n'
+                '${l10n.voiceP2pSwitchToStandardDescription}',
     );
     return null;
   }
@@ -263,6 +310,7 @@ Future<VoiceJoinResult> joinVoiceChannelWithConfirmation({
   bool initialSelfDeaf = false,
   bool initialSelfVideo = false,
   bool startP2p = false,
+  bool p2pStartResolved = false,
   bool skipConfirmation = false,
 }) async {
   final ProviderContainer? container = _providerContainer(context);
@@ -309,6 +357,7 @@ Future<VoiceJoinResult> joinVoiceChannelWithConfirmation({
     channelId: channelId,
     channel: channel,
     startP2p: startP2p,
+    p2pStartResolved: p2pStartResolved,
   );
   if (p2p == null) {
     return VoiceJoinResult.cancelled;

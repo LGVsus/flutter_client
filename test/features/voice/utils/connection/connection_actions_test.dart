@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxer_app/core/experiments/experiments_provider.dart';
 import 'package:fluxer_app/core/gateway/providers/event_providers.dart';
 import 'package:fluxer_app/core/platform/fluxer_platform.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
@@ -202,6 +203,56 @@ void main() {
         expect(voiceSession.lastForceJoin, isFalse);
       },
     );
+
+    testWidgets('offers P2P first when starting an empty call', (
+      WidgetTester tester,
+    ) async {
+      final _RecordingGateway gateway = _RecordingGateway();
+      final _RecordingVoiceSession voiceSession = _RecordingVoiceSession();
+      addTearDown(gateway.dispose);
+
+      await _pumpJoinHarness(
+        tester,
+        gateway: gateway,
+        voiceSession: voiceSession,
+        p2pEnabled: true,
+      );
+
+      await tester.tap(find.text('Join'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Start in P2P mode?'), findsOneWidget);
+      await tester.tap(find.text('Start in P2P mode'));
+      await tester.pumpAndSettle();
+
+      expect(voiceSession.connectCallCount, 1);
+      expect(voiceSession.lastP2p, isTrue);
+    });
+
+    testWidgets('can choose a standard call from the P2P start sheet', (
+      WidgetTester tester,
+    ) async {
+      final _RecordingGateway gateway = _RecordingGateway();
+      final _RecordingVoiceSession voiceSession = _RecordingVoiceSession();
+      addTearDown(gateway.dispose);
+
+      await _pumpJoinHarness(
+        tester,
+        gateway: gateway,
+        voiceSession: voiceSession,
+        p2pEnabled: true,
+      );
+
+      await tester.tap(find.text('Join'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Start in P2P mode?'), findsOneWidget);
+      await tester.tap(find.text('Start standard call'));
+      await tester.pumpAndSettle();
+
+      expect(voiceSession.connectCallCount, 1);
+      expect(voiceSession.lastP2p, isFalse);
+    });
 
     testWidgets('cancel leaves voice and sends no disconnect', (
       WidgetTester tester,
@@ -472,6 +523,7 @@ Future<void> _pumpJoinHarness(
   void Function(WidgetRef ref)? onRefCaptured,
   void Function(WidgetRef ref, BuildContext branchContext)? onJoinPressed,
   MatureContentGateReason gateReason = MatureContentGateReason.none,
+  bool p2pEnabled = false,
 }) async {
   final GlobalKey<NavigatorState> branchKey =
       branchNavigatorKey ?? GlobalKey<NavigatorState>();
@@ -484,6 +536,8 @@ Future<void> _pumpJoinHarness(
         gatewayConnectionProvider.overrideWithValue(gateway),
         currentUserIdProvider.overrideWithValue(_userId),
         voiceSessionProvider.overrideWith(() => voiceSession),
+        voiceP2pEnabledProvider.overrideWithValue(p2pEnabled),
+        voiceP2pMaxParticipantsProvider.overrideWithValue(4),
         matureContentAgreementsProvider.overrideWith(_LoadedAgreements.new),
         channelListViewModelProvider.overrideWith(_NoOpChannelList.new),
         guildListViewModelProvider.overrideWith(_FakeGuildList.new),
@@ -569,6 +623,8 @@ class _RecordingVoiceSession extends VoiceSession {
   int connectCallCount = 0;
   @visibleForTesting
   bool? lastForceJoin;
+  @visibleForTesting
+  bool? lastP2p;
 
   @override
   VoiceSessionState build() => _initialState;
@@ -589,6 +645,7 @@ class _RecordingVoiceSession extends VoiceSession {
   }) async {
     connectCallCount++;
     lastForceJoin = forceJoin;
+    lastP2p = p2p;
     return true;
   }
 }

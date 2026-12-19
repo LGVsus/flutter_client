@@ -21,6 +21,7 @@ env:
 
 jobs:
   roll:
+    if: ${{ github.repository == 'fluxerapp/flutter_client' }}
     name: Roll year.month
     runs-on: ubuntu-24.04
     timeout-minutes: 10

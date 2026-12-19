@@ -27,6 +27,7 @@ env:
 
 jobs:
   synchronise:
+    if: ${{ github.repository == 'fluxerapp/flutter_client' }}
     name: Synchronise
     runs-on: ubuntu-24.04
     timeout-minutes: 10

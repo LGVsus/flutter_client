@@ -97,6 +97,7 @@ Future<void> executeAcceptIncomingVoiceCall(
       guildId: guildIdForJoin,
       channelId: channelId,
       channel: channel,
+      p2pStartResolved: true,
     );
     if (result == VoiceJoinResult.failed) {
       _showIncomingVoiceJoinErrorToast(ref.container, l10n);
