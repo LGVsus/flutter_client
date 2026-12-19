@@ -31,7 +31,7 @@ class SwipeToReply extends StatefulWidget {
     required this.onReply,
     this.onEdit,
     this.enabled = true,
-    this.angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
+    this.angleDegrees = kDefaultHorizontalSwipeAngleDegreesDouble,
     super.key,
   });
 

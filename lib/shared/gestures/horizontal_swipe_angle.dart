@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 const int kMinHorizontalSwipeAngleDegrees = 20;
 const int kDefaultHorizontalSwipeAngleDegrees = 35;
+const double kDefaultHorizontalSwipeAngleDegreesDouble = 35;
 const int kMaxHorizontalSwipeAngleDegrees = 45;
 
 int clampHorizontalSwipeAngleDegrees(int degrees) {

@@ -8,7 +8,7 @@ class ChatListKeyboardDismiss extends StatefulWidget {
   const ChatListKeyboardDismiss({
     required this.child,
     this.onDismissPanels,
-    this.angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
+    this.angleDegrees = kDefaultHorizontalSwipeAngleDegreesDouble,
     super.key,
   });
 

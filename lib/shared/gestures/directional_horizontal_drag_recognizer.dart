@@ -7,7 +7,7 @@ bool claimsClearHorizontalDrag({
   required Offset deltaFromStart,
   required double slop,
   required Set<HorizontalClaimDirection> directions,
-  double angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
+  double angleDegrees = kDefaultHorizontalSwipeAngleDegreesDouble,
 }) {
   final double dx = deltaFromStart.dx.abs();
   final double dy = deltaFromStart.dy.abs();
@@ -28,7 +28,7 @@ class DirectionalHorizontalDragRecognizer
   DirectionalHorizontalDragRecognizer({
     required this.directions,
     required this.shouldDefer,
-    this.angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
+    this.angleDegrees = kDefaultHorizontalSwipeAngleDegreesDouble,
     super.supportedDevices,
   });
 

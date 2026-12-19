@@ -110,7 +110,7 @@ Map<Type, GestureRecognizerFactory> horizontalRevealDragGestures({
   required bool Function(PointerDownEvent) shouldDefer,
   required void Function(double deltaDx) onDragUpdate,
   required void Function(DragEndDetails details) onDragEnd,
-  double angleDegrees = kDefaultHorizontalSwipeAngleDegrees,
+  double angleDegrees = kDefaultHorizontalSwipeAngleDegreesDouble,
 }) {
   return <Type, GestureRecognizerFactory>{
     DirectionalHorizontalDragRecognizer:
