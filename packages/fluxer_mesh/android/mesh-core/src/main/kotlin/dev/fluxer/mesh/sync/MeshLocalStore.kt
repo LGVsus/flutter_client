@@ -90,4 +90,6 @@ interface MeshLocalStore {
 	fun getGroup(spaceId: String): MeshGroup?
 	fun listGroups(): List<MeshGroup>
 	fun listEvents(): List<SignedMeshEvent>
+
+	fun close() {}
 }

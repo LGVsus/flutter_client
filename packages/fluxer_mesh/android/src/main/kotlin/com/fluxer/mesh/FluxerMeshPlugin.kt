@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var channel: MethodChannel? = null
@@ -31,9 +32,18 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel?.setMethodCallHandler(null)
         channel = null
-        executor?.shutdownNow()
+        val oldExecutor = executor
+        val oldController = controller
         executor = null
         controller = null
+        if (oldExecutor != null) {
+            try {
+                oldExecutor.execute { oldController?.close() }
+            } catch (_: RejectedExecutionException) {
+                oldController?.close()
+            }
+            oldExecutor.shutdown()
+        }
     }
 
     override fun onMethodCall(

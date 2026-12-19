@@ -170,6 +170,22 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 	override fun ingestRemoteEvent(event: SignedMeshEvent, content: JsonValue.Obj): MeshIngestResult =
 		ingest(event, content).first
 
+	fun restoreEvent(event: SignedMeshEvent, content: JsonValue.Obj) {
+		ingest(event, content)
+	}
+
+	fun restoreOutboxState(eventId: String, attempts: Int, nextAttemptAtMs: Long) {
+		require(attempts >= 0) { "Outbox attempts must be non-negative" }
+		require(nextAttemptAtMs >= 0L) { "Outbox next attempt must be non-negative" }
+		val event = eventsById[eventId]
+			?: throw MeshStoreConflictException("Unknown outbox event $eventId")
+		outbox[eventId] = OutboxRecord(
+			event = event,
+			attempts = attempts,
+			nextAttemptAtMs = nextAttemptAtMs,
+		)
+	}
+
 	private fun ingest(event: SignedMeshEvent, content: JsonValue.Obj): Pair<MeshIngestResult, Boolean> {
 		val eventHash = meshEventHash(event)
 		val existingById = eventsById[event.eventId]

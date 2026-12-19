@@ -16,7 +16,7 @@ import dev.fluxer.mesh.json.MeshJson
 import dev.fluxer.mesh.relay.MeshRelayClient
 import dev.fluxer.mesh.relay.MeshRelayError
 import dev.fluxer.mesh.relay.MeshRelayResult
-import dev.fluxer.mesh.sync.InMemoryMeshLocalStore
+import dev.fluxer.mesh.sync.MeshLocalStore
 import dev.fluxer.mesh.sync.MeshGroup
 import dev.fluxer.mesh.sync.MeshGroupMember
 import dev.fluxer.mesh.sync.MeshInboxRetrySummary
@@ -36,12 +36,13 @@ class MeshCallException(
 class MeshNodeController(
     context: Context,
 ) {
-    private val vault = MeshIdentityVault(context)
+    private val appContext = context.applicationContext
+    private val vault = MeshIdentityVault(appContext)
     private var userId: String? = null
     private var relayUrl: String? = null
     private var identity: MeshSigningIdentity? = null
     private var encryptionIdentity: MeshEncryptionIdentity? = null
-    private var store: InMemoryMeshLocalStore? = null
+    private var store: MeshLocalStore? = null
     private var engine: MeshSyncEngine? = null
 
     fun initialize(
@@ -110,7 +111,7 @@ class MeshNodeController(
                 publicKeyBase64Url = stored.encryptionPublicKey,
                 privateKeyBase64Url = stored.encryptionPrivateKey,
             )
-        val newStore = InMemoryMeshLocalStore()
+        val newStore = PersistentMeshLocalStore.open(appContext, normalizedUserId)
         val newEngine =
             MeshSyncEngine(
                 identity = signingIdentity,
@@ -119,12 +120,14 @@ class MeshNodeController(
                 relay = MeshRelayClient(signingIdentity, HttpMeshRelayTransport(normalizedRelayUrl)),
                 encryptionIdentity = encryption,
             )
+        val previousStore = store
         userId = normalizedUserId
         relayUrl = normalizedRelayUrl
         identity = signingIdentity
         encryptionIdentity = encryption
         store = newStore
         engine = newEngine
+        previousStore?.close()
         return identityMap(signingIdentity, encryption)
     }
 
@@ -220,10 +223,20 @@ class MeshNodeController(
     fun retryInbox(limit: Int): Map<String, Any?> =
         inboxRetrySummaryMap(requireEngine().retryInbox(limit))
 
+    fun close() {
+        engine = null
+        store?.close()
+        store = null
+        identity = null
+        encryptionIdentity = null
+        userId = null
+        relayUrl = null
+    }
+
     private fun requireEngine(): MeshSyncEngine =
         engine ?: throw MeshCallException("not_initialized", "Call initialize before using mesh")
 
-    private fun requireStore(): InMemoryMeshLocalStore =
+    private fun requireStore(): MeshLocalStore =
         store ?: throw MeshCallException("not_initialized", "Call initialize before using mesh")
 
     private fun requireIdentity(): MeshSigningIdentity =

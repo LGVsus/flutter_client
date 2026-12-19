@@ -76,6 +76,22 @@ class MeshRuntime {
         return;
       }
       debugPrint('[FluxerMesh] Initialized node=${identity.nodeId}');
+      try {
+        final MeshNodeStatus status = await getMeshNodeStatus();
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        debugPrint(
+          '[FluxerMesh] Store groups=${status.groupCount} '
+          'events=${status.eventCount} outbox=${status.outboxSize} '
+          'inbox=${status.inboxSize}',
+        );
+      } on Object catch (error) {
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        _warn('Status failed: ${_describeError(error)}');
+      }
 
       final String registrationSecret = MeshConfig.registrationSecret;
       if (registrationSecret.isEmpty) {
