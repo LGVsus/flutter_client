@@ -1,4 +1,4 @@
-name: Android Mesh Debug Build
+name: Android Mesh Profile Build
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build-debug:
-    name: Build canary OSS debug APK
+    name: Build canary OSS profile APK
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -95,9 +95,9 @@ jobs:
       - name: Run build_runner
         run: dart run build_runner build
 
-      - name: Build canary OSS debug APK
+      - name: Build canary OSS profile APK
         run: |
-          flutter build apk --debug \
+          flutter build apk --profile \
             --flavor canaryUnifiedpush \
             --build-number 1 \
             --dart-define-from-file=tool/dart_defines/canary.json \
@@ -105,9 +105,9 @@ jobs:
             --dart-define=BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --dart-define=CANARY_NUMBER=1
 
-      - name: Upload debug APK
+      - name: Upload profile APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: mesh-canary-debug-apk
+          name: mesh-canary-profile-apk
           path: build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error

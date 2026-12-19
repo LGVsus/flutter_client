@@ -178,8 +178,12 @@ class ChatExpressionExpandableSheetState
   void dispose() {
     _closeTimer?.cancel();
     if (_isClosing) {
-      _closingSlot?.clearHeldSlotHeight();
-      _closingPanel?.reset();
+      final BottomInputSlot? closingSlot = _closingSlot;
+      final ComposerPanelClosing? closingPanel = _closingPanel;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        closingSlot?.clearHeldSlotHeight();
+        closingPanel?.reset();
+      });
     }
     _searchFocusNode
       ..removeListener(_onSearchFocusChanged)
