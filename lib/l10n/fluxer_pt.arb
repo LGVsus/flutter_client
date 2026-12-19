@@ -19843,5 +19843,25 @@
     "giftInventorySendSeveral": "Enviar vários",
     "@giftInventorySendSeveral": {
         "description": "Button on a gift length in the gift list. Opens the send dialog to make links for several gifts at once."
+    },
+    "meshSyncSyncing": "Syncing mesh data…",
+    "@meshSyncSyncing": {
+        "description": "Tooltip shown while the offline mesh node is synchronizing data."
+    },
+    "meshSyncOutOfSync": "Mesh is out of sync",
+    "@meshSyncOutOfSync": {
+        "description": "Tooltip shown when offline mesh data could not finish synchronizing."
+    },
+    "meshTransferTooltip": "Mesh data sent: {sent} · received: {received}",
+    "@meshTransferTooltip": {
+        "description": "Tooltip summarizing the amount of mesh data sent and received for a user.",
+        "placeholders": {
+            "sent": {
+                "type": "String"
+            },
+            "received": {
+                "type": "String"
+            }
+        }
     }
 }

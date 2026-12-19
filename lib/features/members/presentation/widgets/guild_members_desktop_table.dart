@@ -21,6 +21,7 @@ import 'package:fluxer_app/features/members/providers/guild_roles_provider.dart'
 import 'package:fluxer_app/features/members/utils/guild_members_formatting.dart';
 import 'package:fluxer_app/features/members/utils/guild_members_search_request_builder.dart';
 import 'package:fluxer_app/features/profile/presentation/user_profile_sheet.dart';
+import 'package:fluxer_app/features/shell/presentation/widgets/mesh_transfer_badge.dart';
 import 'package:fluxer_app/features/ui/action_menu/context_menu_widgets.dart';
 import 'package:fluxer_app/features/ui/animation/animation_controller_visibility_extension.dart';
 import 'package:fluxer_app/features/ui/input/fluxer_clipboard_scope.dart';
@@ -1000,6 +1001,10 @@ class _MembersDesktopTableRow extends ConsumerWidget {
                       ),
                     ],
                   ),
+                ),
+                MeshUserTransferBadge(
+                  userId: member.userId,
+                  compact: true,
                 ),
               ],
             ),

@@ -10,6 +10,8 @@ import 'package:fluxer_app/features/ui/avatar/fluxer_avatar.dart';
 import 'package:fluxer_app/features/ui/voice/channel_join_button.dart';
 import 'package:fluxer_app/features/voice/presentation/widgets/e2ee_indicator.dart';
 import 'package:fluxer_app/features/voice/presentation/widgets/join_empty_state.dart';
+import 'package:fluxer_app/features/voice/providers/join_eligibility_provider.dart';
+import 'package:fluxer_app/features/voice/session_errors.dart';
 import 'package:fluxer_app/features/voice/utils/connection/connection_actions.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -36,7 +38,21 @@ class VoiceCallJoinEmptyState extends ConsumerWidget {
     final String headline = dm == null
         ? l10n.dmVoiceFullscreenTitle
         : dmConversationDisplayName(l10n, dm);
-    final bool canJoinVoice = dm != null && canStartDmCall(dm);
+    final VoiceJoinEligibility? joinEligibility = ref
+        .watch(voiceJoinEligibilityProvider(channelId))
+        .value;
+    final bool canStartCall = dm != null && canStartDmCall(dm);
+    final bool canJoinVoice =
+        canStartCall && (joinEligibility?.canJoin ?? true);
+    final String? blockedMessage = !canStartCall
+        ? l10n.directVoiceCallNotEligible
+        : joinEligibility == null
+        ? null
+        : resolveVoiceJoinBlockedMessage(
+            joinEligibility,
+            l10n,
+            directCall: true,
+          );
 
     return VoiceJoinEmptyState(
       childBuilder: (VoiceJoinEmptyLayout layout) => <Widget>[
@@ -45,6 +61,8 @@ class VoiceCallJoinEmptyState extends ConsumerWidget {
           child: _buildMarkChild(context, dm, layout.iconSize),
         ),
         VoiceJoinEmptyTitle(title: headline, layout: layout),
+        if (blockedMessage != null)
+          VoiceJoinEmptySubtitle(text: blockedMessage),
         if (participantPreviewCount > 0)
           VoiceJoinEmptySubtitle(
             text: l10n.voiceChannelParticipantCount(participantPreviewCount),
@@ -53,7 +71,7 @@ class VoiceCallJoinEmptyState extends ConsumerWidget {
           label: l10n.voiceCallJoin,
           disabledTooltip: canJoinVoice
               ? null
-              : l10n.directVoiceCallNotEligible,
+              : blockedMessage ?? l10n.directVoiceCallNotEligible,
           onPressed: canJoinVoice
               ? () {
                   unawaited(

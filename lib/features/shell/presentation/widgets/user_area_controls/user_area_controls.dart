@@ -8,6 +8,7 @@ import 'package:fluxer_app/features/input/providers/keybind_preferences_provider
 import 'package:fluxer_app/features/input/utils/keybind_menu_shortcut.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/section_menu/section_menu.dart';
 import 'package:fluxer_app/features/shell/domain/user_area_menu.dart';
+import 'package:fluxer_app/features/shell/presentation/widgets/mesh_sync_indicator.dart';
 import 'package:fluxer_app/features/shell/presentation/widgets/user_panel_widgets.dart';
 import 'package:fluxer_app/features/ui/action_menu/context_menu_widgets.dart';
 import 'package:fluxer_app/features/voice/domain/local_voice_state_data.dart';
@@ -155,6 +156,7 @@ class _UserAreaControlsState extends ConsumerState<UserAreaControls> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        const MeshSyncIndicator(),
         Builder(
           builder: (BuildContext anchor) => UserPanelControlButton(
             icon: PhosphorIcon(

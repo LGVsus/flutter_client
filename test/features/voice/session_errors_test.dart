@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxer_app/features/voice/providers/join_eligibility_provider.dart';
 import 'package:fluxer_app/features/voice/session_errors.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -132,6 +133,98 @@ void main() {
       expect(
         resolveVoiceSessionErrorMessage(kVoiceSessionErrorUserLimit, l10n),
         'This voice channel has reached its user limit. Try again later or join a different channel.',
+      );
+    });
+  });
+
+  group('resolveVoiceJoinBlockedMessage', () {
+    test('returns null when eligible', () {
+      expect(
+        resolveVoiceJoinBlockedMessage(
+          const VoiceJoinEligibility(canJoin: true),
+          l10n,
+          directCall: false,
+        ),
+        isNull,
+      );
+    });
+
+    test('maps timed out block reason', () {
+      expect(
+        resolveVoiceJoinBlockedMessage(
+          const VoiceJoinEligibility(
+            canJoin: false,
+            blockReason: VoiceJoinBlockReason.timedOut,
+          ),
+          l10n,
+          directCall: false,
+        ),
+        l10n.voiceJoinTimedOut,
+      );
+    });
+
+    test('maps permission block reason', () {
+      expect(
+        resolveVoiceJoinBlockedMessage(
+          const VoiceJoinEligibility(
+            canJoin: false,
+            blockReason: VoiceJoinBlockReason.noPermission,
+          ),
+          l10n,
+          directCall: false,
+        ),
+        l10n.voiceChannelNoConnectPermission,
+      );
+    });
+
+    test('maps unclaimed block reason for guild and direct calls', () {
+      const VoiceJoinEligibility eligibility = VoiceJoinEligibility(
+        canJoin: false,
+        blockReason: VoiceJoinBlockReason.unclaimed,
+      );
+      expect(
+        resolveVoiceJoinBlockedMessage(
+          eligibility,
+          l10n,
+          directCall: false,
+        ),
+        l10n.voiceJoinClaimAccount,
+      );
+      expect(
+        resolveVoiceJoinBlockedMessage(eligibility, l10n, directCall: true),
+        l10n.voiceJoinClaimAccountDirectCall,
+      );
+    });
+
+    test('maps user limit block reason', () {
+      expect(
+        resolveVoiceJoinBlockedMessage(
+          const VoiceJoinEligibility(
+            canJoin: false,
+            blockReason: VoiceJoinBlockReason.userLimit,
+          ),
+          l10n,
+          directCall: false,
+        ),
+        l10n.voiceJoinUserLimit,
+      );
+    });
+
+    test('falls back when no block reason is provided', () {
+      const VoiceJoinEligibility eligibility = VoiceJoinEligibility(
+        canJoin: false,
+      );
+      expect(
+        resolveVoiceJoinBlockedMessage(
+          eligibility,
+          l10n,
+          directCall: false,
+        ),
+        l10n.voiceJoinChannelUnavailable,
+      );
+      expect(
+        resolveVoiceJoinBlockedMessage(eligibility, l10n, directCall: true),
+        l10n.directVoiceCallNotEligible,
       );
     });
   });

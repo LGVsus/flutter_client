@@ -23934,6 +23934,17 @@ class FluxerLocalizationsPt extends FluxerLocalizations {
 
   @override
   String get favoriteItemsKeywordRestore => 'Restore';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -40748,4 +40759,15 @@ class FluxerLocalizationsPtBr extends FluxerLocalizationsPt {
 
   @override
   String get voiceDiagnosticsInCallHint => 'In a call';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }

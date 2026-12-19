@@ -12,6 +12,7 @@ import 'package:fluxer_app/features/voice/providers/channel_e2ee_status_provider
 import 'package:fluxer_app/features/voice/providers/join_eligibility_provider.dart';
 import 'package:fluxer_app/features/voice/providers/session_provider.dart';
 import 'package:fluxer_app/features/voice/providers/session_state.dart';
+import 'package:fluxer_app/features/voice/session_errors.dart';
 import 'package:fluxer_app/features/voice/utils/connection/connection_actions.dart';
 import 'package:fluxer_app/features/voice/utils/e2ee/e2ee_status.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -35,7 +36,15 @@ class VoiceChannelJoinEmptyState extends ConsumerWidget {
     final AsyncValue<VoiceJoinEligibility> joinEligibilityAsync = ref.watch(
       voiceJoinEligibilityProvider(channelId),
     );
-    final bool canJoinVoice = joinEligibilityAsync.value?.canJoin ?? true;
+    final VoiceJoinEligibility? joinEligibility = joinEligibilityAsync.value;
+    final bool canJoinVoice = joinEligibility?.canJoin ?? true;
+    final String? blockedMessage = joinEligibility == null
+        ? null
+        : resolveVoiceJoinBlockedMessage(
+            joinEligibility,
+            l10n,
+            directCall: false,
+          );
     final bool joinInProgress = ref.watch(
       voiceSessionProvider.select(
         (VoiceSessionState s) => s.isConnecting && s.channelId == channelId,
@@ -82,12 +91,14 @@ class VoiceChannelJoinEmptyState extends ConsumerWidget {
                 ),
         ),
         VoiceJoinEmptyTitle(title: channelName, layout: layout),
+        if (blockedMessage != null)
+          VoiceJoinEmptySubtitle(text: blockedMessage),
         if (joinError != null) VoiceJoinErrorBanner(message: joinError),
         VoiceChannelJoinButton(
           isLoading: joinInProgress,
           disabledTooltip: canJoinVoice
               ? (joinInProgress ? l10n.voiceChannelStatusConnecting : null)
-              : l10n.voiceChannelNoConnectPermission,
+              : blockedMessage ?? l10n.voiceChannelNoConnectPermission,
           onPressed: canJoinVoice && !joinInProgress
               ? () {
                   unawaited(

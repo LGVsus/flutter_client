@@ -281,5 +281,54 @@ fun main() {
 		"Requeued entry must publish successfully",
 	)
 
+	val statsNodeA = newNode()
+	val statsNodeB = newNode(userId = "100000000000000002")
+	statsNodeA.engine.register(REGISTRATION_SECRET).requireOk("register stats A")
+	statsNodeB.engine.register(REGISTRATION_SECRET).requireOk("register stats B")
+	statsNodeA.engine.trustNode(statsNodeB.nodeId, statsNodeB.identity.publicKey)
+	statsNodeB.engine.trustNode(statsNodeA.nodeId, statsNodeA.identity.publicKey)
+	val statsSpaceId = createMeshSpaceId()
+	val statsGroupKey = generateMeshGroupKey()
+	statsNodeA.engine.addSpaceKey(statsSpaceId, 0, statsGroupKey)
+	statsNodeB.engine.addSpaceKey(statsSpaceId, 0, statsGroupKey)
+	val statsEventA = statsNodeA.engine.createMessage(statsSpaceId, "desde A")
+	check(statsNodeA.engine.publishPending().accepted == 1, "Stats A publish")
+	val statsPullB = statsNodeB.engine.pullOrigin(statsNodeA.nodeId)
+	check(statsPullB.applied == 1 && statsPullB.error == null, "Stats B pull")
+	val statsEventB = statsNodeB.engine.createMessage(statsSpaceId, "desde B")
+	check(statsNodeB.engine.publishPending().accepted == 1, "Stats B publish")
+	val statsPullA = statsNodeA.engine.pullOrigin(statsNodeB.nodeId)
+	check(statsPullA.applied == 1 && statsPullA.error == null, "Stats A pull")
+	val transferStats = statsNodeA.engine.transferStats()
+	val transferUserA = transferStats.users.firstOrNull { it.userId == USER_ID }
+	val transferUserB = transferStats.users.firstOrNull { it.userId == "100000000000000002" }
+	check(
+		transferStats.totalEvents == 2 && transferStats.totalBytes > 0,
+		"Transfer totals must count both replicated events",
+	)
+	check(
+		transferUserA != null && transferUserA.sentEvents == 1 &&
+			transferUserA.receivedEvents == 1 && transferUserA.sentBytes > 0 &&
+			transferUserA.receivedBytes > 0,
+		"Transfer stats must attribute sent and received bytes per user",
+	)
+	check(
+		transferUserB != null && transferUserB.sentEvents == 1 &&
+			transferUserB.receivedEvents == 1 && transferUserB.sentBytes > 0 &&
+			transferUserB.receivedBytes > 0,
+		"Transfer stats must include remote authors",
+	)
+	val transferSpace = transferStats.spaces.firstOrNull { it.spaceId == statsSpaceId }
+	check(
+		transferSpace != null && transferSpace.totalEvents == 2 &&
+			transferSpace.users.any { it.userId == USER_ID } &&
+			transferSpace.users.any { it.userId == "100000000000000002" },
+		"Space transfer stats must include every participant",
+	)
+	check(
+		statsEventA.eventId != statsEventB.eventId,
+		"Transfer stats fixture must contain distinct events",
+	)
+
 	println("mesh sync: all checks passed")
 }

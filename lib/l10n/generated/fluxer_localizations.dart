@@ -37785,6 +37785,24 @@ abstract class FluxerLocalizations {
   /// In en, this message translates to:
   /// **'Restore'**
   String get favoriteItemsKeywordRestore;
+
+  /// Tooltip shown while the offline mesh node is synchronizing data.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing mesh data…'**
+  String get meshSyncSyncing;
+
+  /// Tooltip shown when offline mesh data could not finish synchronizing.
+  ///
+  /// In en, this message translates to:
+  /// **'Mesh is out of sync'**
+  String get meshSyncOutOfSync;
+
+  /// Tooltip summarizing the amount of mesh data sent and received for a user.
+  ///
+  /// In en, this message translates to:
+  /// **'Mesh data sent: {sent} · received: {received}'**
+  String meshTransferTooltip(String sent, String received);
 }
 
 class _FluxerLocalizationsDelegate

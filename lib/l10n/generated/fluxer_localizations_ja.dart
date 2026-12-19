@@ -23067,4 +23067,15 @@ class FluxerLocalizationsJa extends FluxerLocalizations {
 
   @override
   String get favoriteItemsKeywordRestore => 'Restore';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }

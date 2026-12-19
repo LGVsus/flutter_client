@@ -24,8 +24,11 @@ import dev.fluxer.mesh.sync.MeshMessage
 import dev.fluxer.mesh.sync.MeshPublishSummary
 import dev.fluxer.mesh.sync.MeshPullSummary
 import dev.fluxer.mesh.sync.MeshSyncEngine
+import dev.fluxer.mesh.sync.MeshSpaceTransferStats
 import dev.fluxer.mesh.sync.MeshSyncError
 import dev.fluxer.mesh.sync.MeshSyncSummary
+import dev.fluxer.mesh.sync.MeshTransferStats
+import dev.fluxer.mesh.sync.MeshUserTransferStats
 import java.net.URI
 
 class MeshCallException(
@@ -223,6 +226,9 @@ class MeshNodeController(
     fun retryInbox(limit: Int): Map<String, Any?> =
         inboxRetrySummaryMap(requireEngine().retryInbox(limit))
 
+    fun transferStats(): Map<String, Any?> =
+        transferStatsMap(requireEngine().transferStats())
+
     fun close() {
         engine = null
         store?.close()
@@ -329,6 +335,33 @@ class MeshNodeController(
             "missing_key" to summary.missingKey,
             "failed" to summary.failed,
             "remaining" to summary.remaining,
+        )
+
+    private fun transferStatsMap(stats: MeshTransferStats): Map<String, Any?> =
+        mapOf(
+            "total_bytes" to stats.totalBytes,
+            "total_events" to stats.totalEvents,
+            "spaces" to stats.spaces.map(::spaceTransferMap),
+            "users" to stats.users.map(::userTransferMap),
+        )
+
+    private fun spaceTransferMap(stats: MeshSpaceTransferStats): Map<String, Any?> =
+        mapOf(
+            "space_id" to stats.spaceId,
+            "kind" to stats.kind,
+            "name" to stats.name,
+            "total_bytes" to stats.totalBytes,
+            "total_events" to stats.totalEvents,
+            "users" to stats.users.map(::userTransferMap),
+        )
+
+    private fun userTransferMap(stats: MeshUserTransferStats): Map<String, Any?> =
+        mapOf(
+            "user_id" to stats.userId,
+            "sent_bytes" to stats.sentBytes,
+            "received_bytes" to stats.receivedBytes,
+            "sent_events" to stats.sentEvents,
+            "received_events" to stats.receivedEvents,
         )
 
     private fun syncErrorMap(error: MeshSyncError?): Map<String, Any?>? =

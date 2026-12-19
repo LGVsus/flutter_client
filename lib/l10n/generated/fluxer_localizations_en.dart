@@ -23686,6 +23686,17 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
 
   @override
   String get favoriteItemsKeywordRestore => 'Restore';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).
@@ -40871,6 +40882,17 @@ class FluxerLocalizationsEnGb extends FluxerLocalizationsEn {
 
   @override
   String get uiColorInvalid => 'Invalid colour. Try a hex value like #FF5733.';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }
 
 /// The translations for English, as used in the United States (`en_US`).
@@ -57427,4 +57449,15 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
 
   @override
   String get voiceDiagnosticsInCallHint => 'In a call';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }

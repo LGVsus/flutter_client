@@ -104,6 +104,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         "requeueOutbox" ->
                             controller.requeueOutbox(args.requireString("event_id"))
                         "retryInbox" -> controller.retryInbox(args.optionalInt("limit") ?: 100)
+                        "transferStats" -> controller.transferStats()
                         else -> throw MeshCallException("method_not_found", "Unknown mesh method")
                     }
                 mainHandler.post { result.success(value) }
@@ -178,6 +179,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "sync",
                 "requeueOutbox",
                 "retryInbox",
+                "transferStats",
             )
     }
 }

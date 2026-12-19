@@ -286,6 +286,106 @@ class MeshSyncSummary {
   bool get ok => publish.error == null && pulls.every((MeshPullSummary pull) => pull.error == null);
 }
 
+class MeshUserTransferStats {
+  const MeshUserTransferStats({
+    required this.userId,
+    required this.sentBytes,
+    required this.receivedBytes,
+    required this.sentEvents,
+    required this.receivedEvents,
+  });
+
+  factory MeshUserTransferStats.fromMap(Map<Object?, Object?> map) {
+    return MeshUserTransferStats(
+      userId: _asString(map['user_id']),
+      sentBytes: _asInt(map['sent_bytes']),
+      receivedBytes: _asInt(map['received_bytes']),
+      sentEvents: _asInt(map['sent_events']),
+      receivedEvents: _asInt(map['received_events']),
+    );
+  }
+
+  final String userId;
+  final int sentBytes;
+  final int receivedBytes;
+  final int sentEvents;
+  final int receivedEvents;
+}
+
+class MeshSpaceTransferStats {
+  const MeshSpaceTransferStats({
+    required this.spaceId,
+    required this.kind,
+    required this.name,
+    required this.totalBytes,
+    required this.totalEvents,
+    required this.users,
+  });
+
+  factory MeshSpaceTransferStats.fromMap(Map<Object?, Object?> map) {
+    return MeshSpaceTransferStats(
+      spaceId: _asString(map['space_id']),
+      kind: _asString(map['kind']),
+      name: _asString(map['name']),
+      totalBytes: _asInt(map['total_bytes']),
+      totalEvents: _asInt(map['total_events']),
+      users: _asList(map['users'])
+          .map((Object? user) => MeshUserTransferStats.fromMap(_asMap(user)))
+          .toList(growable: false),
+    );
+  }
+
+  final String spaceId;
+  final String kind;
+  final String name;
+  final int totalBytes;
+  final int totalEvents;
+  final List<MeshUserTransferStats> users;
+}
+
+class MeshTransferStats {
+  const MeshTransferStats({
+    required this.spaces,
+    required this.users,
+    required this.totalBytes,
+    required this.totalEvents,
+  });
+
+  static const MeshTransferStats empty = MeshTransferStats(
+    spaces: <MeshSpaceTransferStats>[],
+    users: <MeshUserTransferStats>[],
+    totalBytes: 0,
+    totalEvents: 0,
+  );
+
+  factory MeshTransferStats.fromMap(Map<Object?, Object?> map) {
+    return MeshTransferStats(
+      spaces: _asList(map['spaces'])
+          .map((Object? space) => MeshSpaceTransferStats.fromMap(_asMap(space)))
+          .toList(growable: false),
+      users: _asList(map['users'])
+          .map((Object? user) => MeshUserTransferStats.fromMap(_asMap(user)))
+          .toList(growable: false),
+      totalBytes: _asInt(map['total_bytes']),
+      totalEvents: _asInt(map['total_events']),
+    );
+  }
+
+  final List<MeshSpaceTransferStats> spaces;
+  final List<MeshUserTransferStats> users;
+  final int totalBytes;
+  final int totalEvents;
+
+  MeshUserTransferStats? userStatsFor(String userId) {
+    for (final MeshUserTransferStats user in users) {
+      if (user.userId == userId) {
+        return user;
+      }
+    }
+    return null;
+  }
+}
+
 Future<MeshNodeIdentity> initializeMeshNode({
   required String userId,
   required String relayUrl,
@@ -403,6 +503,11 @@ Future<bool> requeueMeshOutboxEvent({required String eventId}) async {
     'event_id': eventId,
   });
   return result ?? false;
+}
+
+Future<MeshTransferStats> getMeshTransferStats() async {
+  final Object? result = await _invoke<Object?>('transferStats');
+  return MeshTransferStats.fromMap(_asMap(result));
 }
 
 Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {

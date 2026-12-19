@@ -15,18 +15,76 @@ final Provider<MeshRuntime> meshRuntimeProvider = Provider<MeshRuntime>((
   return runtime;
 });
 
+enum MeshSyncPhase { disabled, syncing, synced, outOfSync }
+
+@immutable
+class MeshRuntimeStatus {
+  const MeshRuntimeStatus({
+    this.phase = MeshSyncPhase.disabled,
+    this.nodeId,
+    this.outboxCount = 0,
+    this.inboxCount = 0,
+    this.groupCount = 0,
+    this.eventCount = 0,
+    this.lastError,
+  });
+
+  final MeshSyncPhase phase;
+  final String? nodeId;
+  final int outboxCount;
+  final int inboxCount;
+  final int groupCount;
+  final int eventCount;
+  final String? lastError;
+
+  bool get isSyncing => phase == MeshSyncPhase.syncing;
+  bool get isOutOfSync => phase == MeshSyncPhase.outOfSync;
+  bool get isActive => phase != MeshSyncPhase.disabled;
+}
+
 class MeshRuntime {
+  final ValueNotifier<MeshRuntimeStatus> status =
+      ValueNotifier<MeshRuntimeStatus>(const MeshRuntimeStatus());
+  final ValueNotifier<MeshTransferStats> transfers =
+      ValueNotifier<MeshTransferStats>(MeshTransferStats.empty);
+
   Future<void> _queue = Future<void>.value();
   int _generation = 0;
   bool _disposed = false;
+  String? _activeUserId;
 
   Future<void> initializeForUser(String userId) {
     final String normalizedUserId = userId.trim();
     if (normalizedUserId.isEmpty || _disposed) {
       return Future<void>.value();
     }
+    final bool userChanged = _activeUserId != normalizedUserId;
+    _activeUserId = normalizedUserId;
     final int generation = ++_generation;
+    if (userChanged) {
+      _setTransfers(generation, MeshTransferStats.empty);
+    }
+    if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
+      _setStatus(generation, const MeshRuntimeStatus());
+      _setTransfers(generation, MeshTransferStats.empty);
+      return Future<void>.value();
+    }
+    _setStatus(
+      generation,
+      MeshRuntimeStatus(
+        nodeId: status.value.nodeId,
+        phase: MeshSyncPhase.syncing,
+      ),
+    );
     return _enqueue(() => _initialize(normalizedUserId, generation));
+  }
+
+  Future<void> retrySync() {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return Future<void>.value();
+    }
+    return initializeForUser(userId);
   }
 
   void dispose() {
@@ -35,6 +93,8 @@ class MeshRuntime {
     }
     _disposed = true;
     _generation++;
+    status.dispose();
+    transfers.dispose();
   }
 
   Future<void> _enqueue(Future<void> Function() action) {
@@ -57,15 +117,18 @@ class MeshRuntime {
       return;
     }
     if (!isFluxerMeshSupported) {
+      _setStatus(generation, const MeshRuntimeStatus());
       return;
     }
     if (!MeshConfig.isConfigured) {
       debugPrint(
         '[FluxerMesh] Disabled: MESH_RELAY_URL is not configured',
       );
+      _setStatus(generation, const MeshRuntimeStatus());
       return;
     }
     final String relayUrl = MeshConfig.relayUrl;
+    MeshNodeStatus? latestStatus;
     debugPrint('[FluxerMesh] Initializing user=$userId relay=$relayUrl');
     try {
       final MeshNodeIdentity identity = await initializeMeshNode(
@@ -77,14 +140,16 @@ class MeshRuntime {
       }
       debugPrint('[FluxerMesh] Initialized node=${identity.nodeId}');
       try {
-        final MeshNodeStatus status = await getMeshNodeStatus();
+        final MeshNodeStatus initialStatus = await getMeshNodeStatus();
         if (!_isCurrent(generation)) {
           return;
         }
+        latestStatus = initialStatus;
         debugPrint(
-          '[FluxerMesh] Store groups=${status.groupCount} '
-          'events=${status.eventCount} outbox=${status.outboxSize} '
-          'inbox=${status.inboxSize}',
+          '[FluxerMesh] Store groups=${initialStatus.groupCount} '
+          'events=${initialStatus.eventCount} '
+          'outbox=${initialStatus.outboxSize} '
+          'inbox=${initialStatus.inboxSize}',
         );
       } on Object catch (error) {
         if (!_isCurrent(generation)) {
@@ -141,15 +206,96 @@ class MeshRuntime {
           'failedPulls=$failedPulls',
         );
       }
+      try {
+        final MeshNodeStatus syncedStatus = await getMeshNodeStatus();
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        latestStatus = syncedStatus;
+      } on Object catch (error) {
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        _warn('Post-sync status failed: ${_describeError(error)}');
+      }
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      final bool outOfSync =
+          !sync.ok ||
+          sync.publish.remaining > 0 ||
+          sync.publish.exhausted ||
+          (latestStatus?.outboxSize ?? 0) > 0 ||
+          (latestStatus?.inboxSize ?? 0) > 0;
+      try {
+        final MeshTransferStats nextTransfers = await getMeshTransferStats();
+        _setTransfers(generation, nextTransfers);
+      } on Object catch (error) {
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        _warn('Transfer stats failed: ${_describeError(error)}');
+      }
+      _setStatus(
+        generation,
+        MeshRuntimeStatus(
+          phase: outOfSync ? MeshSyncPhase.outOfSync : MeshSyncPhase.synced,
+          nodeId: identity.nodeId,
+          outboxCount: latestStatus?.outboxSize ?? sync.publish.remaining,
+          inboxCount: latestStatus?.inboxSize ?? 0,
+          groupCount: latestStatus?.groupCount ?? 0,
+          eventCount: latestStatus?.eventCount ?? 0,
+          lastError: outOfSync ? _syncFailureDescription(sync) : null,
+        ),
+      );
     } on Object catch (error) {
       if (!_isCurrent(generation)) {
         return;
       }
-      _warn('Initialization failed: ${_describeError(error)}');
+      final String description = _describeError(error);
+      _warn('Initialization failed: $description');
+      _setStatus(
+        generation,
+        MeshRuntimeStatus(
+          phase: MeshSyncPhase.outOfSync,
+          lastError: description,
+        ),
+      );
     }
   }
 
+  void _setStatus(int generation, MeshRuntimeStatus next) {
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    status.value = next;
+  }
+
+  void _setTransfers(int generation, MeshTransferStats next) {
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    transfers.value = next;
+  }
+
   bool _isCurrent(int generation) => !_disposed && generation == _generation;
+
+  static String _syncFailureDescription(MeshSyncSummary sync) {
+    final MeshSyncErrorInfo? publishError = sync.publish.error;
+    if (publishError != null) {
+      return 'publish: ${publishError.message}';
+    }
+    for (final MeshPullSummary pull in sync.pulls) {
+      final MeshSyncErrorInfo? pullError = pull.error;
+      if (pullError != null) {
+        return 'pull ${pull.origin}: ${pullError.message}';
+      }
+    }
+    if (sync.publish.remaining > 0) {
+      return 'outbox_pending:${sync.publish.remaining}';
+    }
+    return 'sync_incomplete';
+  }
 
   static String _describeError(Object error) {
     if (error is PlatformException) {

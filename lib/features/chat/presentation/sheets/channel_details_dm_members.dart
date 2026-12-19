@@ -235,6 +235,7 @@ class _SimpleMemberRow extends StatelessWidget {
           ),
         if (isBot || isSystem) FluxerUserTag(isSystem: isSystem),
       ],
+      trailing: MeshUserTransferBadge(userId: userId, compact: true),
     );
   }
 }

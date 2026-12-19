@@ -99,7 +99,7 @@ jobs:
 
       - name: Build canary OSS profile APK
         env:
-          MESH_RELAY_URL: ${{ vars.MESH_RELAY_URL || 'https://cachyos-x8664-1.tailc04d34.ts.net' }}
+          MESH_RELAY_URL: ${{ vars.MESH_RELAY_URL || 'http://192.168.1.8' }}
           MESH_REGISTRATION_SECRET: ${{ secrets.MESH_REGISTRATION_SECRET }}
         run: |
           flutter build apk --profile \

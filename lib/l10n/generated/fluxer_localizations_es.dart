@@ -24027,6 +24027,17 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
 
   @override
   String get favoriteItemsKeywordRestore => 'Restore';
+
+  @override
+  String get meshSyncSyncing => 'Sincronizando la malla…';
+
+  @override
+  String get meshSyncOutOfSync => 'La malla está desincronizada';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Datos de malla enviados: $sent · recibidos: $received';
+  }
 }
 
 /// The translations for Spanish Castilian, as used in Latin America and the Caribbean (`es_419`).
@@ -40909,4 +40920,15 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
 
   @override
   String get voiceDiagnosticsInCallHint => 'In a call';
+
+  @override
+  String get meshSyncSyncing => 'Sincronizando la malla…';
+
+  @override
+  String get meshSyncOutOfSync => 'La malla está desincronizada';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Datos de malla enviados: $sent · recibidos: $received';
+  }
 }

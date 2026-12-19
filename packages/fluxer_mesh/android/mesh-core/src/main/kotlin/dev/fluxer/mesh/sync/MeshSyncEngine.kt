@@ -80,6 +80,37 @@ data class MeshInboxRetrySummary(
 	val remaining: Int,
 )
 
+data class MeshUserTransferStats(
+	val userId: String,
+	val sentBytes: Long,
+	val receivedBytes: Long,
+	val sentEvents: Int,
+	val receivedEvents: Int,
+)
+
+data class MeshSpaceTransferStats(
+	val spaceId: String,
+	val kind: String,
+	val name: String,
+	val totalBytes: Long,
+	val totalEvents: Int,
+	val users: List<MeshUserTransferStats>,
+)
+
+data class MeshTransferStats(
+	val spaces: List<MeshSpaceTransferStats>,
+	val users: List<MeshUserTransferStats>,
+	val totalBytes: Long,
+	val totalEvents: Int,
+)
+
+private class MutableTransferCounts(
+	var sentBytes: Long = 0L,
+	var receivedBytes: Long = 0L,
+	var sentEvents: Int = 0,
+	var receivedEvents: Int = 0,
+)
+
 private val MESH_TIMESTAMP_FORMATTER = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
 private val GROUP_KINDS = setOf("dm_group", "guild")
 
@@ -626,6 +657,114 @@ class MeshSyncEngine(
 			ignored = ignored,
 			skippedUnknownSpace = skippedUnknownSpace,
 			cursor = cursor,
+		)
+	}
+
+	fun transferStats(): MeshTransferStats {
+		val eventsBySpace = store.listEvents().groupBy { it.spaceId }
+		val groupsBySpace = store.listGroups().associateBy { it.spaceId }
+		val spaceIds = linkedSetOf<String>()
+		spaceIds.addAll(groupsBySpace.keys)
+		spaceIds.addAll(eventsBySpace.keys)
+		val aggregate = linkedMapOf<String, MutableTransferCounts>()
+		val spaceStats = mutableListOf<MeshSpaceTransferStats>()
+		var totalBytes = 0L
+		var totalEvents = 0
+
+		for (spaceId in spaceIds) {
+			val group = groupsBySpace[spaceId]
+			val counts = linkedMapOf<String, MutableTransferCounts>()
+			var spaceBytes = 0L
+			var spaceEvents = 0
+			for (event in eventsBySpace[spaceId].orEmpty()) {
+				val groupKey = store.getSpaceKey(event.spaceId, event.epoch) ?: continue
+				val action = try {
+					parseMeshContent(decryptMeshEventContent(event, groupKey))
+				} catch (_: MeshEventException) {
+					continue
+				} catch (_: MeshContentException) {
+					continue
+				} catch (_: MeshCryptoException) {
+					continue
+				}
+				val author = meshContentAuthor(action) ?: continue
+				val bytes = MeshJson
+					.canonical(meshEventToJson(event))
+					.toByteArray(Charsets.UTF_8)
+					.size
+					.toLong()
+				val count = counts.getOrPut(author.userId) { MutableTransferCounts() }
+				count.sentBytes += bytes
+				count.sentEvents += 1
+				spaceBytes += bytes
+				spaceEvents += 1
+			}
+
+			val memberIds = linkedSetOf<String>()
+			group?.members?.forEach { memberIds.add(it.userId) }
+			memberIds.addAll(counts.keys)
+			memberIds.add(userId)
+			val userStats = memberIds
+				.map { memberUserId ->
+					val own = counts[memberUserId] ?: MutableTransferCounts()
+					val receivedBytes = (spaceBytes - own.sentBytes).coerceAtLeast(0L)
+					val receivedEvents = (spaceEvents - own.sentEvents).coerceAtLeast(0)
+					MeshUserTransferStats(
+						userId = memberUserId,
+						sentBytes = own.sentBytes,
+						receivedBytes = receivedBytes,
+						sentEvents = own.sentEvents,
+						receivedEvents = receivedEvents,
+					)
+				}
+				.sortedWith(
+					compareByDescending<MeshUserTransferStats> { it.sentBytes + it.receivedBytes }
+						.thenByDescending { it.sentBytes }
+						.thenBy { it.userId },
+				)
+			for (stat in userStats) {
+				val total = aggregate.getOrPut(stat.userId) { MutableTransferCounts() }
+				total.sentBytes += stat.sentBytes
+				total.receivedBytes += stat.receivedBytes
+				total.sentEvents += stat.sentEvents
+				total.receivedEvents += stat.receivedEvents
+			}
+			spaceStats.add(
+				MeshSpaceTransferStats(
+					spaceId = spaceId,
+					kind = group?.kind.orEmpty(),
+					name = group?.name ?: spaceId,
+					totalBytes = spaceBytes,
+					totalEvents = spaceEvents,
+					users = userStats,
+				),
+			)
+			totalBytes += spaceBytes
+			totalEvents += spaceEvents
+		}
+
+		return MeshTransferStats(
+			spaces = spaceStats.sortedWith(
+				compareByDescending<MeshSpaceTransferStats> { it.totalBytes }
+					.thenBy { it.spaceId },
+			),
+			users = aggregate
+				.map { (memberUserId, counts) ->
+					MeshUserTransferStats(
+						userId = memberUserId,
+						sentBytes = counts.sentBytes,
+						receivedBytes = counts.receivedBytes,
+						sentEvents = counts.sentEvents,
+						receivedEvents = counts.receivedEvents,
+					)
+				}
+				.sortedWith(
+					compareByDescending<MeshUserTransferStats> { it.sentBytes + it.receivedBytes }
+						.thenByDescending { it.sentBytes }
+						.thenBy { it.userId },
+				),
+			totalBytes = totalBytes,
+			totalEvents = totalEvents,
 		)
 	}
 

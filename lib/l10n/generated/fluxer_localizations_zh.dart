@@ -22704,6 +22704,17 @@ class FluxerLocalizationsZh extends FluxerLocalizations {
 
   @override
   String get favoriteItemsKeywordRestore => 'Restore';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -38296,4 +38307,15 @@ class FluxerLocalizationsZhHant extends FluxerLocalizationsZh {
 
   @override
   String get voiceDiagnosticsInCallHint => 'In a call';
+
+  @override
+  String get meshSyncSyncing => 'Syncing mesh data…';
+
+  @override
+  String get meshSyncOutOfSync => 'Mesh is out of sync';
+
+  @override
+  String meshTransferTooltip(String sent, String received) {
+    return 'Mesh data sent: $sent · received: $received';
+  }
 }

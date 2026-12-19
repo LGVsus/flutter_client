@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/members/domain/guild_members_search_models.dart';
 import 'package:fluxer_app/features/members/presentation/menus/guild_member_context_menu.dart';
 import 'package:fluxer_app/features/members/utils/guild_members_formatting.dart';
+import 'package:fluxer_app/features/shell/presentation/widgets/mesh_transfer_badge.dart';
 import 'package:fluxer_app/features/ui/action_menu/context_menu_widgets.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -133,6 +134,10 @@ class GuildMemberSearchRow extends ConsumerWidget {
                       ),
                   ],
                 ),
+              ),
+              MeshUserTransferBadge(
+                userId: member.userId,
+                compact: compact,
               ),
               if (!compact)
                 IconButton(

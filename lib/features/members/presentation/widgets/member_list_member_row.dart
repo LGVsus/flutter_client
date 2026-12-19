@@ -15,6 +15,7 @@ import 'package:fluxer_app/features/profile/domain/custom_status_utils.dart';
 import 'package:fluxer_app/features/profile/domain/presence_status_labels.dart';
 import 'package:fluxer_app/features/profile/presentation/user_profile_sheet.dart';
 import 'package:fluxer_app/features/profile/providers/user_presence_provider.dart';
+import 'package:fluxer_app/features/shell/presentation/widgets/mesh_transfer_badge.dart';
 import 'package:fluxer_app/features/ui/action_menu/context_menu_widgets.dart';
 import 'package:fluxer_app/features/ui/tooltip/fluxer_truncated_tooltip_text.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
@@ -267,6 +268,10 @@ class _MemberListSidebarMemberRowState
                           ],
                         ),
                       ),
+                      MeshUserTransferBadge(
+                        userId: widget.userId,
+                        compact: true,
+                      ),
                     ],
                   ),
                 ),
@@ -433,6 +438,10 @@ class _MemberListSidebarMemberRowState
                           ],
                         ),
                       ),
+                      MeshUserTransferBadge(
+                        userId: widget.userId,
+                        compact: true,
+                      ),
                     ],
                   ),
                 ),
@@ -579,6 +588,7 @@ class MemberListDetailsMemberRow extends ConsumerWidget {
                     ],
                   ),
                 ),
+                MeshUserTransferBadge(userId: userId),
               ],
             ),
           ),

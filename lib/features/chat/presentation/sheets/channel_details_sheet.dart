@@ -72,6 +72,7 @@ import 'package:fluxer_app/features/profile/providers/user_presence_provider.dar
 import 'package:fluxer_app/features/search/presentation/pages/mobile_page.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/appearance_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/view_models/user_settings_view_model.dart';
+import 'package:fluxer_app/features/shell/presentation/widgets/mesh_transfer_badge.dart';
 import 'package:fluxer_app/features/threads/presentation/members_sheet.dart';
 import 'package:fluxer_app/features/threads/utils/thread_title.dart';
 import 'package:fluxer_app/features/ui/action_menu/context_menu_widgets.dart';

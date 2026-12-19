@@ -1,3 +1,4 @@
+import 'package:fluxer_app/features/voice/providers/join_eligibility_provider.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_dart/constants.dart';
 
@@ -82,6 +83,29 @@ const String kVoiceSessionErrorTransportFailed = 'VOICE_ERR_TRANSPORT';
 
 const String kVoiceSessionErrorMultiDeviceDisconnectFailed =
     'VOICE_ERR_MULTI_DEVICE_DISCONNECT';
+
+String? resolveVoiceJoinBlockedMessage(
+  VoiceJoinEligibility eligibility,
+  FluxerLocalizations l10n, {
+  required bool directCall,
+}) {
+  if (eligibility.canJoin) {
+    return null;
+  }
+  return switch (eligibility.blockReason) {
+    VoiceJoinBlockReason.timedOut => l10n.voiceJoinTimedOut,
+    VoiceJoinBlockReason.noPermission => l10n.voiceChannelNoConnectPermission,
+    VoiceJoinBlockReason.unclaimed =>
+      directCall
+          ? l10n.voiceJoinClaimAccountDirectCall
+          : l10n.voiceJoinClaimAccount,
+    VoiceJoinBlockReason.userLimit => l10n.voiceJoinUserLimit,
+    null =>
+      directCall
+          ? l10n.directVoiceCallNotEligible
+          : l10n.voiceJoinChannelUnavailable,
+  };
+}
 
 String resolveVoiceSessionErrorMessage(
   String message,
