@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "packages/fluxer_mesh/**"
+      - "lib/core/mesh/**"
+      - "lib/core/providers/app/startup_provider.dart"
       - "pubspec.yaml"
       - "pubspec.lock"
       - ".github/workflows/android-mesh-debug.yml"
@@ -96,12 +98,17 @@ jobs:
         run: dart run build_runner build
 
       - name: Build canary OSS profile APK
+        env:
+          MESH_RELAY_URL: ${{ vars.MESH_RELAY_URL || 'https://cachyos-x8664-1.tailc04d34.ts.net' }}
+          MESH_REGISTRATION_SECRET: ${{ secrets.MESH_REGISTRATION_SECRET }}
         run: |
           flutter build apk --profile \
             --flavor canaryUnifiedpush \
             --build-number 1 \
             --dart-define-from-file=tool/dart_defines/canary.json \
             --dart-define=PUSH_PROVIDER=unifiedpush \
+            --dart-define=MESH_RELAY_URL="$MESH_RELAY_URL" \
+            --dart-define=MESH_REGISTRATION_SECRET="$MESH_REGISTRATION_SECRET" \
             --dart-define=BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --dart-define=CANARY_NUMBER=1
 
