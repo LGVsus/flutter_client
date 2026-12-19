@@ -37803,6 +37803,78 @@ abstract class FluxerLocalizations {
   /// In en, this message translates to:
   /// **'Mesh data sent: {sent} · received: {received}'**
   String meshTransferTooltip(String sent, String received);
+
+  /// Title of the Android background mesh seeding section in advanced settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Mesh seeding'**
+  String get meshBackgroundSyncSectionTitle;
+
+  /// Description of the Android background mesh seeding section in advanced settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Share queued mesh data with your other devices while Fluxer runs in the background.'**
+  String get meshBackgroundSyncSectionDescription;
+
+  /// Label for the Android background mesh seeding toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Seed mesh in the background'**
+  String get meshBackgroundSyncLabel;
+
+  /// Description for the Android background mesh seeding toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps Fluxer in Android\'s Active apps with a persistent notification so mesh data can sync while Fluxer is in the background.'**
+  String get meshBackgroundSyncDescription;
+
+  /// Title of the consent dialog before enabling background mesh seeding.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on background mesh seeding?'**
+  String get meshBackgroundSyncConsentTitle;
+
+  /// Consent dialog description before enabling background mesh seeding.
+  ///
+  /// In en, this message translates to:
+  /// **'Fluxer will show a persistent notification and appear in Android\'s Active apps while background seeding is on. This keeps mesh sync running after you leave the app and may use more battery and data.'**
+  String get meshBackgroundSyncConsentDescription;
+
+  /// Confirm button label for enabling background mesh seeding.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow'**
+  String get meshBackgroundSyncConsentConfirm;
+
+  /// Title for the battery optimization status row for background mesh seeding.
+  ///
+  /// In en, this message translates to:
+  /// **'Battery optimization'**
+  String get meshBackgroundSyncBatteryTitle;
+
+  /// Battery optimization status when Fluxer is already exempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Fluxer is unrestricted and can keep seeding mesh data in the background.'**
+  String get meshBackgroundSyncBatteryExemptDescription;
+
+  /// Battery optimization status when Fluxer still needs an exemption.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Fluxer to run without battery optimization so background seeding is more reliable.'**
+  String get meshBackgroundSyncBatteryOptimizedDescription;
+
+  /// Button label that opens Android battery settings for background mesh seeding.
+  ///
+  /// In en, this message translates to:
+  /// **'Battery settings'**
+  String get meshBackgroundSyncBatteryConfigure;
+
+  /// Toast shown when enabling background mesh seeding fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start background mesh seeding. Try again.'**
+  String get meshBackgroundSyncEnableFailed;
 }
 
 class _FluxerLocalizationsDelegate

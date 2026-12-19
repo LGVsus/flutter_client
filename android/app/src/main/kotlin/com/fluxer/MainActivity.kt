@@ -189,6 +189,7 @@ class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
         appLockBridge.register(flutterEngine)
         PlayAgeRangeBridge(this).register(flutterEngine)
         UploadKeepAliveBridge(applicationContext).register(flutterEngine)
+        MeshBackgroundSyncBridge(applicationContext).register(flutterEngine)
         UnifiedPushBackgroundDeliveryBridge(this).register(flutterEngine)
         imeEditingShortcutBridge.register(flutterEngine)
         MeasureReporting.register(flutterEngine, application)

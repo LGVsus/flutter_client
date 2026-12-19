@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/observability/reporting_provider.dart';
 import 'package:fluxer_app/features/favorites/providers/rollout_provider.dart';
 import 'package:fluxer_app/features/settings/domain/search_provider/mode.dart';
 import 'package:fluxer_app/features/settings/presentation/sheets/advanced_configure_sheets.dart';
 import 'package:fluxer_app/features/settings/presentation/sheets/advanced_search_provider_sheet.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/interface_extra_switch.dart';
+import 'package:fluxer_app/features/settings/presentation/widgets/mesh_background_sync_section.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_content_layout.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/appearance_preferences_provider.dart';
@@ -22,6 +24,7 @@ import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/external_links/external_link_utils.dart';
 import 'package:fluxer_app/shared/providers/input_modality_provider.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart' show isFluxerMeshSupported;
 
 class UserAdvancedSettings extends ConsumerWidget {
   const UserAdvancedSettings({super.key, this.scrollController});
@@ -98,6 +101,8 @@ class UserAdvancedSettings extends ConsumerWidget {
               ),
             ],
           ),
+          if (isFluxerMeshSupported && MeshConfig.isConfigured)
+            const MeshBackgroundSyncSection(),
           FluxerSettingsSection(
             sectionId: 'advanced-settings-appearance',
             title: l10n.advancedSettingsCategoryAppearance,

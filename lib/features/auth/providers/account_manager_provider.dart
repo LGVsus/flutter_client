@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/api/session_authorization_header.dart';
 import 'package:fluxer_app/core/app_lock/app_lock_controller.dart';
 import 'package:fluxer_app/core/instance/config_snapshot.dart';
 import 'package:fluxer_app/core/local_settings/local_settings_store_provider.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/providers/app/startup_provider.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/reconnect_provider.dart';
@@ -136,6 +137,7 @@ class AccountManager extends _$AccountManager {
         ref,
         mode: LeavePushAccountMode.switchAccount,
       );
+      await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
 
       ref.invalidate(appStartupProvider);
       await ref
@@ -179,6 +181,7 @@ class AccountManager extends _$AccountManager {
       ref,
       mode: LeavePushAccountMode.signOut,
     );
+    await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
     await _clearFavoritesCache(userId);
     await repo.logout(userId);
     ref.read(syncedPreferencesStoreProvider).reset();
@@ -233,6 +236,7 @@ class AccountManager extends _$AccountManager {
   }
 
   Future<void> expireCurrentSession() async {
+    await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
     final String? userId = ref.read(currentUserIdProvider);
     if (userId != null && userId.isNotEmpty) {
       await ref.read(fluxerDatabaseProvider).authSessionDao.markInvalid(userId);
@@ -245,6 +249,9 @@ class AccountManager extends _$AccountManager {
   }
 
   Future<void> removeAccount(String userId) async {
+    if (ref.read(currentUserIdProvider) == userId) {
+      await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
+    }
     final authRepository = ref.read(authRepositoryProvider);
     final session = await authRepository.getSession(userId);
 

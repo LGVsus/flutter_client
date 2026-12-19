@@ -29124,5 +29124,53 @@
         "type": "String"
       }
     }
+  },
+  "meshBackgroundSyncSectionTitle": "Mesh seeding",
+  "@meshBackgroundSyncSectionTitle": {
+    "description": "Title of the Android background mesh seeding section in advanced settings."
+  },
+  "meshBackgroundSyncSectionDescription": "Share queued mesh data with your other devices while Fluxer runs in the background.",
+  "@meshBackgroundSyncSectionDescription": {
+    "description": "Description of the Android background mesh seeding section in advanced settings."
+  },
+  "meshBackgroundSyncLabel": "Seed mesh in the background",
+  "@meshBackgroundSyncLabel": {
+    "description": "Label for the Android background mesh seeding toggle."
+  },
+  "meshBackgroundSyncDescription": "Keeps Fluxer in Android's Active apps with a persistent notification so mesh data can sync while Fluxer is in the background.",
+  "@meshBackgroundSyncDescription": {
+    "description": "Description for the Android background mesh seeding toggle."
+  },
+  "meshBackgroundSyncConsentTitle": "Turn on background mesh seeding?",
+  "@meshBackgroundSyncConsentTitle": {
+    "description": "Title of the consent dialog before enabling background mesh seeding."
+  },
+  "meshBackgroundSyncConsentDescription": "Fluxer will show a persistent notification and appear in Android's Active apps while background seeding is on. This keeps mesh sync running after you leave the app and may use more battery and data.",
+  "@meshBackgroundSyncConsentDescription": {
+    "description": "Consent dialog description before enabling background mesh seeding."
+  },
+  "meshBackgroundSyncConsentConfirm": "Allow",
+  "@meshBackgroundSyncConsentConfirm": {
+    "description": "Confirm button label for enabling background mesh seeding."
+  },
+  "meshBackgroundSyncBatteryTitle": "Battery optimization",
+  "@meshBackgroundSyncBatteryTitle": {
+    "description": "Title for the battery optimization status row for background mesh seeding."
+  },
+  "meshBackgroundSyncBatteryExemptDescription": "Fluxer is unrestricted and can keep seeding mesh data in the background.",
+  "@meshBackgroundSyncBatteryExemptDescription": {
+    "description": "Battery optimization status when Fluxer is already exempt."
+  },
+  "meshBackgroundSyncBatteryOptimizedDescription": "Allow Fluxer to run without battery optimization so background seeding is more reliable.",
+  "@meshBackgroundSyncBatteryOptimizedDescription": {
+    "description": "Battery optimization status when Fluxer still needs an exemption."
+  },
+  "meshBackgroundSyncBatteryConfigure": "Battery settings",
+  "@meshBackgroundSyncBatteryConfigure": {
+    "description": "Button label that opens Android battery settings for background mesh seeding."
+  },
+  "meshBackgroundSyncEnableFailed": "Couldn't start background mesh seeding. Try again.",
+  "@meshBackgroundSyncEnableFailed": {
+    "description": "Toast shown when enabling background mesh seeding fails."
   }
 }

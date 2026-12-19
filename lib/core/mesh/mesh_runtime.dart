@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
@@ -48,9 +49,13 @@ class MeshRuntime {
   final ValueNotifier<MeshTransferStats> transfers =
       ValueNotifier<MeshTransferStats>(MeshTransferStats.empty);
 
+  static const Duration _backgroundSyncInterval = Duration(seconds: 30);
+
   Future<void> _queue = Future<void>.value();
+  Timer? _backgroundTimer;
   int _generation = 0;
   bool _disposed = false;
+  bool _nodeInitialized = false;
   String? _activeUserId;
 
   Future<void> initializeForUser(String userId) {
@@ -62,9 +67,14 @@ class MeshRuntime {
     _activeUserId = normalizedUserId;
     final int generation = ++_generation;
     if (userChanged) {
+      _nodeInitialized = false;
+      _cancelBackgroundTimer();
       _setTransfers(generation, MeshTransferStats.empty);
     }
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
+      if (isFluxerMeshSupported) {
+        unawaited(stopMeshBackgroundSync());
+      }
       _setStatus(generation, const MeshRuntimeStatus());
       _setTransfers(generation, MeshTransferStats.empty);
       return Future<void>.value();
@@ -76,6 +86,7 @@ class MeshRuntime {
         phase: MeshSyncPhase.syncing,
       ),
     );
+    unawaited(_reconcileBackgroundSync(normalizedUserId, generation));
     return _enqueue(() => _initialize(normalizedUserId, generation));
   }
 
@@ -87,14 +98,196 @@ class MeshRuntime {
     return initializeForUser(userId);
   }
 
+  Future<MeshBackgroundSyncState> backgroundSyncState(String userId) async {
+    if (!isFluxerMeshSupported || userId.trim().isEmpty) {
+      return MeshBackgroundSyncState.disabled;
+    }
+    return getMeshBackgroundSyncState(userId);
+  }
+
+  Future<MeshBackgroundSyncState> setBackgroundSyncEnabled({
+    required String userId,
+    required bool enabled,
+  }) async {
+    final String normalizedUserId = userId.trim();
+    if (!isFluxerMeshSupported || normalizedUserId.isEmpty) {
+      return MeshBackgroundSyncState.disabled;
+    }
+    final MeshBackgroundSyncState next = await setMeshBackgroundSyncEnabled(
+      userId: normalizedUserId,
+      enabled: enabled,
+    );
+    if (_disposed || _activeUserId != normalizedUserId) {
+      return next;
+    }
+    if (enabled && next.optedIn) {
+      _scheduleBackgroundSync(normalizedUserId, _generation);
+      unawaited(retrySync());
+    } else if (!enabled) {
+      _cancelBackgroundTimer();
+    }
+    return next;
+  }
+
+  Future<void> deactivateBackgroundSync() async {
+    _cancelBackgroundTimer();
+    await stopMeshBackgroundSync();
+  }
+
   void dispose() {
     if (_disposed) {
       return;
     }
     _disposed = true;
     _generation++;
+    _cancelBackgroundTimer();
     status.dispose();
     transfers.dispose();
+  }
+
+  Future<void> _reconcileBackgroundSync(
+    String userId,
+    int generation,
+  ) async {
+    if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
+      return;
+    }
+    final MeshBackgroundSyncState state =
+        await syncMeshBackgroundSyncForUser(userId);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    if (state.optedIn) {
+      _scheduleBackgroundSync(userId, generation);
+    } else {
+      _cancelBackgroundTimer();
+    }
+  }
+
+  void _scheduleBackgroundSync(String userId, int generation) {
+    if (!_isCurrent(generation) || _activeUserId != userId) {
+      return;
+    }
+    _backgroundTimer?.cancel();
+    _backgroundTimer = Timer.periodic(_backgroundSyncInterval, (_) {
+      if (!_isCurrent(generation) || _activeUserId != userId) {
+        _cancelBackgroundTimer();
+        return;
+      }
+      unawaited(_enqueue(() => _runBackgroundSync(userId, generation)));
+    });
+  }
+
+  void _cancelBackgroundTimer() {
+    _backgroundTimer?.cancel();
+    _backgroundTimer = null;
+  }
+
+  Future<void> _runBackgroundSync(String userId, int generation) async {
+    if (!_isCurrent(generation) ||
+        _activeUserId != userId ||
+        !isFluxerMeshSupported ||
+        !MeshConfig.isConfigured) {
+      return;
+    }
+    if (!_nodeInitialized) {
+      await _initialize(userId, generation);
+      return;
+    }
+    final MeshRuntimeStatus previous = status.value;
+    _setStatus(
+      generation,
+      MeshRuntimeStatus(
+        phase: MeshSyncPhase.syncing,
+        nodeId: previous.nodeId,
+        outboxCount: previous.outboxCount,
+        inboxCount: previous.inboxCount,
+        groupCount: previous.groupCount,
+        eventCount: previous.eventCount,
+      ),
+    );
+    MeshNodeStatus? latestStatus;
+    try {
+      final MeshSyncSummary sync = await syncMeshNode();
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      if (sync.ok) {
+        debugPrint(
+          '[FluxerMesh] Background sync ok '
+          'published=${sync.publish.accepted} pulls=${sync.pulls.length}',
+        );
+      } else {
+        final int failedPulls = sync.pulls
+            .where((MeshPullSummary pull) => pull.error != null)
+            .length;
+        _warn(
+          'Background sync completed with errors: '
+          'publish=${sync.publish.error?.message ?? 'ok'} '
+          'failedPulls=$failedPulls',
+        );
+      }
+      try {
+        final MeshNodeStatus syncedStatus = await getMeshNodeStatus();
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        latestStatus = syncedStatus;
+      } on Object catch (error) {
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        _warn('Post-sync status failed: ${_describeError(error)}');
+      }
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      final bool outOfSync =
+          !sync.ok ||
+          sync.publish.remaining > 0 ||
+          sync.publish.exhausted ||
+          (latestStatus?.outboxSize ?? 0) > 0 ||
+          (latestStatus?.inboxSize ?? 0) > 0;
+      try {
+        final MeshTransferStats nextTransfers = await getMeshTransferStats();
+        _setTransfers(generation, nextTransfers);
+      } on Object catch (error) {
+        if (!_isCurrent(generation)) {
+          return;
+        }
+        _warn('Transfer stats failed: ${_describeError(error)}');
+      }
+      _setStatus(
+        generation,
+        MeshRuntimeStatus(
+          phase: outOfSync ? MeshSyncPhase.outOfSync : MeshSyncPhase.synced,
+          nodeId: latestStatus?.identity.nodeId ?? previous.nodeId,
+          outboxCount: latestStatus?.outboxSize ?? sync.publish.remaining,
+          inboxCount: latestStatus?.inboxSize ?? 0,
+          groupCount: latestStatus?.groupCount ?? previous.groupCount,
+          eventCount: latestStatus?.eventCount ?? previous.eventCount,
+          lastError: outOfSync ? _syncFailureDescription(sync) : null,
+        ),
+      );
+    } on Object catch (error) {
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      final String description = _describeError(error);
+      _warn('Background sync failed: $description');
+      _setStatus(
+        generation,
+        MeshRuntimeStatus(
+          phase: MeshSyncPhase.outOfSync,
+          nodeId: previous.nodeId,
+          outboxCount: previous.outboxCount,
+          inboxCount: previous.inboxCount,
+          groupCount: previous.groupCount,
+          eventCount: previous.eventCount,
+          lastError: description,
+        ),
+      );
+    }
   }
 
   Future<void> _enqueue(Future<void> Function() action) {
@@ -138,6 +331,7 @@ class MeshRuntime {
       if (!_isCurrent(generation)) {
         return;
       }
+      _nodeInitialized = true;
       debugPrint('[FluxerMesh] Initialized node=${identity.nodeId}');
       try {
         final MeshNodeStatus initialStatus = await getMeshNodeStatus();

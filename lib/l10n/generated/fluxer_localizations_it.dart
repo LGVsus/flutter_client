@@ -23957,4 +23957,47 @@ class FluxerLocalizationsIt extends FluxerLocalizations {
   String meshTransferTooltip(String sent, String received) {
     return 'Mesh data sent: $sent · received: $received';
   }
+
+  @override
+  String get meshBackgroundSyncSectionTitle => 'Mesh seeding';
+
+  @override
+  String get meshBackgroundSyncSectionDescription =>
+      'Share queued mesh data with your other devices while Fluxer runs in the background.';
+
+  @override
+  String get meshBackgroundSyncLabel => 'Seed mesh in the background';
+
+  @override
+  String get meshBackgroundSyncDescription =>
+      'Keeps Fluxer in Android\'s Active apps with a persistent notification so mesh data can sync while Fluxer is in the background.';
+
+  @override
+  String get meshBackgroundSyncConsentTitle =>
+      'Turn on background mesh seeding?';
+
+  @override
+  String get meshBackgroundSyncConsentDescription =>
+      'Fluxer will show a persistent notification and appear in Android\'s Active apps while background seeding is on. This keeps mesh sync running after you leave the app and may use more battery and data.';
+
+  @override
+  String get meshBackgroundSyncConsentConfirm => 'Allow';
+
+  @override
+  String get meshBackgroundSyncBatteryTitle => 'Battery optimization';
+
+  @override
+  String get meshBackgroundSyncBatteryExemptDescription =>
+      'Fluxer is unrestricted and can keep seeding mesh data in the background.';
+
+  @override
+  String get meshBackgroundSyncBatteryOptimizedDescription =>
+      'Allow Fluxer to run without battery optimization so background seeding is more reliable.';
+
+  @override
+  String get meshBackgroundSyncBatteryConfigure => 'Battery settings';
+
+  @override
+  String get meshBackgroundSyncEnableFailed =>
+      'Couldn\'t start background mesh seeding. Try again.';
 }

@@ -170,6 +170,7 @@ class AppStartup extends _$AppStartup {
   }
 
   Future<void> _leaveBoundAccount(FluxerDatabase database) async {
+    await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
     if (ref.read(voiceSessionProvider.exists) &&
         ref.read(voiceSessionProvider).isInVoice) {
       await ref.read(voiceSessionProvider.notifier).leaveVoice(endCall: false);
@@ -427,6 +428,7 @@ class AppStartup extends _$AppStartup {
     debugPrint('[AppStartup] Session: ${session != null ? 'found' : 'none'}');
 
     if (session == null) {
+      await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
       return;
     }
 
@@ -541,6 +543,7 @@ class AppStartup extends _$AppStartup {
       return;
     }
     if (session == null) {
+      await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
       ref.read(fluxerAuthTokenProvider.notifier).setToken(null);
       if (gatewayBound) {
         _invalidateGatewayBindings();
@@ -568,6 +571,7 @@ class AppStartup extends _$AppStartup {
     final String? token = ref.read(fluxerAuthTokenProvider);
     if (token == null || token.isEmpty) {
       talker.error('[AppStartup] Auth token missing before gateway bind');
+      await ref.read(meshRuntimeProvider).deactivateBackgroundSync();
       ref.read(authStateProvider.notifier).setAuthenticated(value: false);
       if (gatewayBound) {
         _invalidateGatewayBindings();
