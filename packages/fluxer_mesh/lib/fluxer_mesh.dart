@@ -302,7 +302,9 @@ class MeshMessage {
       deletedAt: _asStringOrNull(map['deleted_at']),
       deleteEventId: _asStringOrNull(map['delete_event_id']),
       attachments: _asListOrEmpty(map['attachments'])
-          .map((Object? attachment) => MeshAttachment.fromMap(_asMap(attachment)))
+          .map(
+            (Object? attachment) => MeshAttachment.fromMap(_asMap(attachment)),
+          )
           .toList(growable: false),
     );
   }
@@ -388,9 +390,7 @@ class MeshPublishSummary {
       accepted: _asInt(map['accepted']),
       duplicates: _asInt(map['duplicates']),
       remaining: _asInt(map['remaining']),
-      error: error == null
-          ? null
-          : MeshSyncErrorInfo.fromMap(_asMap(error)),
+      error: error == null ? null : MeshSyncErrorInfo.fromMap(_asMap(error)),
       nextRetryAtMs: _asIntOrNull(map['next_retry_at_ms']),
       exhausted: _asBool(map['exhausted']),
     );
@@ -426,9 +426,7 @@ class MeshPullSummary {
       ignored: _asInt(map['ignored']),
       skippedUnknownSpace: _asInt(map['skipped_unknown_space']),
       cursor: _asInt(map['cursor']),
-      error: error == null
-          ? null
-          : MeshSyncErrorInfo.fromMap(_asMap(error)),
+      error: error == null ? null : MeshSyncErrorInfo.fromMap(_asMap(error)),
     );
   }
 
@@ -457,7 +455,9 @@ class MeshSyncSummary {
   final MeshPublishSummary publish;
   final List<MeshPullSummary> pulls;
 
-  bool get ok => publish.error == null && pulls.every((MeshPullSummary pull) => pull.error == null);
+  bool get ok =>
+      publish.error == null &&
+      pulls.every((MeshPullSummary pull) => pull.error == null);
 }
 
 class MeshUserTransferStats {
@@ -576,7 +576,9 @@ Future<MeshNodeStatus> getMeshNodeStatus() async {
   return MeshNodeStatus.fromMap(_asMap(result));
 }
 
-Future<MeshRegistration> registerMeshNode({required String registrationSecret}) async {
+Future<MeshRegistration> registerMeshNode({
+  required String registrationSecret,
+}) async {
   final Object? result = await _invoke<Object?>('register', <String, Object?>{
     'registration_secret': registrationSecret,
   });
@@ -624,10 +626,10 @@ Future<MeshGroup> createMeshGroup({
   required String kind,
   required String name,
 }) async {
-  final Object? result = await _invoke<Object?>('createGroup', <String, Object?>{
-    'kind': kind,
-    'name': name,
-  });
+  final Object? result = await _invoke<Object?>(
+    'createGroup',
+    <String, Object?>{'kind': kind, 'name': name},
+  );
   return MeshGroup.fromMap(_asMap(result));
 }
 
@@ -643,11 +645,12 @@ Future<String> createMeshGroupInvite({
   required String recipientNodeId,
   required String recipientEncryptionPublicKey,
 }) async {
-  final String? result = await _invoke<String>('createGroupInvite', <String, Object?>{
-    'space_id': spaceId,
-    'recipient_node_id': recipientNodeId,
-    'recipient_encryption_public_key': recipientEncryptionPublicKey,
-  });
+  final String? result =
+      await _invoke<String>('createGroupInvite', <String, Object?>{
+        'space_id': spaceId,
+        'recipient_node_id': recipientNodeId,
+        'recipient_encryption_public_key': recipientEncryptionPublicKey,
+      });
   if (result == null) {
     throw const FormatException('Native mesh invite response was empty');
   }
@@ -665,35 +668,39 @@ Future<MeshMessage> createMeshMessage({
   required String content,
   List<MeshOutgoingAttachment> attachments = const <MeshOutgoingAttachment>[],
 }) async {
-  final Object? result = await _invoke<Object?>('createMessage', <String, Object?>{
-    'space_id': spaceId,
-    'content': content,
-    if (attachments.isNotEmpty)
-      'attachments': attachments
-          .map(
-            (MeshOutgoingAttachment attachment) => <String, Object?>{
-              'filename': attachment.filename,
-              'content_type': attachment.contentType,
-              'data': attachment.data,
-              'description': attachment.description,
-              'placeholder': attachment.placeholder,
-              'width': attachment.width,
-              'height': attachment.height,
-              'duration_ms': attachment.durationMs,
-              'waveform': attachment.waveform,
-              'flags': attachment.flags,
-              'chunk_size': attachment.chunkSize,
-            },
-          )
-          .toList(growable: false),
-  });
+  final Object? result = await _invoke<Object?>(
+    'createMessage',
+    <String, Object?>{
+      'space_id': spaceId,
+      'content': content,
+      if (attachments.isNotEmpty)
+        'attachments': attachments
+            .map(
+              (MeshOutgoingAttachment attachment) => <String, Object?>{
+                'filename': attachment.filename,
+                'content_type': attachment.contentType,
+                'data': attachment.data,
+                'description': attachment.description,
+                'placeholder': attachment.placeholder,
+                'width': attachment.width,
+                'height': attachment.height,
+                'duration_ms': attachment.durationMs,
+                'waveform': attachment.waveform,
+                'flags': attachment.flags,
+                'chunk_size': attachment.chunkSize,
+              },
+            )
+            .toList(growable: false),
+    },
+  );
   return MeshMessage.fromMap(_asMap(result));
 }
 
 Future<List<MeshMessage>> listMeshMessages({required String spaceId}) async {
-  final Object? result = await _invoke<Object?>('listMessages', <String, Object?>{
-    'space_id': spaceId,
-  });
+  final Object? result = await _invoke<Object?>(
+    'listMessages',
+    <String, Object?>{'space_id': spaceId},
+  );
   return _asList(result)
       .map((Object? message) => MeshMessage.fromMap(_asMap(message)))
       .toList(growable: false);
@@ -703,10 +710,13 @@ Future<MeshAttachmentStatus> getMeshAttachmentStatus({
   required String messageEventId,
   required String attachmentId,
 }) async {
-  final Object? result = await _invoke<Object?>('attachmentStatus', <String, Object?>{
-    'message_event_id': messageEventId,
-    'attachment_id': attachmentId,
-  });
+  final Object? result = await _invoke<Object?>(
+    'attachmentStatus',
+    <String, Object?>{
+      'message_event_id': messageEventId,
+      'attachment_id': attachmentId,
+    },
+  );
   return MeshAttachmentStatus.fromMap(_asMap(result));
 }
 
@@ -740,12 +750,13 @@ Future<bool> storeMeshAttachmentChunk({
   required int index,
   required Uint8List data,
 }) async {
-  final bool? stored = await _invoke<bool>('storeAttachmentChunk', <String, Object?>{
-    'message_event_id': messageEventId,
-    'attachment_id': attachmentId,
-    'index': index,
-    'data': data,
-  });
+  final bool? stored =
+      await _invoke<bool>('storeAttachmentChunk', <String, Object?>{
+        'message_event_id': messageEventId,
+        'attachment_id': attachmentId,
+        'index': index,
+        'data': data,
+      });
   return stored ?? false;
 }
 
@@ -754,10 +765,13 @@ Future<MeshAttachmentDownloadResult> finishMeshAttachmentDownload({
   required String messageEventId,
   required String attachmentId,
 }) async {
-  final Object? result = await _invoke<Object?>('finishAttachmentDownload', <String, Object?>{
-    'message_event_id': messageEventId,
-    'attachment_id': attachmentId,
-  });
+  final Object? result = await _invoke<Object?>(
+    'finishAttachmentDownload',
+    <String, Object?>{
+      'message_event_id': messageEventId,
+      'attachment_id': attachmentId,
+    },
+  );
   return MeshAttachmentDownloadResult.fromWire(_asMap(result)['result']);
 }
 
@@ -767,11 +781,12 @@ Future<bool> setMeshAttachmentSeeding({
   required String attachmentId,
   required bool seeding,
 }) async {
-  final bool? state = await _invoke<bool>('setAttachmentSeeding', <String, Object?>{
-    'message_event_id': messageEventId,
-    'attachment_id': attachmentId,
-    'seeding': seeding,
-  });
+  final bool? state =
+      await _invoke<bool>('setAttachmentSeeding', <String, Object?>{
+        'message_event_id': messageEventId,
+        'attachment_id': attachmentId,
+        'seeding': seeding,
+      });
   return state ?? false;
 }
 

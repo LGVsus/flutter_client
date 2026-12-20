@@ -31,11 +31,7 @@ class MeshUserTransferBadge extends ConsumerWidget {
           ) => ValueListenableBuilder<MeshTransferStats>(
             valueListenable: runtime.transfers,
             builder:
-                (
-                  BuildContext context,
-                  MeshTransferStats stats,
-                  Widget? child,
-                ) {
+                (BuildContext context, MeshTransferStats stats, Widget? child) {
                   final MeshUserTransferStats? user = stats.userStatsFor(
                     userId,
                   );
@@ -44,12 +40,10 @@ class MeshUserTransferBadge extends ConsumerWidget {
                       (user.sentBytes == 0 && user.receivedBytes == 0)) {
                     return const SizedBox.shrink();
                   }
-                  final String sent = formatAttachmentByteSize(
-                    user.sentBytes,
-                  ) ?? '0 B';
-                  final String received = formatAttachmentByteSize(
-                    user.receivedBytes,
-                  ) ?? '0 B';
+                  final String sent =
+                      formatAttachmentByteSize(user.sentBytes) ?? '0 B';
+                  final String received =
+                      formatAttachmentByteSize(user.receivedBytes) ?? '0 B';
                   final String tooltip = FluxerLocalizations.of(
                     context,
                   ).meshTransferTooltip(sent, received);
@@ -64,9 +58,7 @@ class MeshUserTransferBadge extends ConsumerWidget {
                     color: context.colors.textSecondary,
                   );
                   return Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      start: compact ? 4 : 6,
-                    ),
+                    padding: EdgeInsetsDirectional.only(start: compact ? 4 : 6),
                     child: FluxerTooltip(
                       message: tooltip,
                       excludeFromSemantics: true,
@@ -90,12 +82,8 @@ class MeshUserTransferBadge extends ConsumerWidget {
                             child: compact
                                 ? Column(
                                     mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.end,
-                                    children: <Widget>[
-                                      sentItem,
-                                      receivedItem,
-                                    ],
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: <Widget>[sentItem, receivedItem],
                                   )
                                 : Row(
                                     mainAxisSize: MainAxisSize.min,

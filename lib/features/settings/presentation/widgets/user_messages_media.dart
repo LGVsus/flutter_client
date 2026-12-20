@@ -317,10 +317,9 @@ class UserMessagesMedia extends ConsumerWidget {
                           l10n.messagesMediaGesturesSwipeAngleDescription,
                       children: [
                         FluxerSlider(
-                          defaultValue:
-                              horizontalGesturePrefs.angleDegrees.toDouble(),
-                          value:
-                              horizontalGesturePrefs.angleDegrees.toDouble(),
+                          defaultValue: horizontalGesturePrefs.angleDegrees
+                              .toDouble(),
+                          value: horizontalGesturePrefs.angleDegrees.toDouble(),
                           factoryDefaultValue:
                               kDefaultHorizontalSwipeAngleDegrees.toDouble(),
                           minValue: kMinHorizontalSwipeAngleDegrees.toDouble(),

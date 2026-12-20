@@ -269,8 +269,7 @@ class MeshContentService {
       sessionId: sessionId,
       isInitiator: isInitiator,
       iceServers: iceServers,
-      sendSignal: (MeshContentSignal signal) =>
-          signaling.send(nodeId, signal),
+      sendSignal: (MeshContentSignal signal) => signaling.send(nodeId, signal),
       provideChunk: _store.serveChunk,
       onClosed: (MeshContentPeer closed) {
         _peers.remove(_sessionKey(closed.remoteNodeId, closed.sessionId));
@@ -284,7 +283,8 @@ class MeshContentService {
     final DateTime now = DateTime.now();
     final List<MeshContentPeer> idle = <MeshContentPeer>[
       for (final MeshContentPeer peer in _peers.values)
-        if (!peer.isBusy && now.difference(peer.lastActivity) > _kIdleSessionTimeout)
+        if (!peer.isBusy &&
+            now.difference(peer.lastActivity) > _kIdleSessionTimeout)
           peer,
     ];
     for (final MeshContentPeer peer in idle) {
@@ -363,7 +363,8 @@ class MeshContentService {
     return switch (result) {
       MeshAttachmentDownloadResult.complete =>
         MeshContentDownloadOutcome.complete,
-      MeshAttachmentDownloadResult.corrupt => MeshContentDownloadOutcome.corrupt,
+      MeshAttachmentDownloadResult.corrupt =>
+        MeshContentDownloadOutcome.corrupt,
       MeshAttachmentDownloadResult.unknownAttachment =>
         MeshContentDownloadOutcome.unknownAttachment,
       MeshAttachmentDownloadResult.incomplete ||
@@ -391,7 +392,9 @@ class MeshContentService {
       return MeshContentDownloadOutcome.unknownAttachment;
     }
     if (status.availability == MeshAttachmentAvailability.complete) {
-      return _outcome(await _store.finishDownload(messageEventId, attachmentId));
+      return _outcome(
+        await _store.finishDownload(messageEventId, attachmentId),
+      );
     }
     final Set<String> seeders = await findSeeders(
       messageEventId: messageEventId,
@@ -402,9 +405,11 @@ class MeshContentService {
       return MeshContentDownloadOutcome.noSeeders;
     }
     final List<MeshContentPeer> peers = <MeshContentPeer>[
-      for (final MeshContentPeer? peer in await Future.wait(<Future<MeshContentPeer?>>[
-        for (final String node in seeders.take(maxPeers)) _dial(node),
-      ]))
+      for (final MeshContentPeer? peer in await Future.wait(
+        <Future<MeshContentPeer?>>[
+          for (final String node in seeders.take(maxPeers)) _dial(node),
+        ],
+      ))
         ?peer,
     ];
     if (peers.isEmpty) {
@@ -478,7 +483,9 @@ class MeshContentService {
       if (failed || done < total) {
         return MeshContentDownloadOutcome.interrupted;
       }
-      return _outcome(await _store.finishDownload(messageEventId, attachmentId));
+      return _outcome(
+        await _store.finishDownload(messageEventId, attachmentId),
+      );
     } finally {
       for (final MeshContentPeer peer in peers) {
         unawaited(peer.close());

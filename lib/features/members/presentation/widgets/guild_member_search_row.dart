@@ -135,10 +135,7 @@ class GuildMemberSearchRow extends ConsumerWidget {
                   ],
                 ),
               ),
-              MeshUserTransferBadge(
-                userId: member.userId,
-                compact: compact,
-              ),
+              MeshUserTransferBadge(userId: member.userId, compact: compact),
               if (!compact)
                 IconButton(
                   visualDensity: VisualDensity.compact,

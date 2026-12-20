@@ -183,11 +183,7 @@ void main() {
         blockReason: VoiceJoinBlockReason.unclaimed,
       );
       expect(
-        resolveVoiceJoinBlockedMessage(
-          eligibility,
-          l10n,
-          directCall: false,
-        ),
+        resolveVoiceJoinBlockedMessage(eligibility, l10n, directCall: false),
         l10n.voiceJoinClaimAccount,
       );
       expect(
@@ -215,11 +211,7 @@ void main() {
         canJoin: false,
       );
       expect(
-        resolveVoiceJoinBlockedMessage(
-          eligibility,
-          l10n,
-          directCall: false,
-        ),
+        resolveVoiceJoinBlockedMessage(eligibility, l10n, directCall: false),
         l10n.voiceJoinChannelUnavailable,
       );
       expect(

@@ -66,8 +66,7 @@ Future<void> _switchToStandardForScreenShare(BuildContext context) async {
     await container
         .read(voiceSessionProvider.notifier)
         .toggleSelfStream(
-          screenShareNotificationText:
-              l10n.voiceScreenShareNotificationText,
+          screenShareNotificationText: l10n.voiceScreenShareNotificationText,
         );
   } finally {
     _switchingToStandardForScreenShare = false;

@@ -86,13 +86,11 @@ class MeshContentPeer {
   Future<bool> get whenOpen => _opened.future;
 
   Future<RTCPeerConnection?> _openPeerConnection() async {
-    final RTCPeerConnection pc = await createPeerConnection(
-      <String, dynamic>{
-        'iceServers': _iceServers,
-        'bundlePolicy': 'max-bundle',
-        'sdpSemantics': 'unified-plan',
-      },
-    );
+    final RTCPeerConnection pc = await createPeerConnection(<String, dynamic>{
+      'iceServers': _iceServers,
+      'bundlePolicy': 'max-bundle',
+      'sdpSemantics': 'unified-plan',
+    });
     if (_closed) {
       await pc.close();
       await pc.dispose();

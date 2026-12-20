@@ -263,9 +263,8 @@ class _ChannelChatPanelState extends ConsumerState<ChannelChatPanel> {
                             angleDegrees: ref
                                 .watch(
                                   horizontalGesturePreferencesProvider.select(
-                                    (
-                                      HorizontalGesturePreferencesState state,
-                                    ) => state.angleDegrees,
+                                    (HorizontalGesturePreferencesState state) =>
+                                        state.angleDegrees,
                                   ),
                                 )
                                 .toDouble(),

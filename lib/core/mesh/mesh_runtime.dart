@@ -145,15 +145,13 @@ class MeshRuntime {
     transfers.dispose();
   }
 
-  Future<void> _reconcileBackgroundSync(
-    String userId,
-    int generation,
-  ) async {
+  Future<void> _reconcileBackgroundSync(String userId, int generation) async {
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
       return;
     }
-    final MeshBackgroundSyncState state =
-        await syncMeshBackgroundSyncForUser(userId);
+    final MeshBackgroundSyncState state = await syncMeshBackgroundSyncForUser(
+      userId,
+    );
     if (!_isCurrent(generation)) {
       return;
     }
@@ -314,9 +312,7 @@ class MeshRuntime {
       return;
     }
     if (!MeshConfig.isConfigured) {
-      debugPrint(
-        '[FluxerMesh] Disabled: MESH_RELAY_URL is not configured',
-      );
+      debugPrint('[FluxerMesh] Disabled: MESH_RELAY_URL is not configured');
       _setStatus(generation, const MeshRuntimeStatus());
       return;
     }

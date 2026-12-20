@@ -18,41 +18,36 @@ class MeshSyncIndicator extends ConsumerWidget {
     final double gap = context.layout.s1;
     return ValueListenableBuilder<MeshRuntimeStatus>(
       valueListenable: runtime.status,
-      builder:
-          (
-            BuildContext context,
-            MeshRuntimeStatus status,
-            Widget? child,
-          ) {
-            if (!status.isActive) {
-              return const SizedBox.shrink();
-            }
-            final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-            final Widget button;
-            if (status.isSyncing) {
-              button = UserPanelControlButton(
-                icon: const FluxerLoadingSpinner(
-                  size: FluxerLoadingSpinnerSize.small,
-                ),
-                onPressed: null,
-                tooltip: l10n.meshSyncSyncing,
-              );
-            } else if (status.isOutOfSync) {
-              button = UserPanelControlButton(
-                icon: const PhosphorIcon(PhosphorIconsFill.warningCircle),
-                isActive: true,
-                tooltip: l10n.meshSyncOutOfSync,
-                semanticHint: l10n.retry,
-                onPressed: () => unawaited(runtime.retrySync()),
-              );
-            } else {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              padding: EdgeInsetsDirectional.only(end: gap),
-              child: button,
-            );
-          },
+      builder: (BuildContext context, MeshRuntimeStatus status, Widget? child) {
+        if (!status.isActive) {
+          return const SizedBox.shrink();
+        }
+        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+        final Widget button;
+        if (status.isSyncing) {
+          button = UserPanelControlButton(
+            icon: const FluxerLoadingSpinner(
+              size: FluxerLoadingSpinnerSize.small,
+            ),
+            onPressed: null,
+            tooltip: l10n.meshSyncSyncing,
+          );
+        } else if (status.isOutOfSync) {
+          button = UserPanelControlButton(
+            icon: const PhosphorIcon(PhosphorIconsFill.warningCircle),
+            isActive: true,
+            tooltip: l10n.meshSyncOutOfSync,
+            semanticHint: l10n.retry,
+            onPressed: () => unawaited(runtime.retrySync()),
+          );
+        } else {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: EdgeInsetsDirectional.only(end: gap),
+          child: button,
+        );
+      },
     );
   }
 }

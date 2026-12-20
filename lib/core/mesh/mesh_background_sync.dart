@@ -41,11 +41,10 @@ Future<MeshBackgroundSyncState> getMeshBackgroundSyncState(
     return MeshBackgroundSyncState.disabled;
   }
   try {
-    final Map<String, Object?>? state =
-        await _meshBackgroundSyncChannel.invokeMapMethod<String, Object?>(
-          'getState',
-          <String, Object?>{'userId': userId.trim()},
-        );
+    final Map<String, Object?>? state = await _meshBackgroundSyncChannel
+        .invokeMapMethod<String, Object?>('getState', <String, Object?>{
+          'userId': userId.trim(),
+        });
     return MeshBackgroundSyncState.fromMap(state);
   } on PlatformException {
     return MeshBackgroundSyncState.disabled;
@@ -61,11 +60,10 @@ Future<MeshBackgroundSyncState> syncMeshBackgroundSyncForUser(
     return MeshBackgroundSyncState.disabled;
   }
   try {
-    final Map<String, Object?>? state =
-        await _meshBackgroundSyncChannel.invokeMapMethod<String, Object?>(
-          'syncForUser',
-          <String, Object?>{'userId': userId.trim()},
-        );
+    final Map<String, Object?>? state = await _meshBackgroundSyncChannel
+        .invokeMapMethod<String, Object?>('syncForUser', <String, Object?>{
+          'userId': userId.trim(),
+        });
     return MeshBackgroundSyncState.fromMap(state);
   } on PlatformException {
     return MeshBackgroundSyncState.disabled;
@@ -82,14 +80,11 @@ Future<MeshBackgroundSyncState> setMeshBackgroundSyncEnabled({
     return MeshBackgroundSyncState.disabled;
   }
   try {
-    final Map<String, Object?>? state =
-        await _meshBackgroundSyncChannel.invokeMapMethod<String, Object?>(
-          'setEnabled',
-          <String, Object?>{
-            'userId': userId.trim(),
-            'enabled': enabled,
-          },
-        );
+    final Map<String, Object?>? state = await _meshBackgroundSyncChannel
+        .invokeMapMethod<String, Object?>('setEnabled', <String, Object?>{
+          'userId': userId.trim(),
+          'enabled': enabled,
+        });
     return MeshBackgroundSyncState.fromMap(state);
   } on PlatformException {
     return MeshBackgroundSyncState.disabled;
@@ -116,8 +111,9 @@ Future<bool> requestMeshBackgroundSyncBatteryExemption() async {
     return false;
   }
   try {
-    final bool? launched = await _meshBackgroundSyncChannel
-        .invokeMethod<bool>('requestBatteryExemption');
+    final bool? launched = await _meshBackgroundSyncChannel.invokeMethod<bool>(
+      'requestBatteryExemption',
+    );
     return launched ?? false;
   } on PlatformException {
     return false;

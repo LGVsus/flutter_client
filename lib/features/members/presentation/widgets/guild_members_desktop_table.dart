@@ -1002,10 +1002,7 @@ class _MembersDesktopTableRow extends ConsumerWidget {
                     ],
                   ),
                 ),
-                MeshUserTransferBadge(
-                  userId: member.userId,
-                  compact: true,
-                ),
+                MeshUserTransferBadge(userId: member.userId, compact: true),
               ],
             ),
             memberSince: _TimestampCell(

@@ -28,9 +28,7 @@ horizontalGesturePreferencesProvider =
     NotifierProvider<
       HorizontalGesturePreferences,
       HorizontalGesturePreferencesState
-    >(
-      HorizontalGesturePreferences.new,
-    );
+    >(HorizontalGesturePreferences.new);
 
 class HorizontalGesturePreferences
     extends Notifier<HorizontalGesturePreferencesState> {

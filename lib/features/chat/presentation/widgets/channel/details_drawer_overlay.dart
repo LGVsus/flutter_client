@@ -263,9 +263,7 @@ class _ChannelDetailsDrawerOverlayState
     );
   }
 
-  Map<Type, GestureRecognizerFactory> _drawerGestures(
-    double angleDegrees,
-  ) {
+  Map<Type, GestureRecognizerFactory> _drawerGestures(double angleDegrees) {
     return horizontalRevealDragGestures(
       translateController: _translateController,
       edge: _revealEdge,

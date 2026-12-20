@@ -15,7 +15,10 @@ void main() {
     test('a chunk split into frames reassembles to the same bytes', () {
       final Uint8List chunk = _bytes(kMeshContentMaxChunkBytes);
       final List<Uint8List> frames = encodeMeshContentFrames(7, chunk);
-      expect(frames.length, kMeshContentMaxChunkBytes ~/ kMeshContentFrameBytes);
+      expect(
+        frames.length,
+        kMeshContentMaxChunkBytes ~/ kMeshContentFrameBytes,
+      );
 
       final MeshContentAssembly assembly = MeshContentAssembly();
       Uint8List? result;
@@ -30,10 +33,7 @@ void main() {
     });
 
     test('an empty chunk is one final frame', () {
-      final List<Uint8List> frames = encodeMeshContentFrames(
-        1,
-        Uint8List(0),
-      );
+      final List<Uint8List> frames = encodeMeshContentFrames(1, Uint8List(0));
       expect(frames.length, 1);
       final MeshContentFrame frame = decodeMeshContentFrame(frames.single)!;
       expect(frame.isFinal, isTrue);
@@ -47,7 +47,8 @@ void main() {
       );
       expect(frames.length, 3);
       final List<bool> finals = <bool>[
-        for (final Uint8List raw in frames) decodeMeshContentFrame(raw)!.isFinal,
+        for (final Uint8List raw in frames)
+          decodeMeshContentFrame(raw)!.isFinal,
       ];
       expect(finals, <bool>[false, false, true]);
     });
@@ -55,15 +56,11 @@ void main() {
     test('malformed frames are rejected', () {
       expect(decodeMeshContentFrame(Uint8List(3)), isNull);
       expect(
-        decodeMeshContentFrame(
-          Uint8List.fromList(<int>[2, 0, 0, 0, 1, 1, 9]),
-        ),
+        decodeMeshContentFrame(Uint8List.fromList(<int>[2, 0, 0, 0, 1, 1, 9])),
         isNull,
       );
       expect(
-        decodeMeshContentFrame(
-          Uint8List.fromList(<int>[1, 0, 0, 0, 1, 5, 9]),
-        ),
+        decodeMeshContentFrame(Uint8List.fromList(<int>[1, 0, 0, 0, 1, 5, 9])),
         isNull,
       );
       expect(
@@ -178,10 +175,7 @@ void main() {
           ),
         ),
       );
-      expect(
-        (ice! as MeshContentIce).candidate?.candidate,
-        'candidate:1',
-      );
+      expect((ice! as MeshContentIce).candidate?.candidate, 'candidate:1');
 
       final MeshContentSignal? endOfCandidates = roundTrip(
         const MeshContentIce(sessionId: 's1', candidate: null),

@@ -110,9 +110,7 @@ class RelayMeshContentSignaling implements MeshContentSignaling {
     if (signal == null) {
       return;
     }
-    _controller.add(
-      MeshContentSignalEnvelope(from: from, signal: signal),
-    );
+    _controller.add(MeshContentSignalEnvelope(from: from, signal: signal));
   }
 
   Future<void> dispose() async {
