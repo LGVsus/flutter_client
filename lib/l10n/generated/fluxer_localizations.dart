@@ -21388,10 +21388,10 @@ abstract class FluxerLocalizations {
   /// **'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.'**
   String get instanceUrlHelper;
 
-  /// Tooltip for the button that resets the instance URL to the official Fluxer instance.
+  /// Tooltip for the button that resets the instance URL to the default instance.
   ///
   /// In en, this message translates to:
-  /// **'Reset to Fluxer'**
+  /// **'Reset to default instance'**
   String get resetToDefaultInstance;
 
   /// Button label to connect to a custom Fluxer instance.

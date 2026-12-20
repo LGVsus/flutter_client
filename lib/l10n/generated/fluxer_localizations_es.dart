@@ -13422,7 +13422,8 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
       'Usa fluxer.com para la instancia oficial o la URL exacta de una instancia autohospedada.';
 
   @override
-  String get resetToDefaultInstance => 'Restablecer a la instancia predeterminada';
+  String get resetToDefaultInstance =>
+      'Restablecer a la instancia predeterminada';
 
   @override
   String get instanceConnect => 'Conectar';
@@ -35779,7 +35780,8 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
       'Usa fluxer.com para la instancia oficial o la URL exacta de una instancia propia.';
 
   @override
-  String get resetToDefaultInstance => 'Restablecer a la instancia predeterminada';
+  String get resetToDefaultInstance =>
+      'Restablecer a la instancia predeterminada';
 
   @override
   String get instanceConnect => 'Conectar';
