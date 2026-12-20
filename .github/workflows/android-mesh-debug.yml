@@ -38,7 +38,7 @@ jobs:
           fi
           if [[ ! -d fluxer/.git ]]; then
             rm -rf fluxer
-            git clone --depth 1 https://github.com/fluxerapp/fluxer.git fluxer
+            git clone --depth 1 --branch federation-upstream https://github.com/LGVsus/fluxer.git fluxer
           fi
 
       - name: Set up Java
