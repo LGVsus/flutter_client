@@ -1,0 +1,84 @@
+name: Debug failing tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/debug-tests.yml"
+
+jobs:
+  debug-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          submodules: recursive
+
+      - name: Restore Fluxer submodules
+        run: |
+          set -euo pipefail
+          if [[ ! -d dart_sdk/.git ]]; then
+            rm -rf dart_sdk
+            git clone --depth 1 https://github.com/fluxerapp/dart_sdk.git dart_sdk
+          fi
+          if [[ ! -d fluxer/.git ]]; then
+            rm -rf fluxer
+            git clone --depth 1 --branch federation-upstream https://github.com/LGVsus/fluxer.git fluxer
+          fi
+
+      - name: Set up Flutter
+        uses: axi92/flutter-action@72633a794ba0b23276fa4fc465a6cacb758a90c5
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+
+      - name: Restore pub cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
+      - name: Restore build_runner cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: .dart_tool/build
+          key: ${{ runner.os }}-build-runner-${{ hashFiles('pubspec.lock', 'lib/**', 'build.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-build-runner-
+
+      - name: Set up Rust
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            . "$HOME/.cargo/env"
+          fi
+          rustup show active-toolchain || rustup toolchain install stable
+          (cd fluxer && rustup toolchain install)
+
+      - name: Enable native asset build hooks
+        run: flutter config --enable-native-assets
+
+      - name: Configure dev build tree
+        run: dart tool/configure_build.dart --profile=dev
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run code generation
+        run: dart run build_runner build
+
+      - name: Install GTK, X11 and Xi headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libx11-dev libxi-dev pkg-config
+
+      - name: Run failing tests
+        run: |
+          flutter test --reporter expanded \
+            test/features/shell/presentation/splash_screen_test.dart \
+            test/features/settings/account_delete_sheet_test.dart

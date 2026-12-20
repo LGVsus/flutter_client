@@ -16,8 +16,8 @@ if ! "${runner[@]}" "$@" >"$log" 2>&1; then
 fi
 
 if [ "$status" -ne 0 ]; then
-  echo "Failed tests ([E]):"
-  grep '\[E\]' "$log" || cat "$log"
+  echo "Failed tests ([E]) with context:"
+  grep -n -A 30 '\[E\]' "$log" || cat "$log"
 else
   cat "$log"
 fi
