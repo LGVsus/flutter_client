@@ -28,6 +28,18 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Restore Fluxer submodules
+        run: |
+          set -euo pipefail
+          if [[ ! -d dart_sdk/.git ]]; then
+            rm -rf dart_sdk
+            git clone --depth 1 https://github.com/fluxerapp/dart_sdk.git dart_sdk
+          fi
+          if [[ ! -d fluxer/.git ]]; then
+            rm -rf fluxer
+            git clone --depth 1 https://github.com/fluxerapp/fluxer.git fluxer
+          fi
+
       - name: Set up Flutter
         # Temp use while waiting for a pr: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         uses: axi92/flutter-action@72633a794ba0b23276fa4fc465a6cacb758a90c5
@@ -116,6 +128,18 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Restore Fluxer submodules
+        run: |
+          set -euo pipefail
+          if [[ ! -d dart_sdk/.git ]]; then
+            rm -rf dart_sdk
+            git clone --depth 1 https://github.com/fluxerapp/dart_sdk.git dart_sdk
+          fi
+          if [[ ! -d fluxer/.git ]]; then
+            rm -rf fluxer
+            git clone --depth 1 https://github.com/fluxerapp/fluxer.git fluxer
+          fi
+
       - name: Set up Flutter
         uses: axi92/flutter-action@72633a794ba0b23276fa4fc465a6cacb758a90c5
         with:
@@ -183,6 +207,18 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           submodules: recursive
+
+      - name: Restore Fluxer submodules
+        run: |
+          set -euo pipefail
+          if [[ ! -d dart_sdk/.git ]]; then
+            rm -rf dart_sdk
+            git clone --depth 1 https://github.com/fluxerapp/dart_sdk.git dart_sdk
+          fi
+          if [[ ! -d fluxer/.git ]]; then
+            rm -rf fluxer
+            git clone --depth 1 https://github.com/fluxerapp/fluxer.git fluxer
+          fi
 
       - name: Set up Flutter
         uses: axi92/flutter-action@72633a794ba0b23276fa4fc465a6cacb758a90c5
