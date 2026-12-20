@@ -13213,7 +13213,7 @@ class FluxerLocalizationsBn extends FluxerLocalizations {
       'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.';
 
   @override
-  String get resetToDefaultInstance => 'Reset to Fluxer';
+  String get resetToDefaultInstance => 'Reset to default instance';
 
   @override
   String get instanceConnect => 'Connect';
