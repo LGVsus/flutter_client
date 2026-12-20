@@ -6,11 +6,13 @@ import 'package:fluxer_app/core/api/service_unavailable.dart';
 import 'package:fluxer_app/core/bootstrap/startup_first_frame_gate.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart'
     show FluxerDatabase;
+import 'package:fluxer_app/core/instance/config_snapshot.dart';
 import 'package:fluxer_app/core/instance/instance_constants.dart';
 import 'package:fluxer_app/core/providers/app/splash_exit_allowed_provider.dart';
 import 'package:fluxer_app/core/providers/app/startup_provider.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_ready_provider.dart';
+import 'package:fluxer_app/core/providers/instance/active_instance_provider.dart';
 import 'package:fluxer_app/core/providers/instance/well_known_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/features/auth/domain/stored_account.dart';
@@ -341,6 +343,9 @@ void main() {
           fluxerDatabaseProvider.overrideWithValue(_database),
           appStartupProvider.overrideWith(_UnavailableAppStartup.new),
           serviceStatusIncidentReadProvider.overrideWith(_NoopIncidentRead.new),
+          activeInstanceProvider.overrideWithValue(
+            InstanceConfigSnapshot.officialDefault(),
+          ),
         ]),
         child: const SplashScreen(),
       ),

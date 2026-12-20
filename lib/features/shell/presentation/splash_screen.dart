@@ -843,19 +843,29 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                                   BuildContext context,
                                   Set<WidgetState> states,
                                 ) {
-                                  return Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      InstanceDomainIcon(
-                                        isOfficial: isOfficialInstance,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        displayDomain,
-                                        style: instanceFooterStyle,
-                                      ),
-                                    ],
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        InstanceDomainIcon(
+                                          isOfficial: isOfficialInstance,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            displayDomain,
+                                            style: instanceFooterStyle,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   );
                                 },
                           ),

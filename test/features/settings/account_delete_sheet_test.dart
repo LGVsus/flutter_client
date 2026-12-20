@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/core/api/sudo_interceptor.dart';
+import 'package:fluxer_app/core/instance/config_snapshot.dart';
 import 'package:fluxer_app/core/instance/runtime_config.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_provider.dart';
+import 'package:fluxer_app/core/providers/instance/active_instance_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/core/router/route_names.dart';
@@ -224,6 +226,9 @@ void main() {
           _FakeGuildRepository(ownedGuilds: const []),
         ),
         premiumSettingsStateProvider.overrideWith(_NoPremiumState.new),
+        activeInstanceProvider.overrideWithValue(
+          InstanceConfigSnapshot.officialDefault(),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -266,6 +271,9 @@ void main() {
           _FakeGuildRepository(ownedGuilds: const []),
         ),
         premiumSettingsStateProvider.overrideWith(_NoPremiumState.new),
+        activeInstanceProvider.overrideWithValue(
+          InstanceConfigSnapshot.officialDefault(),
+        ),
         fluxerDioProvider.overrideWithValue(dio),
         instanceRuntimeConfigProvider.overrideWithValue(
           InstanceRuntimeConfig.defaults,
@@ -336,6 +344,9 @@ void main() {
           _FakeGuildRepository(ownedGuilds: const []),
         ),
         premiumSettingsStateProvider.overrideWith(_NoPremiumState.new),
+        activeInstanceProvider.overrideWithValue(
+          InstanceConfigSnapshot.officialDefault(),
+        ),
         fluxerDioProvider.overrideWithValue(dio),
         accountManagerProvider.overrideWith(() => accounts),
       ],
