@@ -31,6 +31,9 @@ enum MeshContentDownloadOutcome {
   /// The file failed verification and was discarded.
   corrupt,
   unknownAttachment,
+
+  /// The content plane is not running for the active mesh node.
+  unavailable,
 }
 
 /// Local chunk store of the content plane (backed by the native mesh node).

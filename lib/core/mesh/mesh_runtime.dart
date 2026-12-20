@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_relay_signaling.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/talker.dart';
@@ -57,6 +60,11 @@ class MeshRuntime {
   bool _disposed = false;
   bool _nodeInitialized = false;
   String? _activeUserId;
+  String? _activeNodeId;
+  MeshContentService? _content;
+  RelayMeshContentSignaling? _contentSignaling;
+  Future<void>? _contentDisposeFuture;
+  final Set<String> _knownOrigins = <String>{};
 
   Future<void> initializeForUser(String userId) {
     final String normalizedUserId = userId.trim();
@@ -68,8 +76,11 @@ class MeshRuntime {
     final int generation = ++_generation;
     if (userChanged) {
       _nodeInitialized = false;
+      _activeNodeId = null;
       _cancelBackgroundTimer();
+      _knownOrigins.clear();
       _setTransfers(generation, MeshTransferStats.empty);
+      unawaited(_disposeContentPlane());
     }
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
       if (isFluxerMeshSupported) {
@@ -103,6 +114,79 @@ class MeshRuntime {
       return MeshBackgroundSyncState.disabled;
     }
     return getMeshBackgroundSyncState(userId);
+  }
+
+  bool get contentPlaneReady => _content != null;
+
+  Future<MeshAttachmentStatus> attachmentStatus({
+    required String messageEventId,
+    required String attachmentId,
+  }) {
+    return getMeshAttachmentStatus(
+      messageEventId: messageEventId,
+      attachmentId: attachmentId,
+    );
+  }
+
+  Future<Uint8List?> attachmentData({
+    required String messageEventId,
+    required String attachmentId,
+  }) {
+    return getMeshAttachmentData(
+      messageEventId: messageEventId,
+      attachmentId: attachmentId,
+    );
+  }
+
+  Future<bool> setAttachmentSeeding({
+    required String messageEventId,
+    required String attachmentId,
+    required bool seeding,
+  }) {
+    return setMeshAttachmentSeeding(
+      messageEventId: messageEventId,
+      attachmentId: attachmentId,
+      seeding: seeding,
+    );
+  }
+
+  Future<int> countAttachmentSeeders({
+    required String spaceId,
+    required String messageEventId,
+    required String attachmentId,
+  }) async {
+    final MeshContentService? service = _content;
+    if (service == null) {
+      return 0;
+    }
+    final List<String> candidates = await _contentCandidates(spaceId);
+    if (candidates.isEmpty) {
+      return 0;
+    }
+    return service.countSeeders(
+      messageEventId: messageEventId,
+      attachmentId: attachmentId,
+      candidates: candidates,
+    );
+  }
+
+  Future<MeshContentDownloadOutcome> downloadAttachment({
+    required String spaceId,
+    required String messageEventId,
+    required String attachmentId,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final MeshContentService? service = _content;
+    if (service == null) {
+      return MeshContentDownloadOutcome.unavailable;
+    }
+    final List<String> candidates = await _contentCandidates(spaceId);
+    return service.download(
+      messageEventId: messageEventId,
+      attachmentId: attachmentId,
+      candidates: candidates,
+      onProgress: onProgress,
+    );
   }
 
   Future<MeshBackgroundSyncState> setBackgroundSyncEnabled({
@@ -141,6 +225,7 @@ class MeshRuntime {
     _disposed = true;
     _generation++;
     _cancelBackgroundTimer();
+    unawaited(_disposeContentPlane());
     status.dispose();
     transfers.dispose();
   }
@@ -210,6 +295,7 @@ class MeshRuntime {
       if (!_isCurrent(generation)) {
         return;
       }
+      _rememberOrigins(sync);
       if (sync.ok) {
         debugPrint(
           '[FluxerMesh] Background sync ok '
@@ -320,6 +406,13 @@ class MeshRuntime {
     MeshNodeStatus? latestStatus;
     debugPrint('[FluxerMesh] Initializing user=$userId relay=$relayUrl');
     try {
+      final Future<void>? disposal = _contentDisposeFuture;
+      if (disposal != null) {
+        await disposal;
+      }
+      if (!_isCurrent(generation)) {
+        return;
+      }
       final MeshNodeIdentity identity = await initializeMeshNode(
         userId: userId,
         relayUrl: relayUrl,
@@ -328,6 +421,7 @@ class MeshRuntime {
         return;
       }
       _nodeInitialized = true;
+      _activeNodeId = identity.nodeId;
       debugPrint('[FluxerMesh] Initialized node=${identity.nodeId}');
       try {
         final MeshNodeStatus initialStatus = await getMeshNodeStatus();
@@ -377,10 +471,12 @@ class MeshRuntime {
       if (!_isCurrent(generation)) {
         return;
       }
+      _startContentPlane(generation);
       final MeshSyncSummary sync = await syncMeshNode();
       if (!_isCurrent(generation)) {
         return;
       }
+      _rememberOrigins(sync);
       if (sync.ok) {
         debugPrint(
           '[FluxerMesh] Sync ok published=${sync.publish.accepted} '
@@ -451,6 +547,79 @@ class MeshRuntime {
           lastError: description,
         ),
       );
+    }
+  }
+
+  void _startContentPlane(int generation) {
+    if (_disposed || !_isCurrent(generation) || _content != null) {
+      return;
+    }
+    try {
+      final RelayMeshContentSignaling signaling = RelayMeshContentSignaling();
+      final MeshContentService service = MeshContentService(
+        signaling: signaling,
+        iceServers: MeshConfig.iceServers,
+      );
+      _contentSignaling = signaling;
+      _content = service;
+      service.start();
+      debugPrint(
+        '[FluxerMesh] Content plane started '
+        'iceServers=${MeshConfig.iceServers.length}',
+      );
+    } on Object catch (error) {
+      _warn('Content plane failed to start: ${_describeError(error)}');
+    }
+  }
+
+  Future<void> _disposeContentPlane() {
+    final MeshContentService? service = _content;
+    final RelayMeshContentSignaling? signaling = _contentSignaling;
+    _content = null;
+    _contentSignaling = null;
+    final Future<void>? previous = _contentDisposeFuture;
+    final Future<void> disposal = () async {
+      if (previous != null) {
+        await previous;
+      }
+      await service?.dispose();
+      await signaling?.dispose();
+    }();
+    _contentDisposeFuture = disposal;
+    return disposal;
+  }
+
+  Future<List<String>> _contentCandidates(String spaceId) async {
+    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+    final Set<String> candidates = <String>{};
+    bool foundGroup = false;
+    for (final MeshGroup group in await listMeshGroups()) {
+      if (group.spaceId != spaceId) {
+        continue;
+      }
+      foundGroup = true;
+      for (final MeshGroupMember member in group.members) {
+        final String deviceId = member.deviceId;
+        if (deviceId.isNotEmpty && deviceId != selfNodeId) {
+          candidates.add(deviceId);
+        }
+      }
+    }
+    if (!foundGroup) {
+      for (final String origin in _knownOrigins) {
+        if (origin.isNotEmpty && origin != selfNodeId) {
+          candidates.add(origin);
+        }
+      }
+    }
+    return candidates.toList(growable: false);
+  }
+
+  void _rememberOrigins(MeshSyncSummary sync) {
+    for (final MeshPullSummary pull in sync.pulls) {
+      if (pull.origin.isNotEmpty) {
+        _knownOrigins.add(pull.origin);
+      }
     }
   }
 
