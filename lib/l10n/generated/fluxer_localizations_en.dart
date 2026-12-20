@@ -23704,6 +23704,49 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
   String meshTransferTooltip(String sent, String received) {
     return 'Mesh data sent: $sent · received: $received';
   }
+
+  @override
+  String get meshBackgroundSyncSectionTitle => 'Mesh seeding';
+
+  @override
+  String get meshBackgroundSyncSectionDescription =>
+      'Share queued mesh data with your other devices while Fluxer runs in the background.';
+
+  @override
+  String get meshBackgroundSyncLabel => 'Seed mesh in the background';
+
+  @override
+  String get meshBackgroundSyncDescription =>
+      'Keeps Fluxer in Android\'s Active apps with a persistent notification so mesh data can sync while Fluxer is in the background.';
+
+  @override
+  String get meshBackgroundSyncConsentTitle =>
+      'Turn on background mesh seeding?';
+
+  @override
+  String get meshBackgroundSyncConsentDescription =>
+      'Fluxer will show a persistent notification and appear in Android\'s Active apps while background seeding is on. This keeps mesh sync running after you leave the app and may use more battery and data.';
+
+  @override
+  String get meshBackgroundSyncConsentConfirm => 'Allow';
+
+  @override
+  String get meshBackgroundSyncBatteryTitle => 'Battery optimization';
+
+  @override
+  String get meshBackgroundSyncBatteryExemptDescription =>
+      'Fluxer is unrestricted and can keep seeding mesh data in the background.';
+
+  @override
+  String get meshBackgroundSyncBatteryOptimizedDescription =>
+      'Allow Fluxer to run without battery optimization so background seeding is more reliable.';
+
+  @override
+  String get meshBackgroundSyncBatteryConfigure => 'Battery settings';
+
+  @override
+  String get meshBackgroundSyncEnableFailed =>
+      'Couldn\'t start background mesh seeding. Try again.';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).
@@ -31146,13 +31189,6 @@ class FluxerLocalizationsEnGb extends FluxerLocalizationsEn {
       'Swipe a message or tap the channel header to open channel details in a side panel.';
 
   @override
-  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
-
-  @override
-  String get messagesMediaGesturesSwipeAngleDescription =>
-      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
-
-  @override
   String get chatMessageEdit => 'Edit message';
 
   @override
@@ -35750,7 +35786,7 @@ class FluxerLocalizationsEnGb extends FluxerLocalizationsEn {
       'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.';
 
   @override
-  String get resetToDefaultInstance => 'Reset to default instance';
+  String get resetToDefaultInstance => 'Reset to Fluxer';
 
   @override
   String get instanceConnect => 'Connect';
@@ -48049,13 +48085,6 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
       'Swipe a message or tap the channel header to open channel details in a side panel.';
 
   @override
-  String get messagesMediaGesturesSwipeAngleLabel => 'Horizontal swipe angle';
-
-  @override
-  String get messagesMediaGesturesSwipeAngleDescription =>
-      'How much a diagonal swipe can lean away from horizontal. Higher values make gestures easier to trigger but may overlap vertical scrolling.';
-
-  @override
   String get chatMessageEdit => 'Edit message';
 
   @override
@@ -52389,7 +52418,7 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
       'Use fluxer.com for the official instance, or the exact URL of a self-hosted instance.';
 
   @override
-  String get resetToDefaultInstance => 'Reset to default instance';
+  String get resetToDefaultInstance => 'Reset to Fluxer';
 
   @override
   String get instanceConnect => 'Connect';
@@ -57481,47 +57510,4 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
   String meshTransferTooltip(String sent, String received) {
     return 'Mesh data sent: $sent · received: $received';
   }
-
-  @override
-  String get meshBackgroundSyncSectionTitle => 'Mesh seeding';
-
-  @override
-  String get meshBackgroundSyncSectionDescription =>
-      'Share queued mesh data with your other devices while Fluxer runs in the background.';
-
-  @override
-  String get meshBackgroundSyncLabel => 'Seed mesh in the background';
-
-  @override
-  String get meshBackgroundSyncDescription =>
-      'Keeps Fluxer in Android\'s Active apps with a persistent notification so mesh data can sync while Fluxer is in the background.';
-
-  @override
-  String get meshBackgroundSyncConsentTitle =>
-      'Turn on background mesh seeding?';
-
-  @override
-  String get meshBackgroundSyncConsentDescription =>
-      'Fluxer will show a persistent notification and appear in Android\'s Active apps while background seeding is on. This keeps mesh sync running after you leave the app and may use more battery and data.';
-
-  @override
-  String get meshBackgroundSyncConsentConfirm => 'Allow';
-
-  @override
-  String get meshBackgroundSyncBatteryTitle => 'Battery optimization';
-
-  @override
-  String get meshBackgroundSyncBatteryExemptDescription =>
-      'Fluxer is unrestricted and can keep seeding mesh data in the background.';
-
-  @override
-  String get meshBackgroundSyncBatteryOptimizedDescription =>
-      'Allow Fluxer to run without battery optimization so background seeding is more reliable.';
-
-  @override
-  String get meshBackgroundSyncBatteryConfigure => 'Battery settings';
-
-  @override
-  String get meshBackgroundSyncEnableFailed =>
-      'Couldn\'t start background mesh seeding. Try again.';
 }
