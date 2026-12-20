@@ -42,6 +42,16 @@ private fun <T> MeshRelayResult<T>.attachmentOk(label: String): T =
 
 private fun attachmentTimestamp(ms: Long): String = Instant.ofEpochMilli(ms).toString()
 
+private class LoopbackTransport(
+	private val peers: () -> List<MeshContentManager>,
+) : MeshContentTransport {
+	override fun countSeeders(ref: MeshAttachmentRef): Int =
+		peers().count { it.claimsComplete(ref) }
+
+	override fun fetchChunk(ref: MeshAttachmentRef, index: Int): ByteArray? =
+		peers().firstNotNullOfOrNull { it.serveChunk(ref, index) }
+}
+
 fun main() {
 	var now = ATTACHMENT_BASE_TIME_MS
 	val clock: () -> Long = { now }
@@ -129,6 +139,13 @@ fun main() {
 	)
 	val localData = nodeA.engine.getAttachmentData(messageEvent.eventId, localAttachment.id)
 	attachmentCheck(localData != null && localData.contentEquals(payload), "Local attachment data must match")
+	val ref = MeshAttachmentRef(messageEvent.eventId, localAttachment.id)
+	val managerA = nodeA.engine.contentManager()
+	attachmentCheck(managerA.claimsComplete(ref), "Sender must seed its own attachment")
+	attachmentCheck(
+		managerA.status(ref)?.availability == MeshAttachmentAvailability.COMPLETE,
+		"Sender copy must be complete",
+	)
 
 	val emptyAttachment = MeshOutgoingAttachment(
 		filename = "vacio.bin",
@@ -147,13 +164,13 @@ fun main() {
 
 	val published = nodeA.engine.publishPending()
 	attachmentCheck(
-		published.accepted == 5 && published.remaining == 0 && published.error == null,
-		"Create and chunk events must publish",
+		published.accepted == 2 && published.remaining == 0 && published.error == null,
+		"Only message descriptors must publish; attachment bytes never reach the relay",
 	)
 	val pulled = nodeB.engine.pullOrigin(nodeA.nodeId)
 	attachmentCheck(
-		pulled.applied == 5 && pulled.error == null && pulled.ignored == 0,
-		"Remote node must apply create and every chunk",
+		pulled.applied == 2 && pulled.error == null && pulled.ignored == 0,
+		"Remote node must apply both descriptors",
 	)
 	val remoteMessage = nodeB.engine.getMessage(messageEvent.eventId)
 	attachmentCheck(remoteMessage != null, "Remote message must be projected")
@@ -161,42 +178,87 @@ fun main() {
 	attachmentCheck(remoteAttachment.id == localAttachment.id, "Remote attachment id must match")
 	attachmentCheck(remoteAttachment.sha256 == localAttachment.sha256, "Remote attachment hash must match")
 	attachmentCheck(
-		nodeB.engine.attachmentReceivedChunks(messageEvent.eventId, remoteAttachment.id) == 3,
-		"Remote chunks must all be received",
+		nodeB.engine.attachmentReceivedChunks(messageEvent.eventId, remoteAttachment.id) == 0,
+		"Remote node must not receive bytes through the relay",
 	)
+	attachmentCheck(
+		nodeB.engine.getAttachmentData(messageEvent.eventId, remoteAttachment.id) == null,
+		"Attachment must be unavailable until downloaded",
+	)
+
+	// Content plane: on-demand P2P download, seeding on download, voluntary stop.
+	lateinit var managerB: MeshContentManager
+	lateinit var managerC: MeshContentManager
+	managerB = nodeB.engine.contentManager(LoopbackTransport { listOf(managerA, managerC) })
+	managerC = nodeC.engine.contentManager(LoopbackTransport { listOf(managerA, managerB) })
+	attachmentCheck(
+		managerB.status(ref)?.availability == MeshAttachmentAvailability.NOT_DOWNLOADED,
+		"Remote attachment must start as not downloaded",
+	)
+	attachmentCheck(managerB.seederCount(ref) == 1, "Sender must count as the only seeder")
+	attachmentCheck(!managerB.claimsComplete(ref), "A non-downloader must not claim the file")
+	val seenProgress = mutableListOf<Int>()
+	val downloadB = managerB.download(ref) { received, _ -> seenProgress += received }
+	attachmentCheck(downloadB == MeshDownloadResult.Complete, "Download from the seeder must complete")
+	attachmentCheck(seenProgress == listOf(1, 2, 3), "Download must report chunk progress")
 	val remoteData = nodeB.engine.getAttachmentData(messageEvent.eventId, remoteAttachment.id)
 	attachmentCheck(remoteData != null && remoteData.contentEquals(payload), "Remote attachment data must match")
-
+	attachmentCheck(managerB.claimsComplete(ref), "Downloading must imply seeding")
+	// Node C learns the descriptor through a mini sync; no bytes are involved.
 	val miniPulled = nodeC.engine.pullOrigin(nodeA.nodeId, MeshSyncMode.MINI)
+	attachmentCheck(managerC.seederCount(ref) == 2, "Seeder count must include every peer claiming the file")
+
+	managerA.stopSeeding(ref)
+	attachmentCheck(!managerA.claimsComplete(ref), "Voluntary stop must withdraw the claim")
+	attachmentCheck(managerA.serveChunk(ref, 0) == null, "A stopped seeder must not serve chunks")
+	attachmentCheck(
+		managerA.status(ref)?.availability == MeshAttachmentAvailability.COMPLETE,
+		"Stopping keeps the local copy",
+	)
+	attachmentCheck(managerC.seederCount(ref) == 1, "Seeder count must drop after stopping")
+
 	attachmentCheck(
 		miniPulled.error == null &&
 			miniPulled.applied == 2 &&
-			miniPulled.deferred == 3 &&
-			miniPulled.cursor == 5L,
-		"Mini sync must apply messages and defer attachment chunks",
+			miniPulled.deferred == 0 &&
+			miniPulled.ignored == 0 &&
+			miniPulled.cursor == 2L,
+		"Mini sync must apply the main-stream descriptors",
 	)
-	val miniMessage = nodeC.engine.getMessage(messageEvent.eventId)
 	attachmentCheck(
-		miniMessage?.attachments?.singleOrNull()?.id == localAttachment.id,
+		nodeC.engine.getMessage(messageEvent.eventId)?.attachments?.singleOrNull()?.id == localAttachment.id,
 		"Mini sync must project attachment metadata",
+	)
+	attachmentCheck(nodeC.store.inboxSize() == 0, "Mini sync must not use the inbox")
+	val fullPulled = nodeC.engine.pullOrigin(nodeA.nodeId)
+	attachmentCheck(
+		fullPulled.error == null && fullPulled.applied == 0 && fullPulled.duplicates == 2,
+		"Full sync after mini sync must only re-see descriptors",
 	)
 	attachmentCheck(
 		nodeC.engine.attachmentReceivedChunks(messageEvent.eventId, localAttachment.id) == 0,
-		"Mini sync must not apply attachment chunks",
+		"Sync must never fetch attachment bytes",
 	)
-	attachmentCheck(nodeC.store.inboxSize() == 3, "Mini sync must keep deferred chunks in inbox")
-	val fullPulled = nodeC.engine.pullOrigin(nodeA.nodeId)
 	attachmentCheck(
-		fullPulled.error == null && fullPulled.applied == 0 && fullPulled.deferred == 0,
-		"Full sync must drain deferred chunks without re-pulling events",
-	)
-	attachmentCheck(nodeC.store.inboxSize() == 0, "Full sync must drain the deferred inbox")
-	attachmentCheck(
-		nodeC.engine.attachmentReceivedChunks(messageEvent.eventId, localAttachment.id) == 3,
-		"Full sync must apply deferred attachment chunks",
+		managerC.download(ref) == MeshDownloadResult.Complete,
+		"Download must work from another seeder once the sender stopped",
 	)
 	val miniData = nodeC.engine.getAttachmentData(messageEvent.eventId, localAttachment.id)
-	attachmentCheck(miniData != null && miniData.contentEquals(payload), "Mini then full sync must match data")
+	attachmentCheck(miniData != null && miniData.contentEquals(payload), "Downloaded data must match")
+
+	managerB.stopSeeding(ref)
+	managerC.stopSeeding(ref)
+	val offline = nodeB.engine.contentManager(LoopbackTransport { listOf(managerA) })
+	nodeB.store.clearAttachmentChunks(messageEvent.eventId, localAttachment.id)
+	attachmentCheck(
+		offline.download(ref) == MeshDownloadResult.Unavailable(0),
+		"Without seeders the attachment must be unavailable",
+	)
+	attachmentCheck(managerA.resumeSeeding(ref), "Sender may resume seeding its complete copy")
+	attachmentCheck(
+		offline.download(ref) == MeshDownloadResult.Complete,
+		"Resumed seeder must serve again",
+	)
 
 	nodeA.engine.deleteMessage(messageEvent.eventId)
 	attachmentCheck(
@@ -311,61 +373,62 @@ fun main() {
 		attachments = listOf(tamperMetadata),
 	)
 	val tamperEvent = restore(tamperCreate)
-	val badLength = buildAttachmentChunkContent(
-		author = MeshAuthor(ATTACHMENT_USER_ID, identity.nodeId),
-		attachmentId = tamperMetadata.id,
-		messageEventId = tamperEvent.eventId,
-		index = 0,
-		data = byteArrayOf(1, 2, 3),
-		createdAt = createdAt,
-	)
-	restore(badLength)
 	attachmentCheck(
-		tamperedStore.attachmentReceivedChunks(tamperEvent.eventId, tamperMetadata.id) == 0,
-		"Chunk with wrong length must be ignored",
+		!tamperedStore.putAttachmentChunk(tamperEvent.eventId, tamperMetadata.id, 0, byteArrayOf(1, 2, 3)),
+		"Chunk with wrong length must be rejected",
 	)
-	val badIndex = buildAttachmentChunkContent(
-		author = MeshAuthor(ATTACHMENT_USER_ID, identity.nodeId),
-		attachmentId = tamperMetadata.id,
-		messageEventId = tamperEvent.eventId,
-		index = 2,
-		data = byteArrayOf(1, 2, 3, 4),
-		createdAt = createdAt,
-	)
-	restore(badIndex)
 	attachmentCheck(
-		tamperedStore.attachmentReceivedChunks(tamperEvent.eventId, tamperMetadata.id) == 0,
-		"Chunk with out-of-range index must be ignored",
+		!tamperedStore.putAttachmentChunk(tamperEvent.eventId, tamperMetadata.id, 2, byteArrayOf(1, 2, 3, 4)),
+		"Chunk with out-of-range index must be rejected",
 	)
-	val validSecond = buildAttachmentChunkContent(
-		author = MeshAuthor(ATTACHMENT_USER_ID, identity.nodeId),
-		attachmentId = tamperMetadata.id,
-		messageEventId = tamperEvent.eventId,
-		index = 1,
-		data = byteArrayOf(5),
-		createdAt = createdAt,
+	attachmentCheck(
+		tamperedStore.putAttachmentChunk(tamperEvent.eventId, tamperMetadata.id, 1, byteArrayOf(5)),
+		"Valid last chunk must be stored",
 	)
-	restore(validSecond)
 	attachmentCheck(
 		tamperedStore.getAttachmentData(tamperEvent.eventId, tamperMetadata.id) == null,
 		"Incomplete attachment must not resolve",
 	)
-	val wrongFirst = buildAttachmentChunkContent(
-		author = MeshAuthor(ATTACHMENT_USER_ID, identity.nodeId),
-		attachmentId = tamperMetadata.id,
-		messageEventId = tamperEvent.eventId,
-		index = 0,
-		data = byteArrayOf(9, 2, 3, 4),
-		createdAt = createdAt,
-	)
-	restore(wrongFirst)
 	attachmentCheck(
-		tamperedStore.attachmentReceivedChunks(tamperEvent.eventId, tamperMetadata.id) == 2,
-		"All chunks must be stored even if their hash is bad",
+		tamperedStore.putAttachmentChunk(tamperEvent.eventId, tamperMetadata.id, 0, byteArrayOf(9, 2, 3, 4)),
+		"Chunk with the right size is stored before the hash check",
 	)
 	attachmentCheck(
 		tamperedStore.getAttachmentData(tamperEvent.eventId, tamperMetadata.id) == null,
 		"Hash mismatch must hide attachment bytes",
+	)
+	val tamperRef = MeshAttachmentRef(tamperEvent.eventId, tamperMetadata.id)
+	val tamperManager = MeshContentManager(
+		tamperedStore,
+		object : MeshContentTransport {
+			override fun countSeeders(ref: MeshAttachmentRef): Int = 1
+			override fun fetchChunk(ref: MeshAttachmentRef, index: Int): ByteArray? =
+				if (index == 0) byteArrayOf(8, 8, 8, 8) else byteArrayOf(5)
+		},
+	)
+	tamperedStore.clearAttachmentChunks(tamperEvent.eventId, tamperMetadata.id)
+	attachmentCheck(
+		tamperManager.download(tamperRef) == MeshDownloadResult.Corrupt,
+		"A download whose hash mismatches must be rejected",
+	)
+	attachmentCheck(
+		tamperedStore.attachmentReceivedChunks(tamperEvent.eventId, tamperMetadata.id) == 0 &&
+			!tamperManager.claimsComplete(tamperRef),
+		"A corrupt download must be discarded and never seeded",
+	)
+
+	val legacyChunk = buildAttachmentChunkContent(
+		author = MeshAuthor(ATTACHMENT_USER_ID, identity.nodeId),
+		attachmentId = tamperMetadata.id,
+		messageEventId = tamperEvent.eventId,
+		index = 0,
+		data = byteArrayOf(1, 2, 3, 4),
+		createdAt = createdAt,
+	)
+	restore(legacyChunk)
+	attachmentCheck(
+		tamperedStore.attachmentReceivedChunks(tamperEvent.eventId, tamperMetadata.id) == 0,
+		"Legacy attachment.chunk events must be ignored",
 	)
 
 	println("mesh attachments: all checks passed")

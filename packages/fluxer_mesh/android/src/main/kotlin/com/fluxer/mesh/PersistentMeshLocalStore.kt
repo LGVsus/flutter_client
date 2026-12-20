@@ -72,6 +72,7 @@ internal class PersistentMeshLocalStore private constructor(
                         arrayOf<Any>(event.eventId),
                     )
                 }
+                purgeAfterDelete(content)
             }
             result
         }
@@ -137,6 +138,7 @@ internal class PersistentMeshLocalStore private constructor(
             val result = memory.ingestRemoteEvent(event, content)
             if (result.status != MeshIngestStatus.DUPLICATE) {
                 insertEvent(event, content)
+                purgeAfterDelete(content)
             }
             result
         }
@@ -161,6 +163,67 @@ internal class PersistentMeshLocalStore private constructor(
 
     override fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray? =
         memory.getAttachmentData(messageEventId, attachmentId)
+
+    override fun putAttachmentChunk(
+        messageEventId: String,
+        attachmentId: String,
+        index: Int,
+        data: ByteArray,
+    ): Boolean =
+        mutate {
+            val stored = memory.putAttachmentChunk(messageEventId, attachmentId, index, data)
+            if (stored) {
+                database.execSQL(
+                    "INSERT OR IGNORE INTO attachment_chunks " +
+                        "(message_event_id, attachment_id, chunk_index, data_ciphertext) " +
+                        "VALUES (?, ?, ?, ?)",
+                    arrayOf<Any>(messageEventId, attachmentId, index, cipher.encryptBytes(data)),
+                )
+            }
+            stored
+        }
+
+    override fun getAttachmentChunk(
+        messageEventId: String,
+        attachmentId: String,
+        index: Int,
+    ): ByteArray? = memory.getAttachmentChunk(messageEventId, attachmentId, index)
+
+    override fun clearAttachmentChunks(messageEventId: String, attachmentId: String) =
+        mutate {
+            memory.clearAttachmentChunks(messageEventId, attachmentId)
+            database.execSQL(
+                "DELETE FROM attachment_chunks WHERE message_event_id = ? AND attachment_id = ?",
+                arrayOf<Any>(messageEventId, attachmentId),
+            )
+            database.execSQL(
+                "DELETE FROM attachment_seeding WHERE message_event_id = ? AND attachment_id = ?",
+                arrayOf<Any>(messageEventId, attachmentId),
+            )
+        }
+
+    override fun setAttachmentSeeding(
+        messageEventId: String,
+        attachmentId: String,
+        seeding: Boolean,
+    ) =
+        mutate {
+            memory.setAttachmentSeeding(messageEventId, attachmentId, seeding)
+            if (seeding) {
+                database.execSQL(
+                    "INSERT OR IGNORE INTO attachment_seeding (message_event_id, attachment_id) VALUES (?, ?)",
+                    arrayOf<Any>(messageEventId, attachmentId),
+                )
+            } else {
+                database.execSQL(
+                    "DELETE FROM attachment_seeding WHERE message_event_id = ? AND attachment_id = ?",
+                    arrayOf<Any>(messageEventId, attachmentId),
+                )
+            }
+        }
+
+    override fun isAttachmentSeeding(messageEventId: String, attachmentId: String): Boolean =
+        memory.isAttachmentSeeding(messageEventId, attachmentId)
 
     override fun getGroup(spaceId: String): MeshGroup? = memory.getGroup(spaceId)
 
@@ -211,6 +274,37 @@ internal class PersistentMeshLocalStore private constructor(
                 cipher.encryptText(MeshJson.canonical(content)),
             ),
         )
+    }
+
+    private fun purgeAfterDelete(content: JsonValue.Obj) {
+        if ((content.values["type"] as? JsonValue.Str)?.value == "message.delete") {
+            purgeDeletedAttachmentData(memory)
+        }
+    }
+
+    /** Drops stored attachment bytes whose message is unknown or deleted. */
+    private fun purgeDeletedAttachmentData(source: InMemoryMeshLocalStore) {
+        val stale = mutableListOf<String>()
+        database.rawQuery(
+            "SELECT DISTINCT message_event_id FROM attachment_chunks",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.requiredString(0)
+                val message = source.getMessage(id)
+                if (message == null || message.isDeleted) stale += id
+            }
+        }
+        for (id in stale) {
+            database.execSQL(
+                "DELETE FROM attachment_chunks WHERE message_event_id = ?",
+                arrayOf<Any>(id),
+            )
+            database.execSQL(
+                "DELETE FROM attachment_seeding WHERE message_event_id = ?",
+                arrayOf<Any>(id),
+            )
+        }
     }
 
     private fun reloadFromDatabase() {
@@ -283,11 +377,42 @@ internal class PersistentMeshLocalStore private constructor(
                 target.setCursor(cursor.requiredString(0), cursor.getLong(1))
             }
         }
+        purgeDeletedAttachmentData(target)
+        database.rawQuery(
+            "SELECT message_event_id, attachment_id, chunk_index, data_ciphertext " +
+                "FROM attachment_chunks ORDER BY rowid ASC",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                target.putAttachmentChunk(
+                    cursor.requiredString(0),
+                    cursor.requiredString(1),
+                    cursor.getInt(2),
+                    cipher.decryptBytes(cursor.requiredString(3)),
+                )
+            }
+        }
+        database.rawQuery(
+            "SELECT message_event_id, attachment_id FROM attachment_seeding",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                target.setAttachmentSeeding(cursor.requiredString(0), cursor.requiredString(1), true)
+            }
+        }
     }
 
     private fun initializeSchema() {
         val version = database.version
         if (version == SCHEMA_VERSION) return
+        if (version == 1) {
+            // v1 -> v2: content plane (attachment bytes and seeding state, outside the relay).
+            transaction {
+                createContentPlaneTables()
+                database.version = SCHEMA_VERSION
+            }
+            return
+        }
         if (version != 0) {
             throw MeshCallException(
                 "store_unsupported",
@@ -338,8 +463,28 @@ internal class PersistentMeshLocalStore private constructor(
                     "seq INTEGER NOT NULL" +
                     ")",
             )
+            createContentPlaneTables()
             database.version = SCHEMA_VERSION
         }
+    }
+
+    private fun createContentPlaneTables() {
+        database.execSQL(
+            "CREATE TABLE attachment_chunks (" +
+                "message_event_id TEXT NOT NULL, " +
+                "attachment_id TEXT NOT NULL, " +
+                "chunk_index INTEGER NOT NULL, " +
+                "data_ciphertext TEXT NOT NULL, " +
+                "PRIMARY KEY (message_event_id, attachment_id, chunk_index)" +
+                ")",
+        )
+        database.execSQL(
+            "CREATE TABLE attachment_seeding (" +
+                "message_event_id TEXT NOT NULL, " +
+                "attachment_id TEXT NOT NULL, " +
+                "PRIMARY KEY (message_event_id, attachment_id)" +
+                ")",
+        )
     }
 
     private fun Cursor.requiredString(columnIndex: Int): String =
@@ -392,6 +537,6 @@ internal class PersistentMeshLocalStore private constructor(
 
         private const val DATABASE_NAME = "mesh.db"
         private const val KEY_ALIAS = "fluxer_mesh_store_v1"
-        private const val SCHEMA_VERSION = 1
+        private const val SCHEMA_VERSION = 2
     }
 }

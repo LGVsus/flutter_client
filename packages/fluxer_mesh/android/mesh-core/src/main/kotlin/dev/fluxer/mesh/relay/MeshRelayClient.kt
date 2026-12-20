@@ -48,6 +48,13 @@ data class MeshAckResult(val ackedSeq: Long)
 
 data class MeshResyncResult(val lastSyncAt: String?)
 
+data class MeshSignal(
+	val id: String,
+	val from: String,
+	val payload: String,
+	val at: Long,
+)
+
 data class MeshRegistration(
 	val nodeId: String,
 	val status: String,
@@ -97,6 +104,7 @@ class MeshRelayClient(
 		afterSeq: Long,
 		limit: Int? = null,
 		spaceId: String? = null,
+		stream: String? = null,
 	): MeshRelayResult<MeshPullPage> {
 		if (afterSeq < 0) throw IllegalArgumentException("afterSeq must be non-negative")
 		if (limit != null && limit <= 0) throw IllegalArgumentException("limit must be positive")
@@ -106,6 +114,7 @@ class MeshRelayClient(
 		)
 		if (limit != null) fields += "limit" to MeshJson.num(limit.toLong())
 		if (spaceId != null) fields += "space_id" to MeshJson.str(spaceId)
+		if (stream != null) fields += "stream" to MeshJson.str(stream)
 		val body = MeshJson.canonical(MeshJson.obj(*fields.toTypedArray()))
 		val response = signedPost("/relay/v2/pull", body)
 		return execute(response) { payload ->
@@ -147,6 +156,53 @@ class MeshRelayClient(
 		return execute(response) { payload ->
 			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay resync failed")
 			MeshResyncResult(lastSyncAt = optionalString(payload, "last_sync_at"))
+		}
+	}
+
+	/**
+	 * Hands an opaque signaling payload to another active node. Signals are ephemeral
+	 * (short TTL, in memory, never part of the signed log) and never carry file bytes.
+	 */
+	fun sendSignal(to: String, payload: String): MeshRelayResult<Unit> {
+		require(to.isNotBlank()) { "to must not be blank" }
+		require(payload.isNotEmpty()) { "payload must not be empty" }
+		val body = MeshJson.canonical(
+			MeshJson.obj(
+				"to" to MeshJson.str(to),
+				"payload" to MeshJson.str(payload),
+			),
+		)
+		val response = signedPost("/relay/v2/signal/send", body)
+		return execute(response) { payloadObject ->
+			if (!requiredBool(payloadObject, "ok")) throw JsonParseException("Relay signal send failed")
+		}
+	}
+
+	/** Returns and removes the signals waiting for this node, optionally long-polling. */
+	fun pollSignals(
+		limit: Int? = null,
+		waitMs: Long? = null,
+	): MeshRelayResult<List<MeshSignal>> {
+		if (limit != null && limit <= 0) throw IllegalArgumentException("limit must be positive")
+		if (waitMs != null && waitMs < 0) throw IllegalArgumentException("waitMs must be non-negative")
+		val fields = mutableListOf<Pair<String, JsonValue>>()
+		if (limit != null) fields += "limit" to MeshJson.num(limit.toLong())
+		if (waitMs != null) fields += "wait_ms" to MeshJson.num(waitMs)
+		val body = MeshJson.canonical(MeshJson.obj(*fields.toTypedArray()))
+		val response = signedPost("/relay/v2/signal/poll", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay signal poll failed")
+			val rawSignals = requiredArray(payload, "signals")
+			rawSignals.values.map { value ->
+				val signal = value as? JsonValue.Obj
+					?: throw JsonParseException("Relay signal must be a JSON object")
+				MeshSignal(
+					id = requiredString(signal, "id"),
+					from = requiredString(signal, "from"),
+					payload = requiredString(signal, "payload"),
+					at = requiredLong(signal, "at"),
+				)
+			}
 		}
 	}
 

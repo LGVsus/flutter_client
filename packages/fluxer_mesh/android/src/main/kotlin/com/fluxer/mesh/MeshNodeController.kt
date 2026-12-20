@@ -18,6 +18,8 @@ import dev.fluxer.mesh.relay.MeshRelayError
 import dev.fluxer.mesh.relay.MeshRelayResult
 import dev.fluxer.mesh.sync.MeshLocalStore
 import dev.fluxer.mesh.sync.MeshAttachment
+import dev.fluxer.mesh.sync.MeshAttachmentRef
+import dev.fluxer.mesh.sync.MeshDownloadResult
 import dev.fluxer.mesh.sync.MeshGroup
 import dev.fluxer.mesh.sync.MeshGroupMember
 import dev.fluxer.mesh.sync.MeshInboxRetrySummary
@@ -48,6 +50,7 @@ class MeshNodeController(
     private var identity: MeshSigningIdentity? = null
     private var encryptionIdentity: MeshEncryptionIdentity? = null
     private var store: MeshLocalStore? = null
+    @Volatile
     private var engine: MeshSyncEngine? = null
 
     fun initialize(
@@ -157,6 +160,31 @@ class MeshNodeController(
         )
     }
 
+    /** Content plane: hands an opaque signaling payload to another node through the relay. */
+    fun sendSignal(
+        to: String,
+        payload: String,
+    ) {
+        requireEngine().sendSignal(to, payload).requireRelayOk()
+    }
+
+    /** Content plane: returns and removes the signals waiting for this node. */
+    fun pollSignals(
+        limit: Int? = null,
+        waitMs: Long? = null,
+    ): List<Map<String, Any?>> =
+        requireEngine()
+            .pollSignals(limit = limit, waitMs = waitMs)
+            .requireRelayOk()
+            .map { signal ->
+                mapOf(
+                    "id" to signal.id,
+                    "from" to signal.from,
+                    "payload" to signal.payload,
+                    "at" to signal.at,
+                )
+            }
+
     fun trustNode(
         nodeId: String,
         signingPublicKey: String,
@@ -233,11 +261,79 @@ class MeshNodeController(
                     "unknown_attachment",
                     "Attachment $attachmentId is not part of message $messageEventId",
                 )
+        val content =
+            currentEngine.contentManager().status(MeshAttachmentRef(messageEventId, attachmentId))
         return mapOf(
             "received_chunks" to
                 currentEngine.attachmentReceivedChunks(messageEventId, attachmentId),
             "chunk_count" to attachment.chunkCount,
+            "availability" to (content?.availability?.name?.lowercase() ?: "not_downloaded"),
+            "seeding" to (content?.seeding ?: false),
         )
+    }
+
+    /** Content plane: serves one chunk to a peer; null unless this node is seeding the file. */
+    fun serveAttachmentChunk(
+        messageEventId: String,
+        attachmentId: String,
+        index: Int,
+    ): ByteArray? =
+        requireEngine()
+            .contentManager()
+            .serveChunk(MeshAttachmentRef(messageEventId, attachmentId), index)
+
+    /** Content plane: stores a chunk received from a peer after validating it. */
+    fun storeAttachmentChunk(
+        messageEventId: String,
+        attachmentId: String,
+        index: Int,
+        data: ByteArray,
+    ): Boolean =
+        requireEngine()
+            .contentManager()
+            .acceptChunk(MeshAttachmentRef(messageEventId, attachmentId), index, data)
+
+    /** Content plane: verifies the SHA-256 of the downloaded file and starts seeding it. */
+    fun finishAttachmentDownload(
+        messageEventId: String,
+        attachmentId: String,
+    ): Map<String, Any?> {
+        val currentEngine = requireEngine()
+        val result =
+            currentEngine
+                .contentManager()
+                .finalizeDownload(MeshAttachmentRef(messageEventId, attachmentId))
+        return mapOf(
+            "result" to
+                when (result) {
+                    MeshDownloadResult.Complete -> "complete"
+                    MeshDownloadResult.Corrupt -> "corrupt"
+                    MeshDownloadResult.UnknownAttachment -> "unknown_attachment"
+                    MeshDownloadResult.NoTransport -> "no_transport"
+                    is MeshDownloadResult.Unavailable -> "incomplete"
+                },
+            "received_chunks" to
+                currentEngine.attachmentReceivedChunks(messageEventId, attachmentId),
+        )
+    }
+
+    /**
+     * Content plane: voluntary stop/resume of seeding. Resuming only works when the complete,
+     * verified file is stored locally. Returns the resulting seeding state.
+     */
+    fun setAttachmentSeeding(
+        messageEventId: String,
+        attachmentId: String,
+        seeding: Boolean,
+    ): Boolean {
+        val manager = requireEngine().contentManager()
+        val ref = MeshAttachmentRef(messageEventId, attachmentId)
+        if (seeding) {
+            manager.resumeSeeding(ref)
+        } else {
+            manager.stopSeeding(ref)
+        }
+        return manager.claimsComplete(ref)
     }
 
     fun getAttachmentData(

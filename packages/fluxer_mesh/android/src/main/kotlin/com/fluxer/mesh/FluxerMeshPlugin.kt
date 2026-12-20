@@ -19,12 +19,14 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var channel: MethodChannel? = null
     private var controller: MeshNodeController? = null
     private var executor: ExecutorService? = null
+    private var signalExecutor: ExecutorService? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         ensureMeshCryptoProvider()
         controller = MeshNodeController(binding.applicationContext)
         executor = Executors.newSingleThreadExecutor()
+        signalExecutor = Executors.newSingleThreadExecutor()
         channel =
             MethodChannel(binding.binaryMessenger, CHANNEL_NAME).also {
                 it.setMethodCallHandler(this)
@@ -35,9 +37,12 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         channel?.setMethodCallHandler(null)
         channel = null
         val oldExecutor = executor
+        val oldSignalExecutor = signalExecutor
         val oldController = controller
         executor = null
+        signalExecutor = null
         controller = null
+        oldSignalExecutor?.shutdownNow()
         if (oldExecutor != null) {
             try {
                 oldExecutor.execute { oldController?.close() }
@@ -58,12 +63,14 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         val controller = controller
         val executor = executor
-        if (controller == null || executor == null) {
+        val signalExecutor = signalExecutor
+        if (controller == null || executor == null || signalExecutor == null) {
             result.error("not_initialized", "Fluxer mesh plugin is detached", null)
             return
         }
         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
-        executor.execute {
+        val isSignalCall = call.method == "sendSignal" || call.method == "pollSignals"
+        (if (isSignalCall) signalExecutor else executor).execute {
             try {
                 val value =
                     when (call.method) {
@@ -74,6 +81,16 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             )
                         "status" -> controller.status()
                         "register" -> controller.register(args.requireString("registration_secret"))
+                        "sendSignal" ->
+                            controller.sendSignal(
+                                to = args.requireString("to"),
+                                payload = args.requireText("payload"),
+                            )
+                        "pollSignals" ->
+                            controller.pollSignals(
+                                limit = args.optionalInt("limit"),
+                                waitMs = args.optionalLong("wait_ms"),
+                            )
                         "trustNode" ->
                             controller.trustNode(
                                 nodeId = args.requireString("node_id"),
@@ -110,6 +127,35 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             controller.getAttachmentData(
                                 messageEventId = args.requireString("message_event_id"),
                                 attachmentId = args.requireString("attachment_id"),
+                            )
+                        "serveAttachmentChunk" ->
+                            controller.serveAttachmentChunk(
+                                messageEventId = args.requireString("message_event_id"),
+                                attachmentId = args.requireString("attachment_id"),
+                                index = args.requireIndex("index"),
+                            )
+                        "storeAttachmentChunk" ->
+                            controller.storeAttachmentChunk(
+                                messageEventId = args.requireString("message_event_id"),
+                                attachmentId = args.requireString("attachment_id"),
+                                index = args.requireIndex("index"),
+                                data = args.requireBytes("data"),
+                            )
+                        "finishAttachmentDownload" ->
+                            controller.finishAttachmentDownload(
+                                messageEventId = args.requireString("message_event_id"),
+                                attachmentId = args.requireString("attachment_id"),
+                            )
+                        "setAttachmentSeeding" ->
+                            controller.setAttachmentSeeding(
+                                messageEventId = args.requireString("message_event_id"),
+                                attachmentId = args.requireString("attachment_id"),
+                                seeding =
+                                    args["seeding"] as? Boolean
+                                        ?: throw MeshCallException(
+                                            "invalid_argument",
+                                            "seeding must be a boolean",
+                                        ),
                             )
                         "publishPending" -> controller.publishPending()
                         "pullOrigin" -> controller.pullOrigin(args.requireString("origin"))
@@ -192,6 +238,14 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
+    private fun Map<*, *>.requireIndex(key: String): Int {
+        val value =
+            optionalInt(key)
+                ?: throw MeshCallException("invalid_argument", "$key must be an integer")
+        if (value < 0) throw MeshCallException("invalid_argument", "$key must not be negative")
+        return value
+    }
+
     private fun Map<*, *>.requireBytes(key: String): ByteArray =
         this[key] as? ByteArray
             ?: throw MeshCallException("invalid_args", "$key must be bytes")
@@ -228,6 +282,8 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "initialize",
                 "status",
                 "register",
+                "sendSignal",
+                "pollSignals",
                 "trustNode",
                 "createGroup",
                 "listGroups",
@@ -237,6 +293,10 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "listMessages",
                 "attachmentStatus",
                 "getAttachmentData",
+                "serveAttachmentChunk",
+                "storeAttachmentChunk",
+                "finishAttachmentDownload",
+                "setAttachmentSeeding",
                 "publishPending",
                 "pullOrigin",
                 "sync",

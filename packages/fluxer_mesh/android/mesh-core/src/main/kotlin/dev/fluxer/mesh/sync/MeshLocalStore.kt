@@ -90,6 +90,22 @@ interface MeshLocalStore {
 	fun listMessages(spaceId: String): List<MeshMessage>
 	fun attachmentReceivedChunks(messageEventId: String, attachmentId: String): Int
 	fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray?
+
+	/**
+	 * Content plane: attachment bytes never travel through the relay. They are stored
+	 * locally per chunk and exchanged peer-to-peer. Returns false when the chunk does not
+	 * match the signed descriptor of a known, non-deleted message.
+	 */
+	fun putAttachmentChunk(
+		messageEventId: String,
+		attachmentId: String,
+		index: Int,
+		data: ByteArray,
+	): Boolean
+	fun getAttachmentChunk(messageEventId: String, attachmentId: String, index: Int): ByteArray?
+	fun clearAttachmentChunks(messageEventId: String, attachmentId: String)
+	fun setAttachmentSeeding(messageEventId: String, attachmentId: String, seeding: Boolean)
+	fun isAttachmentSeeding(messageEventId: String, attachmentId: String): Boolean
 	fun getGroup(spaceId: String): MeshGroup?
 	fun listGroups(): List<MeshGroup>
 	fun listEvents(): List<SignedMeshEvent>

@@ -50,6 +50,29 @@ class MeshRegistration {
   final bool created;
 }
 
+class MeshRelaySignal {
+  const MeshRelaySignal({
+    required this.id,
+    required this.from,
+    required this.payload,
+    required this.at,
+  });
+
+  factory MeshRelaySignal.fromMap(Map<Object?, Object?> map) {
+    return MeshRelaySignal(
+      id: _asString(map['id']),
+      from: _asString(map['from']),
+      payload: _asString(map['payload']),
+      at: _asInt(map['at']),
+    );
+  }
+
+  final String id;
+  final String from;
+  final String payload;
+  final int at;
+}
+
 class MeshGroupMember {
   const MeshGroupMember({
     required this.userId,
@@ -184,18 +207,61 @@ class MeshOutgoingAttachment {
   final int chunkSize;
 }
 
+enum MeshAttachmentAvailability {
+  notDownloaded,
+  partial,
+  complete;
+
+  static MeshAttachmentAvailability fromWire(Object? value) {
+    return switch (value) {
+      'complete' => MeshAttachmentAvailability.complete,
+      'partial' => MeshAttachmentAvailability.partial,
+      _ => MeshAttachmentAvailability.notDownloaded,
+    };
+  }
+}
+
+enum MeshAttachmentDownloadResult {
+  complete,
+  corrupt,
+  incomplete,
+  unknownAttachment,
+  noTransport;
+
+  static MeshAttachmentDownloadResult fromWire(Object? value) {
+    return switch (value) {
+      'complete' => MeshAttachmentDownloadResult.complete,
+      'corrupt' => MeshAttachmentDownloadResult.corrupt,
+      'unknown_attachment' => MeshAttachmentDownloadResult.unknownAttachment,
+      'no_transport' => MeshAttachmentDownloadResult.noTransport,
+      _ => MeshAttachmentDownloadResult.incomplete,
+    };
+  }
+}
+
 class MeshAttachmentStatus {
-  const MeshAttachmentStatus({required this.receivedChunks, required this.chunkCount});
+  const MeshAttachmentStatus({
+    required this.receivedChunks,
+    required this.chunkCount,
+    this.availability = MeshAttachmentAvailability.notDownloaded,
+    this.seeding = false,
+  });
 
   factory MeshAttachmentStatus.fromMap(Map<Object?, Object?> map) {
     return MeshAttachmentStatus(
       receivedChunks: _asInt(map['received_chunks']),
       chunkCount: _asInt(map['chunk_count']),
+      availability: MeshAttachmentAvailability.fromWire(map['availability']),
+      seeding: map['seeding'] == true,
     );
   }
 
   final int receivedChunks;
   final int chunkCount;
+  final MeshAttachmentAvailability availability;
+
+  /// Whether this node claims to hold the complete file and serves it to peers.
+  final bool seeding;
 
   bool get isComplete => receivedChunks == chunkCount;
 }
@@ -517,6 +583,33 @@ Future<MeshRegistration> registerMeshNode({required String registrationSecret}) 
   return MeshRegistration.fromMap(_asMap(result));
 }
 
+Future<void> sendMeshSignal({
+  required String to,
+  required String payload,
+}) async {
+  await _invoke<void>('sendSignal', <String, Object?>{
+    'to': to,
+    'payload': payload,
+  });
+}
+
+Future<List<MeshRelaySignal>> pollMeshSignals({int? limit, int? waitMs}) async {
+  final Map<String, Object?> args = <String, Object?>{};
+  if (limit != null) {
+    args['limit'] = limit;
+  }
+  if (waitMs != null) {
+    args['wait_ms'] = waitMs;
+  }
+  final Object? result = await _invoke<Object?>(
+    'pollSignals',
+    args.isEmpty ? null : args,
+  );
+  return _asList(result)
+      .map((Object? signal) => MeshRelaySignal.fromMap(_asMap(signal)))
+      .toList(growable: false);
+}
+
 Future<void> trustMeshNode({
   required String nodeId,
   required String signingPublicKey,
@@ -625,6 +718,61 @@ Future<Uint8List?> getMeshAttachmentData({
     'message_event_id': messageEventId,
     'attachment_id': attachmentId,
   });
+}
+
+/// Content plane: serves one chunk to a peer. Returns null unless this node is seeding.
+Future<Uint8List?> serveMeshAttachmentChunk({
+  required String messageEventId,
+  required String attachmentId,
+  required int index,
+}) {
+  return _invoke<Uint8List?>('serveAttachmentChunk', <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+    'index': index,
+  });
+}
+
+/// Content plane: stores a chunk received from a peer. False if it fails validation.
+Future<bool> storeMeshAttachmentChunk({
+  required String messageEventId,
+  required String attachmentId,
+  required int index,
+  required Uint8List data,
+}) async {
+  final bool? stored = await _invoke<bool>('storeAttachmentChunk', <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+    'index': index,
+    'data': data,
+  });
+  return stored ?? false;
+}
+
+/// Content plane: verifies the SHA-256 of the downloaded file and starts seeding it.
+Future<MeshAttachmentDownloadResult> finishMeshAttachmentDownload({
+  required String messageEventId,
+  required String attachmentId,
+}) async {
+  final Object? result = await _invoke<Object?>('finishAttachmentDownload', <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+  });
+  return MeshAttachmentDownloadResult.fromWire(_asMap(result)['result']);
+}
+
+/// Content plane: voluntary stop (or resume) of seeding. Returns the resulting seeding state.
+Future<bool> setMeshAttachmentSeeding({
+  required String messageEventId,
+  required String attachmentId,
+  required bool seeding,
+}) async {
+  final bool? state = await _invoke<bool>('setAttachmentSeeding', <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+    'seeding': seeding,
+  });
+  return state ?? false;
 }
 
 Future<MeshPublishSummary> publishPendingMeshEvents() async {

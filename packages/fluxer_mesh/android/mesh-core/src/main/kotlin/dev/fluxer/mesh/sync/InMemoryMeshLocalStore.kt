@@ -62,6 +62,7 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 	private val messages = mutableMapOf<String, MeshMessage>()
 	private val attachmentChunks =
 		mutableMapOf<Pair<String, String>, MutableMap<Int, ByteArray>>()
+	private val attachmentSeeding = mutableSetOf<Pair<String, String>>()
 	private val groupMeta = mutableMapOf<String, MutableMap<String, GroupMetaRecord>>()
 	private val groupMemberships = mutableMapOf<String, MutableMap<String, MembershipRecord>>()
 	private val groups = mutableMapOf<String, MeshGroup>()
@@ -306,49 +307,15 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 		}
 	}
 
+	/**
+	 * Legacy `attachment.chunk` events are no longer accepted: file bytes live outside the
+	 * relay and are exchanged peer-to-peer (see [putAttachmentChunk]).
+	 */
+	@Suppress("UNUSED_PARAMETER")
 	private fun projectAttachmentChunk(
 		event: SignedMeshEvent,
 		action: MeshContentAction.AttachmentChunk,
-	): MeshIngestResult {
-		val create = creates[action.messageEventId]
-			?: return MeshIngestResult(MeshIngestStatus.IGNORED)
-		if (create.event.spaceId != event.spaceId) {
-			return MeshIngestResult(MeshIngestStatus.IGNORED)
-		}
-		if (create.action.author.userId != action.author.userId) {
-			return MeshIngestResult(MeshIngestStatus.IGNORED)
-		}
-		val message = messages[action.messageEventId]
-		if (message?.isDeleted == true) {
-			return MeshIngestResult(MeshIngestStatus.IGNORED)
-		}
-		val attachment = create.action.attachments.firstOrNull { it.id == action.attachmentId }
-			?: return MeshIngestResult(MeshIngestStatus.IGNORED)
-		if (action.index !in 0 until attachment.chunkCount) {
-			return MeshIngestResult(MeshIngestStatus.IGNORED)
-		}
-		val expectedSize =
-			if (action.index == attachment.chunkCount - 1) {
-				(attachment.size - attachment.chunkSize.toLong() * action.index).toInt()
-			} else {
-				attachment.chunkSize
-			}
-		if (action.data.size != expectedSize) {
-			return MeshIngestResult(MeshIngestStatus.IGNORED)
-		}
-		val chunks =
-			attachmentChunks.getOrPut(action.messageEventId to action.attachmentId) { mutableMapOf() }
-		val existing = chunks[action.index]
-		if (existing != null) {
-			return if (existing.contentEquals(action.data)) {
-				MeshIngestResult(MeshIngestStatus.DUPLICATE)
-			} else {
-				MeshIngestResult(MeshIngestStatus.IGNORED)
-			}
-		}
-		chunks[action.index] = action.data.copyOf()
-		return MeshIngestResult(MeshIngestStatus.APPLIED, action.messageEventId)
-	}
+	): MeshIngestResult = MeshIngestResult(MeshIngestStatus.IGNORED)
 
 	private fun isActiveAdmin(group: MeshGroup, origin: String, authorUserId: String): Boolean =
 		authorUserId == group.adminUserId &&
@@ -452,7 +419,10 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 		}
 		val latestEdit = validEdits.maxWithOrNull(editOrder)
 		val deleted = chosenDelete != null
-		if (deleted) attachmentChunks.keys.removeAll { it.first == targetEventId }
+		if (deleted) {
+			attachmentChunks.keys.removeAll { it.first == targetEventId }
+			attachmentSeeding.removeAll { it.first == targetEventId }
+		}
 		messages[targetEventId] = MeshMessage(
 			eventId = targetEventId,
 			spaceId = create.event.spaceId,
@@ -553,6 +523,57 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 		if ("sha256:${sha256Hex(result)}" != attachment.sha256) return null
 		return result
 	}
+
+	override fun putAttachmentChunk(
+		messageEventId: String,
+		attachmentId: String,
+		index: Int,
+		data: ByteArray,
+	): Boolean {
+		val message = messages[messageEventId] ?: return false
+		if (message.isDeleted) return false
+		val attachment = message.attachments.firstOrNull { it.id == attachmentId } ?: return false
+		if (index !in 0 until attachment.chunkCount) return false
+		val expectedSize =
+			if (index == attachment.chunkCount - 1) {
+				(attachment.size - attachment.chunkSize.toLong() * index).toInt()
+			} else {
+				attachment.chunkSize
+			}
+		if (data.size != expectedSize) return false
+		val chunks = attachmentChunks.getOrPut(messageEventId to attachmentId) { mutableMapOf() }
+		val existing = chunks[index]
+		if (existing != null) return existing.contentEquals(data)
+		chunks[index] = data.copyOf()
+		return true
+	}
+
+	override fun getAttachmentChunk(
+		messageEventId: String,
+		attachmentId: String,
+		index: Int,
+	): ByteArray? {
+		val message = messages[messageEventId] ?: return null
+		if (message.isDeleted) return null
+		return attachmentChunks[messageEventId to attachmentId]?.get(index)?.copyOf()
+	}
+
+	override fun clearAttachmentChunks(messageEventId: String, attachmentId: String) {
+		attachmentChunks.remove(messageEventId to attachmentId)
+		attachmentSeeding.remove(messageEventId to attachmentId)
+	}
+
+	override fun setAttachmentSeeding(
+		messageEventId: String,
+		attachmentId: String,
+		seeding: Boolean,
+	) {
+		val key = messageEventId to attachmentId
+		if (seeding) attachmentSeeding += key else attachmentSeeding -= key
+	}
+
+	override fun isAttachmentSeeding(messageEventId: String, attachmentId: String): Boolean =
+		(messageEventId to attachmentId) in attachmentSeeding
 
 	override fun getGroup(spaceId: String): MeshGroup? = groups[spaceId]
 

@@ -21,6 +21,10 @@ private val TIMESTAMP_PATTERN = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2
 private val SIGNATURE_PATTERN = Regex("^ed25519:[A-Za-z0-9_-]+={0,2}$")
 private val BASE64URL_PATTERN = Regex("^[A-Za-z0-9_-]+={0,2}$")
 
+const val MESH_STREAM_MAIN = "main"
+const val MESH_STREAM_ATTACHMENT = "attachment"
+private val MESH_STREAMS = setOf(MESH_STREAM_MAIN, MESH_STREAM_ATTACHMENT)
+
 private val MESH_CONTENT_TYPES = setOf(
 	"message.create",
 	"message.edit",
@@ -47,6 +51,7 @@ data class SignedMeshEvent(
 	val origin: String,
 	val seq: Long,
 	val spaceId: String,
+	val stream: String = MESH_STREAM_MAIN,
 	val epoch: Long,
 	val occurredAt: String,
 	val prevHash: String?,
@@ -84,6 +89,11 @@ private fun isBase64UrlBytes(value: String, minBytes: Int, maxBytes: Int? = null
 fun isValidMeshSpaceId(value: String): Boolean = SPACE_ID_PATTERN.matches(value)
 
 fun isValidMeshContentType(value: String): Boolean = value in MESH_CONTENT_TYPES
+
+fun isValidMeshStream(value: String): Boolean = value in MESH_STREAMS
+
+fun meshStreamForContentType(value: String): String =
+	if (value == "attachment.chunk") MESH_STREAM_ATTACHMENT else MESH_STREAM_MAIN
 
 fun createMeshSpaceId(): String = "sp_${encodeBase64Url(randomBytes(16))}"
 
@@ -135,6 +145,16 @@ fun parseMeshEvent(value: JsonValue?): SignedMeshEvent {
 	if (spaceId == null || !isValidMeshSpaceId(spaceId)) {
 		throw MeshEventException("invalid_space_id", "space_id must be a valid mesh space id")
 	}
+	val streamValue = event.values["stream"]
+	val stream = when (streamValue) {
+		null, JsonValue.Null -> MESH_STREAM_MAIN
+		is JsonValue.Str -> streamValue.value.also {
+			if (!isValidMeshStream(it)) {
+				throw MeshEventException("invalid_stream", "stream must be main or attachment")
+			}
+		}
+		else -> throw MeshEventException("invalid_stream", "stream must be main or attachment")
+	}
 	val epoch = (event.values["epoch"] as? JsonValue.Num)?.value
 	if (epoch == null || epoch < 0) {
 		throw MeshEventException("invalid_epoch", "epoch must be a non-negative safe integer")
@@ -165,6 +185,7 @@ fun parseMeshEvent(value: JsonValue?): SignedMeshEvent {
 		origin = origin,
 		seq = seq,
 		spaceId = spaceId,
+		stream = stream,
 		epoch = epoch,
 		occurredAt = occurredAt,
 		prevHash = prevHash,
@@ -190,6 +211,7 @@ fun meshEventToJson(event: SignedMeshEvent): JsonValue.Obj =
 		"origin" to MeshJson.str(event.origin),
 		"seq" to MeshJson.num(event.seq),
 		"space_id" to MeshJson.str(event.spaceId),
+		"stream" to MeshJson.str(event.stream),
 		"epoch" to MeshJson.num(event.epoch),
 		"occurred_at" to MeshJson.str(event.occurredAt),
 		"prev_hash" to (event.prevHash?.let { MeshJson.str(it) } ?: JsonValue.Null),
@@ -203,13 +225,16 @@ fun meshEventToJson(event: SignedMeshEvent): JsonValue.Obj =
 		"signature" to MeshJson.str(event.signature),
 	)
 
-private fun unsignedMeshEventToJson(event: SignedMeshEvent): JsonValue.Obj =
-	MeshJson.obj(
+private fun unsignedMeshEventToJson(event: SignedMeshEvent, includeStream: Boolean = true): JsonValue.Obj {
+	val fields = mutableListOf<Pair<String, JsonValue>>(
 		"v" to MeshJson.num(event.v.toLong()),
 		"event_id" to MeshJson.str(event.eventId),
 		"origin" to MeshJson.str(event.origin),
 		"seq" to MeshJson.num(event.seq),
 		"space_id" to MeshJson.str(event.spaceId),
+	)
+	if (includeStream) fields += "stream" to MeshJson.str(event.stream)
+	fields += listOf(
 		"epoch" to MeshJson.num(event.epoch),
 		"occurred_at" to MeshJson.str(event.occurredAt),
 		"prev_hash" to (event.prevHash?.let { MeshJson.str(it) } ?: JsonValue.Null),
@@ -221,9 +246,11 @@ private fun unsignedMeshEventToJson(event: SignedMeshEvent): JsonValue.Obj =
 				"ciphertext" to MeshJson.str(event.cipher.ciphertext),
 			),
 	)
+	return MeshJson.obj(*fields.toTypedArray())
+}
 
-fun meshEventSigningBytes(event: SignedMeshEvent): ByteArray =
-	MeshJson.canonical(unsignedMeshEventToJson(event)).toByteArray(Charsets.UTF_8)
+fun meshEventSigningBytes(event: SignedMeshEvent, includeStream: Boolean = true): ByteArray =
+	MeshJson.canonical(unsignedMeshEventToJson(event, includeStream)).toByteArray(Charsets.UTF_8)
 
 fun meshEventHash(event: SignedMeshEvent): String =
 	sha256Tagged(MeshJson.canonical(meshEventToJson(event)))
@@ -276,6 +303,7 @@ fun createMeshEvent(
 	sign: (ByteArray) -> String,
 ): SignedMeshEvent {
 	val validatedContent = validateContent(content)
+	val contentType = (validatedContent.values["type"] as JsonValue.Str).value
 	val keyId = deriveMeshGroupKeyId(groupKey)
 	val aad = buildMeshEventAad(
 		eventId = eventId,
@@ -297,6 +325,7 @@ fun createMeshEvent(
 		origin = origin,
 		seq = seq,
 		spaceId = spaceId,
+		stream = meshStreamForContentType(contentType),
 		epoch = epoch,
 		occurredAt = occurredAt,
 		prevHash = prevHash,
@@ -346,7 +375,12 @@ fun verifyMeshEvent(
 	if (lastSeq != null && event.seq <= lastSeq) {
 		return MeshEventVerification.Failed(reason = "replayed_seq", lastSeq = lastSeq)
 	}
-	if (!verifyMeshBytes(meshEventSigningBytes(event), event.signature, publicKey)) {
+	val signed = verifyMeshBytes(meshEventSigningBytes(event), event.signature, publicKey)
+	val legacySigned =
+		!signed &&
+			event.stream == MESH_STREAM_MAIN &&
+			verifyMeshBytes(meshEventSigningBytes(event, includeStream = false), event.signature, publicKey)
+	if (!signed && !legacySigned) {
 		return MeshEventVerification.Failed(reason = "invalid_signature")
 	}
 	return MeshEventVerification.Verified(event)

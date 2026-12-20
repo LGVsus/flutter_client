@@ -2,6 +2,7 @@
 
 package dev.fluxer.mesh.sync
 
+import dev.fluxer.mesh.MESH_STREAM_MAIN
 import dev.fluxer.mesh.MeshCryptoException
 import dev.fluxer.mesh.MeshEncryptionIdentity
 import dev.fluxer.mesh.MeshEventException
@@ -29,6 +30,7 @@ import dev.fluxer.mesh.relay.MeshRelayClient
 import dev.fluxer.mesh.relay.MeshRelayError
 import dev.fluxer.mesh.relay.MeshRelayResult
 import dev.fluxer.mesh.relay.MeshResyncResult
+import dev.fluxer.mesh.relay.MeshSignal
 import dev.fluxer.mesh.signMeshBytes
 import dev.fluxer.mesh.unwrapMeshGroupKey
 import dev.fluxer.mesh.verifyMeshEvent
@@ -151,6 +153,12 @@ class MeshSyncEngine(
 
 	fun resync(): MeshRelayResult<MeshResyncResult> =
 		relay.resync(store.listKnownNodeIds().associateWith { store.getCursor(it) })
+
+	fun sendSignal(to: String, payload: String): MeshRelayResult<Unit> =
+		relay.sendSignal(to, payload)
+
+	fun pollSignals(limit: Int? = null, waitMs: Long? = null): MeshRelayResult<List<MeshSignal>> =
+		relay.pollSignals(limit, waitMs)
 
 	fun getGroup(spaceId: String): MeshGroup? = store.getGroup(spaceId)
 
@@ -418,24 +426,28 @@ class MeshSyncEngine(
 		)
 		validateOutgoingContent(contentJson)
 		val event = appendLocalEvent(spaceId, epoch, now, contentJson)
+		// Content plane: the signed message.create carries only the descriptor. The bytes
+		// stay in the local store (we are the first seeder) and are served peer-to-peer.
 		for ((attachment, draft) in preparedAttachments.zip(attachments)) {
 			for (index in 0 until attachment.chunkCount) {
 				val start = index * attachment.chunkSize
 				val end = minOf(start + attachment.chunkSize, draft.data.size)
-				val chunkJson = buildAttachmentChunkContent(
-					author = MeshAuthor(userId, identity.nodeId),
-					attachmentId = attachment.id,
-					messageEventId = event.eventId,
-					index = index,
-					data = draft.data.copyOfRange(start, end),
-					createdAt = now,
-				)
-				validateOutgoingContent(chunkJson)
-				appendLocalEvent(spaceId, event.epoch, now, chunkJson)
+				check(
+					store.putAttachmentChunk(
+						event.eventId,
+						attachment.id,
+						index,
+						draft.data.copyOfRange(start, end),
+					),
+				) { "Local attachment chunk rejected" }
 			}
+			store.setAttachmentSeeding(event.eventId, attachment.id, true)
 		}
 		return event
 	}
+
+	fun contentManager(transport: MeshContentTransport? = null): MeshContentManager =
+		MeshContentManager(store, transport)
 
 	fun getAttachmentData(messageEventId: String, attachmentId: String): ByteArray? =
 		store.getAttachmentData(messageEventId, attachmentId)
@@ -552,7 +564,11 @@ class MeshSyncEngine(
 
 	fun requeueOutbox(eventId: String): Boolean = store.resetOutboxRetry(eventId)
 
+	private fun cursorKey(origin: String, mode: MeshSyncMode): String =
+		if (mode == MeshSyncMode.MINI) "mini:$origin" else origin
+
 	fun pullOrigin(origin: String, mode: MeshSyncMode = MeshSyncMode.FULL): MeshPullSummary {
+		val pullCursorKey = cursorKey(origin, mode)
 		var applied = 0
 		var duplicates = 0
 		var deferred = 0
@@ -567,7 +583,7 @@ class MeshSyncEngine(
 			deferred = deferred,
 			ignored = ignored,
 			skippedUnknownSpace = skippedUnknownSpace,
-			cursor = store.getCursor(origin),
+			cursor = store.getCursor(pullCursorKey),
 			error = error,
 		)
 
@@ -576,11 +592,12 @@ class MeshSyncEngine(
 				return fail(MeshSyncError.Protocol("too_many_pull_pages"))
 			}
 			pages += 1
-			val cursorBeforePage = store.getCursor(origin)
+			val cursorBeforePage = store.getCursor(pullCursorKey)
 			val pullResult = relay.pullEvents(
 				origin = origin,
 				afterSeq = cursorBeforePage,
 				limit = pageLimit,
+				stream = if (mode == MeshSyncMode.MINI) MESH_STREAM_MAIN else null,
 			)
 			val page: MeshPullPage = when (pullResult) {
 				is MeshRelayResult.Ok -> pullResult.value
@@ -588,6 +605,9 @@ class MeshSyncEngine(
 			}
 			if (page.events.isEmpty()) {
 				if (page.hasMore) return fail(MeshSyncError.Protocol("empty_pull_page"))
+				if (page.nextSeq > store.getCursor(pullCursorKey)) {
+					store.setCursor(pullCursorKey, page.nextSeq)
+				}
 				break
 			}
 
@@ -595,12 +615,12 @@ class MeshSyncEngine(
 				if (event.origin != origin) {
 					return fail(MeshSyncError.Protocol("origin_mismatch", event.origin))
 				}
-				val cursor = store.getCursor(origin)
+				val cursor = store.getCursor(pullCursorKey)
 				if (event.seq <= cursor) {
 					duplicates += 1
 					continue
 				}
-				if (event.seq != cursor + 1) {
+				if (mode == MeshSyncMode.FULL && event.seq != cursor + 1) {
 					return fail(
 						MeshSyncError.Protocol("seq_gap", "expected ${cursor + 1}, got ${event.seq}"),
 					)
@@ -629,6 +649,11 @@ class MeshSyncEngine(
 						),
 					)
 				}
+				if (mode == MeshSyncMode.MINI && event.stream != MESH_STREAM_MAIN) {
+					ignored += 1
+					store.setCursor(pullCursorKey, event.seq)
+					continue
+				}
 				val envelopeJson = MeshJson.canonical(meshEventToJson(event))
 				try {
 					store.putInboxEvent(event, envelopeJson)
@@ -638,7 +663,7 @@ class MeshSyncEngine(
 
 				val groupKey = store.getSpaceKey(event.spaceId, event.epoch)
 				if (groupKey == null) {
-					store.setCursor(origin, event.seq)
+					store.setCursor(pullCursorKey, event.seq)
 					skippedUnknownSpace += 1
 					continue
 				}
@@ -654,7 +679,7 @@ class MeshSyncEngine(
 					(content.values["type"] as? JsonValue.Str)?.value == "attachment.chunk"
 				) {
 					deferred += 1
-					store.setCursor(origin, event.seq)
+					store.setCursor(pullCursorKey, event.seq)
 					continue
 				}
 				val ingest = try {
@@ -671,17 +696,20 @@ class MeshSyncEngine(
 					MeshIngestStatus.IGNORED -> ignored += 1
 				}
 				store.removeInboxEvent(event.eventId)
-				store.setCursor(origin, event.seq)
+				store.setCursor(pullCursorKey, event.seq)
 			}
 
+			if (page.nextSeq > store.getCursor(pullCursorKey)) {
+				store.setCursor(pullCursorKey, page.nextSeq)
+			}
 			if (!page.hasMore) break
-			if (store.getCursor(origin) == cursorBeforePage) {
+			if (store.getCursor(pullCursorKey) == cursorBeforePage) {
 				return fail(MeshSyncError.Protocol("pull_no_progress"))
 			}
 		}
 
-		val cursor = store.getCursor(origin)
-		if (cursor > 0) {
+		val cursor = store.getCursor(pullCursorKey)
+		if (mode == MeshSyncMode.FULL && cursor > 0) {
 			when (val ack = relay.ack(origin, cursor)) {
 				is MeshRelayResult.Ok -> Unit
 				is MeshRelayResult.Failed -> return fail(MeshSyncError.Relay(ack.error))

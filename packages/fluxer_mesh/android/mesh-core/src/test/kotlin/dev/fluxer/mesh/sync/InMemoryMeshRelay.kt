@@ -6,6 +6,7 @@ import dev.fluxer.mesh.SignedMeshEvent
 import dev.fluxer.mesh.deriveMeshNodeId
 import dev.fluxer.mesh.exportMeshSigningPublicKey
 import dev.fluxer.mesh.importMeshSigningPublicKey
+import dev.fluxer.mesh.isValidMeshNodeId
 import dev.fluxer.mesh.json.JsonParseException
 import dev.fluxer.mesh.json.JsonValue
 import dev.fluxer.mesh.json.MeshJson
@@ -35,10 +36,19 @@ class InMemoryMeshRelay(
 		val hash: String,
 	)
 
+	private data class PendingSignal(
+		val id: String,
+		val from: String,
+		val payload: String,
+		val at: Long,
+	)
+
 	var online: Boolean = true
 	private val nodes = mutableMapOf<String, NodeRecord>()
 	private val events = mutableMapOf<String, MutableMap<Long, StoredEvent>>()
 	private val cursors = mutableMapOf<Pair<String, String>, Long>()
+	private val signals = mutableMapOf<String, MutableList<PendingSignal>>()
+	private var signalCounter = 0L
 
 	fun cursor(readerId: String, origin: String): Long = cursors[readerId to origin] ?: 0L
 
@@ -57,9 +67,13 @@ class InMemoryMeshRelay(
 			"/relay/v2/pull" -> pull(body, normalized)
 			"/relay/v2/ack" -> ack(body, normalized)
 			"/relay/v2/resync" -> resync(body, normalized)
+			"/relay/v2/signal/send" -> signalSend(body, normalized)
+			"/relay/v2/signal/poll" -> signalPoll(body, normalized)
 			else -> error(404, "not_found")
 		}
 	}
+
+	fun pendingSignals(nodeId: String): Int = signals[nodeId]?.size ?: 0
 
 	private fun register(body: String, headers: Map<String, String>): MeshRelayTransportResult {
 		if (headers["x-fluxer-registration-secret"] != registrationSecret) {
@@ -166,14 +180,38 @@ class InMemoryMeshRelay(
 		val requestedLimit = (payload.values["limit"] as? JsonValue.Num)?.value
 		val limit = (requestedLimit ?: 500L).coerceIn(1L, 500L).toInt()
 		val spaceId = (payload.values["space_id"] as? JsonValue.Str)?.value
-		val candidates = events[origin].orEmpty().entries
+		val stream = (payload.values["stream"] as? JsonValue.Str)?.value
+		val rows = events[origin].orEmpty().entries
 			.filter { it.key > afterSeq }
 			.sortedBy { it.key }
 			.map { it.value.event }
-			.filter { spaceId == null || it.spaceId == spaceId }
-		val page = candidates.take(limit)
-		val hasMore = candidates.size > limit
-		val nextSeq = page.lastOrNull()?.seq ?: afterSeq
+		val page: List<SignedMeshEvent>
+		val hasMore: Boolean
+		val nextSeq: Long
+		if (spaceId == null && stream == null) {
+			page = rows.take(limit)
+			hasMore = rows.size > limit
+			nextSeq = page.lastOrNull()?.seq ?: afterSeq
+		} else {
+			val collected = mutableListOf<SignedMeshEvent>()
+			var lastScanned = afterSeq
+			for (event in rows) {
+				lastScanned = event.seq
+				if (spaceId != null && event.spaceId != spaceId) continue
+				if (stream != null && event.stream != stream) continue
+				collected += event
+				if (collected.size > limit) break
+			}
+			if (collected.size > limit) {
+				page = collected.take(limit)
+				hasMore = true
+				nextSeq = page.last().seq
+			} else {
+				page = collected
+				hasMore = false
+				nextSeq = lastScanned
+			}
+		}
 		return json(
 			200,
 			MeshJson.obj(
@@ -230,6 +268,63 @@ class InMemoryMeshRelay(
 				"ok" to MeshJson.bool(true),
 				"state" to MeshJson.str("synced"),
 				"last_sync_at" to MeshJson.str(Instant.ofEpochMilli(clock()).toString()),
+			),
+		)
+	}
+
+	private fun signalSend(body: String, headers: Map<String, String>): MeshRelayTransportResult {
+		val nodeId = when (val auth = authenticate("/relay/v2/signal/send", body, headers)) {
+			is AuthOutcome.Ok -> auth.nodeId
+			is AuthOutcome.Failure -> return auth.response
+		}
+		val payload = parseObject(body) ?: return error(400, "invalid_request")
+		val to = (payload.values["to"] as? JsonValue.Str)?.value
+			?: return error(400, "invalid_target")
+		val signalPayload = (payload.values["payload"] as? JsonValue.Str)?.value
+		if (signalPayload.isNullOrEmpty()) return error(400, "invalid_payload")
+		if (to == nodeId || !isValidMeshNodeId(to)) return error(400, "invalid_target")
+		val target = nodes[to]
+		if (target == null || target.status != "active") return error(404, "unknown_target")
+		signalCounter += 1
+		signals.getOrPut(to) { mutableListOf() } += PendingSignal(
+			id = "${clock().toString(36)}-${signalCounter.toString(36)}",
+			from = nodeId,
+			payload = signalPayload,
+			at = clock(),
+		)
+		return json(202, MeshJson.obj("ok" to MeshJson.bool(true)))
+	}
+
+	private fun signalPoll(body: String, headers: Map<String, String>): MeshRelayTransportResult {
+		val nodeId = when (val auth = authenticate("/relay/v2/signal/poll", body, headers)) {
+			is AuthOutcome.Ok -> auth.nodeId
+			is AuthOutcome.Failure -> return auth.response
+		}
+		val payload = parseObject(body) ?: return error(400, "invalid_request")
+		val limit = ((payload.values["limit"] as? JsonValue.Num)?.value ?: 32L)
+			.coerceIn(1L, 32L)
+			.toInt()
+		val queue = signals[nodeId].orEmpty()
+		val taken = queue.take(limit)
+		if (taken.size >= queue.size) {
+			signals.remove(nodeId)
+		} else {
+			signals[nodeId] = queue.drop(limit).toMutableList()
+		}
+		return json(
+			200,
+			MeshJson.obj(
+				"ok" to MeshJson.bool(true),
+				"signals" to JsonValue.Arr(
+					taken.map { signal ->
+						MeshJson.obj(
+							"id" to MeshJson.str(signal.id),
+							"from" to MeshJson.str(signal.from),
+							"payload" to MeshJson.str(signal.payload),
+							"at" to MeshJson.num(signal.at),
+						)
+					},
+				),
 			),
 		)
 	}
