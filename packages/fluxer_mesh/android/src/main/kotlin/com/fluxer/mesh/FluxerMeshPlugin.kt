@@ -81,21 +81,25 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             )
                         "status" -> controller.status()
                         "register" -> controller.register(args.requireString("registration_secret"))
-                        "sendSignal" ->
+                        "sendSignal" -> {
                             controller.sendSignal(
                                 to = args.requireString("to"),
                                 payload = args.requireText("payload"),
                             )
+                            true
+                        }
                         "pollSignals" ->
                             controller.pollSignals(
                                 limit = args.optionalInt("limit"),
                                 waitMs = args.optionalLong("wait_ms"),
                             )
-                        "trustNode" ->
+                        "trustNode" -> {
                             controller.trustNode(
                                 nodeId = args.requireString("node_id"),
                                 signingPublicKey = args.requireString("signing_public_key"),
                             )
+                            true
+                        }
                         "createGroup" ->
                             controller.createGroup(
                                 kind = args.requireString("kind"),
@@ -109,8 +113,10 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                 recipientEncryptionPublicKey =
                                     args.requireString("recipient_encryption_public_key"),
                             )
-                        "acceptGroupInvite" ->
+                        "acceptGroupInvite" -> {
                             controller.acceptGroupInvite(args.requireString("invite_json"))
+                            true
+                        }
                         "createMessage" ->
                             controller.createMessage(
                                 spaceId = args.requireString("space_id"),
@@ -157,13 +163,17 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                             "seeding must be a boolean",
                                         ),
                             )
-                        "announceSeeder" ->
+                        "announceSeeder" -> {
                             controller.announceSeeder(
                                 contentKey = args.requireString("content_key"),
                                 descriptor = args.requireText("descriptor"),
                             )
-                        "withdrawSeeder" ->
+                            true
+                        }
+                        "withdrawSeeder" -> {
                             controller.withdrawSeeder(args.requireString("content_key"))
+                            true
+                        }
                         "querySeeders" ->
                             controller.querySeeders(args.requireString("content_key"))
                         "publishPending" -> controller.publishPending()
@@ -176,7 +186,8 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         "transferStats" -> controller.transferStats()
                         else -> throw MeshCallException("method_not_found", "Unknown mesh method")
                     }
-                mainHandler.post { result.success(value) }
+                val codecSafeValue = if (value is Unit) null else value
+                mainHandler.post { result.success(codecSafeValue) }
             } catch (error: MeshCallException) {
                 postError(result, error.code, error.message)
             } catch (error: MeshEventException) {

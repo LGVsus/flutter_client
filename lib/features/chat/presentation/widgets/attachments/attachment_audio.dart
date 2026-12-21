@@ -212,8 +212,9 @@ class _AttachmentAudioBody extends StatelessWidget {
                       children: [
                         Expanded(
                           child: AdjustableSemantics.time(
-                            label: FluxerLocalizations.of(context)
-                                .mediaA11ySeekBar,
+                            label: FluxerLocalizations.of(
+                              context,
+                            ).mediaA11ySeekBar,
                             position: position,
                             duration: total,
                             onSeek:

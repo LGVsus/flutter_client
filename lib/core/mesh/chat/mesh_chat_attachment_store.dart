@@ -148,8 +148,9 @@ class MeshChatAttachmentStore implements MeshContentStore {
 
   Future<Directory> _createRoot() async {
     final Directory support = await getApplicationSupportDirectory();
-    final String userHash = (await _sha256Hex(utf8.encode(_userId)))
-        .substring(0, 32);
+    final String userHash = (await _sha256Hex(
+      utf8.encode(_userId),
+    )).substring(0, 32);
     final Directory dir = Directory(
       p.join(support.path, 'mesh_chat_attachments', userHash),
     );

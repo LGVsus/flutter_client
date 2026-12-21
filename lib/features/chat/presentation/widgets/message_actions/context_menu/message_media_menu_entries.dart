@@ -21,10 +21,8 @@ import 'package:fluxer_app/shared/external_links/external_link_handler.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_app/shared/utils/clipboard_utils.dart';
 
-typedef MessageMenuHostTask = Future<void> Function(
-  BuildContext hostContext,
-  WidgetRef hostRef,
-);
+typedef MessageMenuHostTask =
+    Future<void> Function(BuildContext hostContext, WidgetRef hostRef);
 
 typedef MessageMenuHostAction = void Function(MessageMenuHostTask task);
 

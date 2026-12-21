@@ -276,7 +276,9 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
     );
     final MeshRuntime runtime = container.read(meshRuntimeProvider);
     if (!runtime.contentPlaneReady) {
-      talker.info('[FluxerMesh] Chat download skipped: content plane not ready');
+      talker.info(
+        '[FluxerMesh] Chat download skipped: content plane not ready',
+      );
       return null;
     }
     final MeshChatDownloadResult result = await runtime.downloadChatAttachment(

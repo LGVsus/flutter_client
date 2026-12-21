@@ -450,12 +450,25 @@ class _AttachmentMediaViewerShellState
     if (url.isEmpty) {
       return;
     }
+    final MessageMediaActionScope? actionScope = widget.actionScope;
+    final String? attachmentId = item.attachmentId;
+    final MeshChatDownloadLocator? mesh =
+        actionScope != null &&
+            attachmentId != null &&
+            resolveMessageAttachment(actionScope.message, attachmentId) != null
+        ? MeshChatDownloadLocator(
+            channelId: widget.channelId ?? actionScope.message.channelId,
+            messageId: actionScope.message.id,
+            attachmentId: attachmentId,
+          )
+        : null;
     unawaited(
       downloadChatAttachmentMedia(
         context: context,
         ref: ref,
         url: url,
         filename: item.filename,
+        mesh: mesh,
       ),
     );
   }

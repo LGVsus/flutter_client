@@ -19,7 +19,6 @@ class MeshTransferVisibility extends Notifier<bool> {
 }
 
 final NotifierProvider<MeshTransferVisibility, bool>
-meshTransferVisibilityProvider =
-    NotifierProvider<MeshTransferVisibility, bool>(
-      MeshTransferVisibility.new,
-    );
+meshTransferVisibilityProvider = NotifierProvider<MeshTransferVisibility, bool>(
+  MeshTransferVisibility.new,
+);

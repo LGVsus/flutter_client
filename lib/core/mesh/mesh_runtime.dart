@@ -381,7 +381,9 @@ class MeshRuntime {
           outcome: MeshContentDownloadOutcome.noSeeders,
         );
       }
-      _info('Chat download key=${ref.contentKey} candidates=${candidates.length}');
+      _info(
+        'Chat download key=${ref.contentKey} candidates=${candidates.length}',
+      );
       final MeshContentDownloadOutcome outcome = await service.download(
         messageEventId: ref.meshMessageEventId,
         attachmentId: ref.meshAttachmentId,
@@ -410,7 +412,9 @@ class MeshRuntime {
         );
         return MeshChatDownloadResult(outcome: outcome, bytes: data);
       }
-      _info('Chat download ended key=${ref.contentKey} outcome=${outcome.name}');
+      _info(
+        'Chat download ended key=${ref.contentKey} outcome=${outcome.name}',
+      );
       return MeshChatDownloadResult(outcome: outcome);
     } on Object catch (error) {
       _warn('Chat attachment download failed: ${_describeError(error)}');

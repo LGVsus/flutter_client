@@ -290,11 +290,24 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
     if (!hostContext.mounted) {
       return;
     }
+    final MessageMediaActionScope? actionScope = launchContext.actionScope;
+    final String? attachmentId = launchContext.attachmentId;
+    final MeshChatDownloadLocator? mesh =
+        actionScope != null &&
+            attachmentId != null &&
+            resolveMessageAttachment(actionScope.message, attachmentId) != null
+        ? MeshChatDownloadLocator(
+            channelId: actionScope.message.channelId,
+            messageId: actionScope.message.id,
+            attachmentId: attachmentId,
+          )
+        : null;
     await downloadChatAttachmentMedia(
       context: hostContext,
       ref: hostRef,
       url: downloadUrl,
       filename: launchContext.downloadFilename,
+      mesh: mesh,
     );
   }
 

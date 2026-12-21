@@ -184,12 +184,22 @@ Future<void> _download(
   if (!context.mounted) {
     return;
   }
+  final ({String channelId, String messageId})? origin = item.sourceMessageLink;
+  final String? attachmentId = item.source.attachmentId;
+  final MeshChatDownloadLocator? mesh = origin != null && attachmentId != null
+      ? MeshChatDownloadLocator(
+          channelId: origin.channelId,
+          messageId: origin.messageId,
+          attachmentId: attachmentId,
+        )
+      : null;
   try {
     if (item.kind == sdk.FavoriteKind.audio) {
       await downloadChatAttachmentFile(
         context: context,
         url: item.url,
         filename: item.filename.isEmpty ? item.name : item.filename,
+        mesh: mesh,
       );
       return;
     }
@@ -198,6 +208,7 @@ Future<void> _download(
       ref: ref,
       url: item.url,
       filename: item.filename.isEmpty ? item.name : item.filename,
+      mesh: mesh,
     );
   } on Object {
     ref
