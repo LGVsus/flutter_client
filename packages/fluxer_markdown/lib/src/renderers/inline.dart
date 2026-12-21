@@ -253,6 +253,7 @@ class MarkdownInlineRenderer {
           baseStyle: effectiveStyle,
           unicodeEmojiUrlBuilder: config.unicodeEmojiUrlBuilder,
           customEmojiUrlBuilder: config.customEmojiUrlBuilder,
+          customEmojiImageBuilder: config.customEmojiImageBuilder,
           animateCustomEmoji: config.animateCustomEmoji,
           emojiInteractionBuilder:
               linkHref == null && !config.disableInteractions

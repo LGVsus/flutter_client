@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/limits/instance_limit_provider.dart';
 import 'package:fluxer_app/core/media/fluxer_media_url.dart';
+import 'package:fluxer_app/core/mesh/expression/mesh_expression_service.dart';
 import 'package:fluxer_app/core/premium/should_show_premium_commerce_provider.dart';
 import 'package:fluxer_app/core/router/route_state_providers.dart';
 import 'package:fluxer_app/core/theme/fluxer_color_theme.dart';
@@ -348,6 +349,14 @@ class _StickerPickerContentState extends ConsumerState<StickerPickerContent>
   }
 
   void _selectSticker(StickerEntry sticker) {
+    ref
+        .read(meshExpressionServiceProvider)
+        .seedSticker(
+          id: sticker.id,
+          animated: sticker.animated,
+          guildId: sticker.guildId,
+          name: sticker.name,
+        );
     widget.onSelect?.call(sticker);
   }
 

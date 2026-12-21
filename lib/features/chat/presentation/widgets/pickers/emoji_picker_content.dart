@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/limits/instance_limit_provider.dart';
+import 'package:fluxer_app/core/mesh/expression/mesh_expression_service.dart';
 import 'package:fluxer_app/core/synced_preferences/usage_frecency.dart';
 import 'package:fluxer_app/core/theme/fluxer_color_theme.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
@@ -519,6 +520,14 @@ class _EmojiPickerContentState extends ConsumerState<EmojiPickerContent>
   }
 
   void _onCustomEmojiSelected(GuildEmojiEntry emoji) {
+    ref
+        .read(meshExpressionServiceProvider)
+        .seedEmoji(
+          id: emoji.id,
+          animated: emoji.animated,
+          guildId: emoji.guildId,
+          name: emoji.name,
+        );
     widget.onSelect?.call(_displayNameOf(emoji), emoji.markdown);
   }
 
@@ -1508,6 +1517,7 @@ class _EmojiPickerContentState extends ConsumerState<EmojiPickerContent>
     return CachedEmojiImage(
       key: ValueKey(emoji.id),
       emojiId: emoji.id,
+      preferMesh: false,
       animated: widget.isMobile && emoji.animated,
       isInView: widget.isMobile && emoji.animated ? animate : null,
       requestSize: _kCustomEmojiRequestSize,
@@ -1740,6 +1750,7 @@ class _EmojiPickerContentState extends ConsumerState<EmojiPickerContent>
                 CachedEmojiImage(
                   emojiId: customEmoji.id,
                   animated: customEmoji.animated,
+                  preferMesh: false,
                   pauseWhenOffscreen: false,
                   requestSize: _kCustomEmojiRequestSize,
                   size: 32,

@@ -64,6 +64,24 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
       sourceUrl: _playbackUrl,
       attachment: widget.attachment,
       title: () => widget.attachment.filename,
+      localSourceResolver: _prepareLocalSource,
+    );
+  }
+
+  Future<String?> _prepareLocalSource() async {
+    final MeshChatDownloadLocator? mesh = widget.mesh;
+    if (mesh == null || !mounted) {
+      return null;
+    }
+    return downloadMeshAttachmentFile(
+      context: context,
+      locator: mesh,
+      filename: widget.attachment.filename,
+      url: attachmentEffectiveDownloadUrl(
+        url: widget.attachment.url,
+        isExpired: widget.attachment.expired ?? false,
+        proxyUrl: widget.attachment.proxyUrl,
+      ),
     );
   }
 
@@ -75,23 +93,6 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
     await handleExternalLinkTap(context, _playbackUrl);
   }
 
-  Future<void> _downloadAudio() async {
-    final String? downloadUrl = attachmentEffectiveDownloadUrl(
-      url: widget.attachment.url,
-      isExpired: widget.attachment.expired ?? false,
-      proxyUrl: widget.attachment.proxyUrl,
-    );
-    if (downloadUrl == null || !mounted) {
-      return;
-    }
-    await downloadChatAttachmentFile(
-      context: context,
-      url: downloadUrl,
-      filename: widget.attachment.filename,
-      mesh: widget.mesh,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -101,7 +102,6 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
           controller: _controller,
           attachment: widget.attachment,
           onTogglePlayback: _togglePlayback,
-          onDownload: _downloadAudio,
           favoriteButton: widget.favoriteButton,
         );
       },
@@ -114,14 +114,12 @@ class _AttachmentAudioBody extends StatelessWidget {
     required this.controller,
     required this.attachment,
     required this.onTogglePlayback,
-    required this.onDownload,
     this.favoriteButton,
   });
 
   final ChatAttachmentAudioController controller;
   final Attachment attachment;
   final VoidCallback onTogglePlayback;
-  final VoidCallback onDownload;
   final Widget? favoriteButton;
 
   @override
@@ -300,17 +298,6 @@ class _AttachmentAudioBody extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 ?favoriteButton,
-                Tooltip(
-                  message: FluxerLocalizations.of(context).uiDownload,
-                  excludeFromSemantics: true,
-                  child: FluxerButton.circle(
-                    onPressed: onDownload,
-                    variant: FluxerButtonVariant.ghost,
-                    size: FluxerButtonSize.compact,
-                    icon: PhosphorIconsBold.downloadSimple,
-                    semanticLabel: FluxerLocalizations.of(context).uiDownload,
-                  ),
-                ),
               ],
             ),
           ],

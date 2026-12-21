@@ -138,6 +138,7 @@ String guildSettingsTabTitle(FluxerLocalizations l10n, GuildSettingsTab tab) {
     GuildSettingsTab.invites => l10n.guildMenuSettingsInviteLinks,
     GuildSettingsTab.bans => l10n.guildMenuSettingsBans,
     GuildSettingsTab.channels => l10n.guildMenuSettingsChannels,
+    GuildSettingsTab.storage => l10n.meshStorageTitle,
   };
 }
 
@@ -156,5 +157,6 @@ IconData guildSettingsTabIcon(GuildSettingsTab tab) {
     GuildSettingsTab.invites => PhosphorIconsFill.ticket,
     GuildSettingsTab.bans => PhosphorIconsFill.prohibit,
     GuildSettingsTab.channels => PhosphorIconsBold.hash,
+    GuildSettingsTab.storage => PhosphorIconsFill.hardDrives,
   };
 }

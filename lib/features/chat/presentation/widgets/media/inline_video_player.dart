@@ -40,6 +40,7 @@ class ChatInlineVideoPlayer extends ConsumerStatefulWidget {
     this.controlsBuilder,
     this.applyMaxHeight = true,
     this.semanticLabel,
+    this.preparePlaybackUrl,
     super.key,
   });
 
@@ -49,6 +50,7 @@ class ChatInlineVideoPlayer extends ConsumerStatefulWidget {
   final ChatVideoControlsBuilder? controlsBuilder;
   final bool applyMaxHeight;
   final String? semanticLabel;
+  final Future<String?> Function()? preparePlaybackUrl;
 
   @override
   ConsumerState<ChatInlineVideoPlayer> createState() =>
@@ -113,13 +115,40 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
   }
 
   Future<void> _openMobileFullscreen() async {
-    final ChatFullscreenVideoLaunchContext launchContext =
-        widget.launchContext ??
-        ChatFullscreenVideoLaunchContext(source: widget.source);
-    if (!launchContext.source.hasPlayableContent) {
+    if (_isLoading) {
       return;
     }
-    await showChatMobileFullscreenVideo(context, launchContext: launchContext);
+    final ChatFullscreenVideoLaunchContext baseLaunchContext =
+        widget.launchContext ??
+        ChatFullscreenVideoLaunchContext(source: widget.source);
+    if (!baseLaunchContext.source.hasPlayableContent) {
+      return;
+    }
+    setState(() => _isLoading = true);
+    try {
+      String? localUrl;
+      try {
+        localUrl = await widget.preparePlaybackUrl?.call();
+      } on Object {
+        localUrl = null;
+      }
+      if (!mounted) {
+        return;
+      }
+      final ChatFullscreenVideoLaunchContext launchContext = localUrl == null
+          ? baseLaunchContext
+          : baseLaunchContext.copyWith(
+              source: baseLaunchContext.source.withDirectMediaUrl(localUrl),
+            );
+      await showChatMobileFullscreenVideo(
+        context,
+        launchContext: launchContext,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   void _markPlaybackFailed() {
@@ -145,7 +174,14 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
       if (_hasLoadedMedia) {
         await player.play();
       } else {
-        final String playbackUrl = await resolvePlaybackUrl(widget.source);
+        String? localUrl;
+        try {
+          localUrl = await widget.preparePlaybackUrl?.call();
+        } on Object {
+          localUrl = null;
+        }
+        final String playbackUrl =
+            localUrl ?? await resolvePlaybackUrl(widget.source);
         await player.open(
           Media(
             playbackUrl,

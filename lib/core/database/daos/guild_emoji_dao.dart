@@ -34,6 +34,8 @@ class GuildEmojiDao extends DatabaseAccessor<FluxerDatabase>
           .watch()
           .suppressDriftCancellation;
 
+  Future<List<GuildEmoji>> getAll() => select(guildEmojis).get();
+
   Future<GuildEmoji?> getById(String id) =>
       (select(guildEmojis)..where((e) => e.id.equals(id))).getSingleOrNull();
 

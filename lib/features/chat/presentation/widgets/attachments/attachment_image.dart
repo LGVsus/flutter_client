@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/sheets/forward_message_sheet.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/alt_text.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/embed_animated_image.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/hover_actions/hover_actions.dart';
@@ -12,6 +15,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/media/thumb_hash_p
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/double_tap_exemption.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/spoiler_overlay.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/embeds/animated_image_url.dart';
 import 'package:fluxer_app/features/chat/utils/media/dimension_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/hdr_aware_image_url.dart';
@@ -34,6 +38,7 @@ class AttachmentImage extends ConsumerWidget {
   final String? messageId;
   final MessageMediaActionScope? mediaActionScope;
   final bool showGifIndicator;
+  final MeshChatDownloadLocator? mesh;
 
   const AttachmentImage({
     required this.attachment,
@@ -46,6 +51,7 @@ class AttachmentImage extends ConsumerWidget {
     this.messageId,
     this.mediaActionScope,
     this.showGifIndicator = true,
+    this.mesh,
     super.key,
   });
 
@@ -119,31 +125,7 @@ class AttachmentImage extends ConsumerWidget {
                       child: FluxerGestureDetector(
                         onTap: gallery.isEmpty
                             ? null
-                            : () => showAttachmentMediaViewer(
-                                context,
-                                items: gallery
-                                    .map(
-                                      AttachmentMediaViewerItem.fromAttachment,
-                                    )
-                                    .toList(),
-                                initialIndex: imageGalleryIndex.clamp(
-                                  0,
-                                  gallery.length - 1,
-                                ),
-                                channelId: channelId,
-                                onForward:
-                                    (channelId != null && messageId != null)
-                                    ? (int index) => showForwardMediaSheet(
-                                        context,
-                                        sourceChannelId: channelId!,
-                                        sourceMessageId: messageId!,
-                                        attachmentIds: <String>[
-                                          gallery[index].id,
-                                        ],
-                                      )
-                                    : null,
-                                actionScope: mediaActionScope,
-                              ),
+                            : () => _openGallery(context, gallery),
                         child: SizedBox.expand(
                           child: animate
                               ? EmbedAnimatedImage(
@@ -204,13 +186,43 @@ class AttachmentImage extends ConsumerWidget {
         ),
       ),
     );
+    final Widget withMesh = mesh == null
+        ? image
+        : MeshImageDownloadOverlay(
+            mesh: mesh,
+            sizeBytes: attachment.size,
+            onDownloaded: gallery.isEmpty
+                ? null
+                : () => _openGallery(context, gallery),
+            child: image,
+          );
     if (!wrapWithSpoiler) {
-      return image;
+      return withMesh;
     }
     return SpoilerOverlay(
       isSpoiler: attachment.isSpoiler,
       initiallyRevealed: revealSpoiler,
-      child: image,
+      child: withMesh,
+    );
+  }
+
+  void _openGallery(BuildContext context, List<Attachment> gallery) {
+    unawaited(
+      showAttachmentMediaViewer(
+        context,
+        items: gallery.map(AttachmentMediaViewerItem.fromAttachment).toList(),
+        initialIndex: imageGalleryIndex.clamp(0, gallery.length - 1),
+        channelId: channelId,
+        onForward: (channelId != null && messageId != null)
+            ? (int index) => showForwardMediaSheet(
+                context,
+                sourceChannelId: channelId!,
+                sourceMessageId: messageId!,
+                attachmentIds: <String>[gallery[index].id],
+              )
+            : null,
+        actionScope: mediaActionScope,
+      ),
     );
   }
 

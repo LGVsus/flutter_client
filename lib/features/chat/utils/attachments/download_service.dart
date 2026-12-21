@@ -12,6 +12,7 @@ import 'package:fluxer_app/core/desktop/downloads/downloads_provider.dart';
 import 'package:fluxer_app/core/desktop/window/window.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/platform/fluxer_platform.dart';
+import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_kind.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_settings.dart';
@@ -267,6 +268,51 @@ Future<void> _downloadToFilePicker({
   }
 }
 
+Future<String?> downloadMeshAttachmentFile({
+  required BuildContext context,
+  required MeshChatDownloadLocator locator,
+  required String filename,
+  String? url,
+}) async {
+  final Uint8List? bytes = await _downloadMeshAttachmentBytes(context, locator);
+  if (bytes == null) {
+    return null;
+  }
+  try {
+    final Directory tempDir = await getTemporaryDirectory();
+    final Directory mediaDir = Directory(
+      p.join(tempDir.path, 'mesh_media', locator.attachmentId),
+    );
+    if (!await mediaDir.exists()) {
+      await mediaDir.create(recursive: true);
+    }
+    final String resolvedFilename = resolveAttachmentDownloadFilename(
+      url: url ?? '',
+      filename: filename,
+    );
+    final File file = File(p.join(mediaDir.path, resolvedFilename));
+    if (!await file.exists() || await file.length() != bytes.length) {
+      await file.writeAsBytes(bytes, flush: true);
+    }
+    return file.path;
+  } on Object catch (error) {
+    talker.warning('[FluxerMesh] Chat media cache failed: $error');
+    return null;
+  }
+}
+
+Future<String?> _guildIdForMeshDownload(
+  ProviderContainer container,
+  String channelId,
+) async {
+  final String? guildId = (await container
+          .read(fluxerDatabaseProvider)
+          .channelDao
+          .getChannelById(channelId))
+      ?.guildId;
+  return guildId == null || guildId.isEmpty ? null : guildId;
+}
+
 Future<Uint8List?> _downloadMeshAttachmentBytes(
   BuildContext context,
   MeshChatDownloadLocator locator,
@@ -283,11 +329,16 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
       );
       return null;
     }
+    final String? guildId = await _guildIdForMeshDownload(
+      container,
+      locator.channelId,
+    );
     final MeshChatDownloadResult result = await runtime.downloadChatAttachment(
       channelId: locator.channelId,
       messageId: locator.messageId,
       attachmentId: locator.attachmentId,
       authorUserId: locator.authorId,
+      guildId: guildId,
     );
     talker.info(
       '[FluxerMesh] Chat download result=${result.outcome.name} '

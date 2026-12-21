@@ -4,13 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/ui/spinner/fluxer_loading_spinner.dart';
 import 'package:fluxer_app/features/ui/toast/fluxer_toast.dart';
 import 'package:fluxer_app/features/ui/toast/toast_provider.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
+import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
+
+const int kMeshImageAutoDownloadMaxBytes = 5 * 1024 * 1024;
 
 class MeshAttachmentControls extends ConsumerStatefulWidget {
   const MeshAttachmentControls({
@@ -18,6 +23,7 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
     required this.messageId,
     required this.attachmentId,
     this.authorId,
+    this.showDownloadButton = true,
     super.key,
   });
 
@@ -25,6 +31,7 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
   final String messageId;
   final String attachmentId;
   final String? authorId;
+  final bool showDownloadButton;
 
   @override
   ConsumerState<MeshAttachmentControls> createState() =>
@@ -137,6 +144,7 @@ class _MeshAttachmentControlsState
     }
     setState(() => _busy = true);
     try {
+      final String? guildId = await _guildIdForChannel(widget.channelId);
       final MeshChatDownloadResult result = await ref
           .read(meshRuntimeProvider)
           .downloadChatAttachment(
@@ -144,6 +152,7 @@ class _MeshAttachmentControlsState
             messageId: widget.messageId,
             attachmentId: widget.attachmentId,
             authorUserId: widget.authorId,
+            guildId: guildId,
           );
       if (!mounted) {
         return;
@@ -165,6 +174,15 @@ class _MeshAttachmentControlsState
         setState(() => _busy = false);
       }
     }
+  }
+
+  Future<String?> _guildIdForChannel(String channelId) async {
+    final String? guildId = (await ref
+            .read(fluxerDatabaseProvider)
+            .channelDao
+            .getChannelById(channelId))
+        ?.guildId;
+    return guildId == null || guildId.isEmpty ? null : guildId;
   }
 
   Future<void> _stopSharing() async {
@@ -205,7 +223,7 @@ class _MeshAttachmentControlsState
       height: 1.2,
     );
     final List<Widget> children = <Widget>[];
-    if (!state.downloaded) {
+    if (!state.downloaded && widget.showDownloadButton) {
       children.add(Text(l10n.meshAttachmentNotDownloaded, style: statusStyle));
     }
     if (state.totalSeeders > 0) {
@@ -219,7 +237,7 @@ class _MeshAttachmentControlsState
         ),
       );
     }
-    if (!state.downloaded) {
+    if (!state.downloaded && widget.showDownloadButton) {
       children.add(
         _MeshAttachmentActionButton(
           label: l10n.chatAttachmentDownload,
@@ -244,6 +262,9 @@ class _MeshAttachmentControlsState
           child: FluxerLoadingSpinner(size: FluxerLoadingSpinnerSize.small),
         ),
       );
+    }
+    if (children.isEmpty) {
+      return const SizedBox.shrink();
     }
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -286,6 +307,242 @@ class _MeshAttachmentActionButton extends StatelessWidget {
         ),
       ),
       child: Text(label),
+    );
+  }
+}
+
+class MeshImageDownloadOverlay extends ConsumerStatefulWidget {
+  const MeshImageDownloadOverlay({
+    required this.mesh,
+    required this.child,
+    this.sizeBytes,
+    this.onDownloaded,
+    super.key,
+  });
+
+  final MeshChatDownloadLocator? mesh;
+  final int? sizeBytes;
+  final VoidCallback? onDownloaded;
+  final Widget child;
+
+  @override
+  ConsumerState<MeshImageDownloadOverlay> createState() =>
+      _MeshImageDownloadOverlayState();
+}
+
+class _MeshImageDownloadOverlayState
+    extends ConsumerState<MeshImageDownloadOverlay> {
+  MeshChatAttachmentState? _state;
+  MeshRuntime? _runtime;
+  bool _busy = false;
+  bool _manualDownload = false;
+  bool _autoTriggered = false;
+  bool _lastContentPlaneReady = false;
+  int _refreshToken = 0;
+
+  bool get _enabled =>
+      widget.mesh != null && isFluxerMeshSupported && MeshConfig.isConfigured;
+
+  bool get _isSmall =>
+      widget.sizeBytes != null &&
+      widget.sizeBytes! <= kMeshImageAutoDownloadMaxBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_enabled) {
+      return;
+    }
+    final MeshRuntime runtime = ref.read(meshRuntimeProvider);
+    _runtime = runtime;
+    _lastContentPlaneReady = runtime.contentPlaneReady;
+    runtime.chatAttachmentStateRevision.addListener(_onRuntimeChanged);
+    runtime.status.addListener(_onRuntimeStatusChanged);
+    if (runtime.contentPlaneReady) {
+      unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MeshImageDownloadOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mesh?.channelId != widget.mesh?.channelId ||
+        oldWidget.mesh?.messageId != widget.mesh?.messageId ||
+        oldWidget.mesh?.attachmentId != widget.mesh?.attachmentId) {
+      _autoTriggered = false;
+      _state = null;
+      if (_enabled) {
+        unawaited(_refresh());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _runtime?.chatAttachmentStateRevision.removeListener(_onRuntimeChanged);
+    _runtime?.status.removeListener(_onRuntimeStatusChanged);
+    super.dispose();
+  }
+
+  void _onRuntimeChanged() {
+    if (mounted) {
+      unawaited(_refresh());
+    }
+  }
+
+  void _onRuntimeStatusChanged() {
+    final MeshRuntime? runtime = _runtime;
+    if (runtime == null) {
+      return;
+    }
+    final bool ready = runtime.contentPlaneReady;
+    if (ready != _lastContentPlaneReady) {
+      _lastContentPlaneReady = ready;
+      if (mounted) {
+        unawaited(_refresh());
+      }
+    }
+  }
+
+  Future<void> _refresh() async {
+    final MeshChatDownloadLocator? mesh = widget.mesh;
+    if (!_enabled || mesh == null) {
+      return;
+    }
+    final int token = ++_refreshToken;
+    try {
+      final MeshChatAttachmentState state = await ref
+          .read(meshRuntimeProvider)
+          .chatAttachmentState(
+            channelId: mesh.channelId,
+            messageId: mesh.messageId,
+            attachmentId: mesh.attachmentId,
+          );
+      if (!mounted || token != _refreshToken) {
+        return;
+      }
+      setState(() => _state = state);
+      if (!state.downloaded && !_autoTriggered && _isSmall && !_busy) {
+        _autoTriggered = true;
+        unawaited(_download(manual: false));
+      }
+    } on Object {
+      if (!mounted || token != _refreshToken || _state != null) {
+        return;
+      }
+      setState(() => _state = const MeshChatAttachmentState());
+    }
+  }
+
+  Future<String?> _guildIdForChannel(String channelId) async {
+    final String? guildId = (await ref
+            .read(fluxerDatabaseProvider)
+            .channelDao
+            .getChannelById(channelId))
+        ?.guildId;
+    return guildId == null || guildId.isEmpty ? null : guildId;
+  }
+
+  Future<void> _download({required bool manual}) async {
+    final MeshChatDownloadLocator? mesh = widget.mesh;
+    if (_busy || mesh == null) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _manualDownload = manual;
+    });
+    try {
+      final String? guildId = await _guildIdForChannel(mesh.channelId);
+      final MeshChatDownloadResult result = await ref
+          .read(meshRuntimeProvider)
+          .downloadChatAttachment(
+            channelId: mesh.channelId,
+            messageId: mesh.messageId,
+            attachmentId: mesh.attachmentId,
+            authorUserId: mesh.authorId,
+            guildId: guildId,
+          );
+      if (!mounted) {
+        return;
+      }
+      final bool completed =
+          result.outcome == MeshContentDownloadOutcome.complete;
+      if (!completed && manual) {
+        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.chatAttachmentDownloadFailedToast,
+                variant: FluxerToastVariant.danger,
+              ),
+            );
+      }
+      await _refresh();
+      if (completed && mounted) {
+        widget.onDownloaded?.call();
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _manualDownload = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_enabled) {
+      return widget.child;
+    }
+    final MeshRuntime runtime = ref.watch(meshRuntimeProvider);
+    final MeshChatAttachmentState? state = _state;
+    if (!runtime.contentPlaneReady || state == null || state.downloaded) {
+      return widget.child;
+    }
+    final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+    final bool autoDownloading = _busy && !_manualDownload;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: <Widget>[
+        widget.child,
+        Positioned.fill(
+          child: Center(
+            child: autoDownloading
+                ? const SizedBox.square(
+                    dimension: 24,
+                    child: FluxerLoadingSpinner(
+                      size: FluxerLoadingSpinnerSize.small,
+                    ),
+                  )
+                : Semantics(
+                    button: true,
+                    label: l10n.chatAttachmentDownload,
+                    child: Material(
+                      color: Colors.black.withValues(alpha: 0.58),
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _busy
+                            ? null
+                            : () => unawaited(_download(manual: true)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: PhosphorIcon(
+                            PhosphorIconsBold.downloadSimple,
+                            size: 22,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ],
     );
   }
 }

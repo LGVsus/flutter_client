@@ -6,6 +6,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/media/hover_action
 import 'package:fluxer_app/features/chat/presentation/widgets/media/inline_video_player.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/menu_target/message_media_menu_region.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/media/dimension_utils.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/chat_preferences_provider.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -18,6 +19,7 @@ class AttachmentVideo extends StatelessWidget {
     this.dimensionSize = MediaDimensionSize.small,
     this.controlsBuilder,
     this.videoActionScope,
+    this.mesh,
     super.key,
   });
 
@@ -25,6 +27,24 @@ class AttachmentVideo extends StatelessWidget {
   final MediaDimensionSize dimensionSize;
   final AttachmentVideoControlsBuilder? controlsBuilder;
   final MessageMediaActionScope? videoActionScope;
+  final MeshChatDownloadLocator? mesh;
+
+  Future<String?> _preparePlaybackUrl(BuildContext context) async {
+    final MeshChatDownloadLocator? mesh = this.mesh;
+    if (mesh == null || !context.mounted) {
+      return null;
+    }
+    return downloadMeshAttachmentFile(
+      context: context,
+      locator: mesh,
+      filename: attachment.filename,
+      url: attachmentEffectiveDownloadUrl(
+        url: attachment.url,
+        isExpired: attachment.expired ?? false,
+        proxyUrl: attachment.proxyUrl,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +104,9 @@ class AttachmentVideo extends StatelessWidget {
                     launchContext: launchContext,
                     dimensionSize: dimensionSize,
                     controlsBuilder: controlsBuilder,
+                    preparePlaybackUrl: mesh == null
+                        ? null
+                        : () => _preparePlaybackUrl(context),
                   ),
                 ),
               ),

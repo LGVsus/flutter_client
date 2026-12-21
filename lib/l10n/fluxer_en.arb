@@ -29213,5 +29213,103 @@
   "meshAttachmentStopSharing": "Stop sharing",
   "@meshAttachmentStopSharing": {
     "description": "Action that stops sharing a downloaded chat attachment with mesh peers."
+  },
+  "meshStorageTitle": "Mesh storage",
+  "@meshStorageTitle": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageDescription": "Files from this space kept on this device to preserve history and share over mesh. Deleting a file only affects this device.",
+  "@meshStorageDescription": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageUsageLabel": "Stored on this device",
+  "@meshStorageUsageLabel": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageSharingLabel": "Being shared",
+  "@meshStorageSharingLabel": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageEmpty": "No local mesh files here.",
+  "@meshStorageEmpty": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageDeleteTitle": "Delete this file?",
+  "@meshStorageDeleteTitle": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageDeleteBody": "This removes the local copy and stops sharing it. Older messages that use it may need to download it again.",
+  "@meshStorageDeleteBody": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageDeleteFailed": "Couldn't delete this file.",
+  "@meshStorageDeleteFailed": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageDeleted": "File deleted",
+  "@meshStorageDeleted": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageKindEmoji": "Emoji",
+  "@meshStorageKindEmoji": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageKindSticker": "Sticker",
+  "@meshStorageKindSticker": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageKindAttachment": "Attachment",
+  "@meshStorageKindAttachment": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageSharingBadge": "Sharing",
+  "@meshStorageSharingBadge": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStoragePrejoin": "Nothing is stored locally for this community yet. Local mesh files appear here after you join and download or share content.",
+  "@meshStoragePrejoin": {
+    "description": "Mesh local storage UI string."
+  },
+  "meshStorageEstimateTitle": "Estimated local storage",
+  "@meshStorageEstimateTitle": {
+    "description": "Title for the approximate local storage estimate shown before joining."
+  },
+  "meshStorageEstimateApprox": "~{size}",
+  "@meshStorageEstimateApprox": {
+    "description": "Approximate storage size value.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "meshStorageEstimateExpressions": "Emojis and stickers",
+  "@meshStorageEstimateExpressions": {
+    "description": "Estimated local storage row for custom emojis and stickers."
+  },
+  "meshStorageEstimateHistory": "Message history",
+  "@meshStorageEstimateHistory": {
+    "description": "Estimated local storage row for cached message history."
+  },
+  "meshStorageEstimateNote": "Approximate. Counts the first 50 messages per channel; expressions are cached when used and attachments only when opened.",
+  "@meshStorageEstimateNote": {
+    "description": "Note explaining the local storage estimate shown on invites."
+  },
+  "embedInviteStorageEstimate": "Storage after joining: ~{size}",
+  "@embedInviteStorageEstimate": {
+    "description": "Approximate local storage shown on the invite embed card.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "meshStorageLoadFailed": "Couldn't load local mesh storage.",
+  "@meshStorageLoadFailed": {
+    "description": "Mesh local storage UI string."
+  },
+  "guildSettingsCategoryDevice": "This device",
+  "@guildSettingsCategoryDevice": {
+    "description": "Sidebar category for local-only settings."
   }
 }

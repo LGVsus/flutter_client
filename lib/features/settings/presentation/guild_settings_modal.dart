@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
@@ -38,6 +39,7 @@ import 'package:fluxer_app/features/settings/presentation/widgets/guild/vanity_u
 import 'package:fluxer_app/features/settings/presentation/widgets/guild/webhooks/webhooks_error_state.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/guild/webhooks/webhooks_status_body.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/guild/webhooks/webhooks_widget.dart';
+import 'package:fluxer_app/features/settings/presentation/widgets/mesh_storage_section.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/settings_sidebar.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_content_layout.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_modal_frame.dart';
@@ -562,6 +564,9 @@ class GuildSettingsTabBody extends ConsumerWidget {
         scrollController: scrollController,
       ),
       GuildSettingsTab.members => const SizedBox.shrink(),
+      GuildSettingsTab.storage => WideSettingsContentLayout(
+        child: MeshStorageSection(scope: MeshStorageScope.guild(guildId)),
+      ),
     };
   }
 }

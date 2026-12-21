@@ -10,8 +10,10 @@ import 'package:fluxer_app/core/router/navigate_to_content.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/guilds/domain/guild.dart';
 import 'package:fluxer_app/features/guilds/providers/guild_providers.dart';
+import 'package:fluxer_app/features/guilds/presentation/widgets/invite_storage_estimate_card.dart';
 import 'package:fluxer_app/features/guilds/providers/invite_accept_provider.dart';
 import 'package:fluxer_app/features/guilds/services/join_community_service.dart';
+import 'package:fluxer_app/features/guilds/utils/invites/invite_storage_estimate.dart';
 import 'package:fluxer_app/features/guilds/utils/invites/invite_action_state.dart';
 import 'package:fluxer_app/features/moderation/domain/iar_context.dart';
 import 'package:fluxer_app/features/moderation/presentation/report_flow/open_report_flow.dart';
@@ -461,6 +463,11 @@ class _GuildInviteContent extends ConsumerWidget {
       paused: l10n.inviteAcceptInvitesPausedTryAgain,
       raidPaused: l10n.inviteAcceptRaidInvitesPaused(productName),
     );
+    final InviteStorageEstimate storageEstimate = estimateGuildInviteStorage(
+      emojiCount: invite.emojiCount ?? 0,
+      stickerCount: invite.stickerCount ?? 0,
+      textChannelCount: invite.textChannelCount ?? 0,
+    );
     return InviteAcceptBackground(
       splashUrl: _splashUrl,
       child: InviteAcceptCard(
@@ -489,6 +496,10 @@ class _GuildInviteContent extends ConsumerWidget {
                   height: 1.4,
                 ),
               ),
+            ],
+            if (!actionState.isMember) ...<Widget>[
+              const SizedBox(height: 12),
+              InviteStorageEstimateCard(estimate: storageEstimate),
             ],
             const SizedBox(height: 16),
             Align(
@@ -673,6 +684,8 @@ class _GroupDmInviteContent extends StatelessWidget {
             color: context.colors.textTertiaryMuted,
           ),
         ),
+        const SizedBox(height: 12),
+        InviteStorageEstimateCard(estimate: estimateGroupDmInviteStorage()),
         const SizedBox(height: 20),
         FluxerButton.primary(
           onPressed: onJoin,

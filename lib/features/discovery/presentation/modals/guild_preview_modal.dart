@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/media/fluxer_media_hash.dart';
 import 'package:fluxer_app/core/media/fluxer_media_url.dart';
+import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/router/route_names.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
@@ -10,6 +11,7 @@ import 'package:fluxer_app/features/discovery/providers/discovery_controller.dar
 import 'package:fluxer_app/features/guilds/domain/guild.dart';
 import 'package:fluxer_app/features/guilds/presentation/modals/invite_accept_modal.dart';
 import 'package:fluxer_app/features/guilds/providers/guild_list_view_model.dart';
+import 'package:fluxer_app/features/settings/presentation/widgets/mesh_storage_section.dart';
 import 'package:fluxer_app/features/ui/button/fluxer_button.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -94,6 +96,11 @@ class DiscoveryGuildPreviewModalBody extends ConsumerWidget {
                 height: 1.5,
                 color: colors.textTertiary,
               ),
+            ),
+            const SizedBox(height: 12),
+            MeshStorageSection(
+              scope: MeshStorageScope.guild(guild.id),
+              prejoinNote: isAlreadyMember ? null : l10n.meshStoragePrejoin,
             ),
             if (isAlreadyMember || canJoin) ...<Widget>[
               const SizedBox(height: 16),

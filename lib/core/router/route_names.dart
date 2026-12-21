@@ -40,6 +40,7 @@ abstract final class RouteNames {
   static const guildSettingsInvites = 'guild-settings-invites';
   static const guildSettingsBans = 'guild-settings-bans';
   static const guildSettingsChannels = 'guild-settings-channels';
+  static const guildSettingsStorage = 'guild-settings-storage';
 
   static const channelSettings = 'channel-settings';
   static const channelSettingsOverview = 'channel-settings-overview';
@@ -113,6 +114,8 @@ abstract final class RoutePaths {
       '/settings/guild/$guildId/bans';
   static String guildSettingsChannelsPath(String guildId) =>
       '/settings/guild/$guildId/channels';
+  static String guildSettingsStoragePath(String guildId) =>
+      '/settings/guild/$guildId/storage';
 
   static String channelSettingsPath(String channelId, {String? tab}) {
     final String base = '/settings/channel/$channelId';

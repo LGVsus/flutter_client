@@ -8,6 +8,7 @@ import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/services/voice_message_send.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/voice_message_constants.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/voice_message_waveform.dart';
 import 'package:fluxer_app/features/chat/utils/media/media_proxy_url.dart';
@@ -21,9 +22,10 @@ import 'package:fluxer_app/shared/widgets/playback_seek_gesture_target.dart';
 import 'package:fluxer_app/shared/widgets/volume_popout_control.dart';
 
 class VoiceMessagePlayer extends StatefulWidget {
-  const VoiceMessagePlayer({required this.attachment, super.key});
+  const VoiceMessagePlayer({required this.attachment, this.mesh, super.key});
 
   final Attachment attachment;
+  final MeshChatDownloadLocator? mesh;
 
   @override
   State<VoiceMessagePlayer> createState() => _VoiceMessagePlayerState();
@@ -79,6 +81,24 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
       attachment: widget.attachment,
       title: () =>
           _sessionTitle.isNotEmpty ? _sessionTitle : widget.attachment.filename,
+      localSourceResolver: _prepareLocalSource,
+    );
+  }
+
+  Future<String?> _prepareLocalSource() async {
+    final MeshChatDownloadLocator? mesh = widget.mesh;
+    if (mesh == null || !mounted) {
+      return null;
+    }
+    return downloadMeshAttachmentFile(
+      context: context,
+      locator: mesh,
+      filename: widget.attachment.filename,
+      url: attachmentEffectiveDownloadUrl(
+        url: widget.attachment.url,
+        isExpired: widget.attachment.expired ?? false,
+        proxyUrl: widget.attachment.proxyUrl,
+      ),
     );
   }
 

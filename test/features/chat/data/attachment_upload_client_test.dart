@@ -64,6 +64,35 @@ void main() {
     );
   });
 
+  test('retries a transient upload failure with a fresh body stream', () async {
+    final _FlakyAdapter flaky = _FlakyAdapter(failures: 1);
+    final AttachmentUploadClient retryingClient = AttachmentUploadClient(
+      apiDio: Dio()..httpClientAdapter = api,
+      uploadDio: Dio()..httpClientAdapter = flaky,
+      retryDelay: Duration.zero,
+    );
+    final XFile file = writeFile(10);
+    await retryingClient.uploadAttachmentPlan(
+      UploadAttachmentPlanParams(
+        channelId: 'c1',
+        file: file,
+        plan: const SingleAttachmentUploadPlan(
+          uploadFilename: 'stored.mp4',
+          fileSize: 10,
+          contentType: 'video/mp4',
+          uploadUrl: 'https://s3.test/one',
+        ),
+      ),
+    );
+
+    expect(flaky.requests, hasLength(2));
+    expect(flaky.bodies, hasLength(2));
+    final List<int> expected = File(file.path).readAsBytesSync();
+    for (final List<int> body in flaky.bodies) {
+      expect(body, expected);
+    }
+  });
+
   test('parts stream from disk with a size-scaled send timeout', () async {
     final XFile file = writeFile(10);
     await client.uploadAttachmentPlan(
@@ -163,6 +192,38 @@ class _Adapter implements HttpClientAdapter {
       Headers.contentTypeHeader: ['application/json'],
     },
   );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _FlakyAdapter implements HttpClientAdapter {
+  _FlakyAdapter({required int failures}) : _failures = failures;
+
+  int _failures;
+  final List<RequestOptions> requests = <RequestOptions>[];
+  final List<List<int>> bodies = <List<int>>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    final List<int> body = <int>[
+      ...?(await requestStream?.toList())?.expand((Uint8List c) => c),
+    ];
+    bodies.add(body);
+    if (_failures > 0) {
+      _failures -= 1;
+      throw DioException(
+        requestOptions: options,
+        type: DioExceptionType.connectionError,
+      );
+    }
+    return ResponseBody.fromString('', 200);
+  }
 
   @override
   void close({bool force = false}) {}

@@ -54,6 +54,7 @@ class FluxerEmojiWidget extends StatelessWidget {
     required this.baseStyle,
     required this.unicodeEmojiUrlBuilder,
     required this.customEmojiUrlBuilder,
+    this.customEmojiImageBuilder,
     this.animateCustomEmoji = true,
     this.emojiInteractionBuilder,
     this.inlinePreview = false,
@@ -69,6 +70,7 @@ class FluxerEmojiWidget extends StatelessWidget {
   final bool animateCustomEmoji;
   final FluxerUnicodeEmojiUrlBuilder unicodeEmojiUrlBuilder;
   final FluxerCustomEmojiUrlBuilder customEmojiUrlBuilder;
+  final FluxerCustomEmojiImageBuilder? customEmojiImageBuilder;
   final FluxerEmojiInteractionBuilder? emojiInteractionBuilder;
   final bool inlinePreview;
 
@@ -143,22 +145,34 @@ class FluxerEmojiWidget extends StatelessWidget {
       px: px,
       errorChild: Text(':$name:'),
     );
+    final Widget defaultImage;
     if (!animated) {
-      return SizedBox(width: size, height: size, child: staticImage);
-    }
-    // Failed animated emoji fall back to the static frame, not clipped text: https://feedback.fluxer.com/p/2156
-    return FluxerEmojiFrameBoundary(
-      size: size,
-      child: _allowImageFrameAnimation(
-        context,
-        FluxerAnimatedEmojiImage(
-          url: customEmojiUrlBuilder(id: id, animated: true, size: cdnSize),
-          cacheKey: 'emoji_${id}_a2_$cdnSize',
-          size: size,
-          fallback: staticImage,
+      defaultImage = SizedBox(width: size, height: size, child: staticImage);
+    } else {
+      // Failed animated emoji fall back to the static frame, not clipped text: https://feedback.fluxer.com/p/2156
+      defaultImage = FluxerEmojiFrameBoundary(
+        size: size,
+        child: _allowImageFrameAnimation(
+          context,
+          FluxerAnimatedEmojiImage(
+            url: customEmojiUrlBuilder(id: id, animated: true, size: cdnSize),
+            cacheKey: 'emoji_${id}_a2_$cdnSize',
+            size: size,
+            fallback: staticImage,
+          ),
         ),
-      ),
+      );
+    }
+    final Widget? customImage = customEmojiImageBuilder?.call(
+      context,
+      id: id,
+      animated: animated,
+      cdnSize: cdnSize,
+      size: size,
+      pixelSize: px.toDouble(),
+      fallback: defaultImage,
     );
+    return customImage ?? defaultImage;
   }
 
   Widget _buildStaticCustomImage({

@@ -6,6 +6,7 @@ import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/video_source.dart';
 import 'package:fluxer_app/features/chat/presentation/sheets/forward_message_sheet.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/expiry_footnote.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/alt_text.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/hover_actions/hover_actions.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/inline_video_player.dart';
@@ -16,6 +17,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/media/thumb_hash_p
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/double_tap_exemption.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/spoiler_overlay.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/media/dimension_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/hdr_aware_image_url.dart';
 import 'package:fluxer_app/features/chat/utils/messages/spoiler_utils.dart';
@@ -39,6 +41,7 @@ class AttachmentMediaGrid extends ConsumerWidget {
     this.messageId,
     this.spoilerSyncScope,
     this.mediaActionScope,
+    this.authorId,
     super.key,
   });
 
@@ -50,6 +53,7 @@ class AttachmentMediaGrid extends ConsumerWidget {
   final String? messageId;
   final String? spoilerSyncScope;
   final MessageMediaActionScope? mediaActionScope;
+  final String? authorId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -286,6 +290,7 @@ class AttachmentMediaGrid extends ConsumerWidget {
     final FluxerMediaDimensions dimensions = mediaDimensionsForSize(
       dimensionSize,
     );
+    final MeshChatDownloadLocator? mesh = _meshFor(attachment);
     final String displayUrl = isVideo
         ? (ChatVideoSource.fromAttachment(attachment, dimensions).posterUrl ??
               '')
@@ -301,7 +306,7 @@ class AttachmentMediaGrid extends ConsumerWidget {
       sourceWidth: attachment.width,
       sourceHeight: attachment.height,
     );
-    return ClipRRect(
+    final Widget tile = ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: MediaHoverActions(
         size: Size(cellWidth, cellHeight),
@@ -337,11 +342,15 @@ class AttachmentMediaGrid extends ConsumerWidget {
                 image: true,
                 button: canOpen,
                 label: _tileSemanticLabel(context, attachment),
-                onTap: canOpen ? () => _openMedia(context, attachment) : null,
+                onTap: canOpen
+                    ? () => unawaited(_openMedia(context, attachment))
+                    : null,
                 excludeSemantics: true,
                 child: FluxerGestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: canOpen ? () => _openMedia(context, attachment) : null,
+                  onTap: canOpen
+                      ? () => unawaited(_openMedia(context, attachment))
+                      : null,
                   child: MediaAltText(
                     altText: attachment.description,
                     caption: MediaAltTextCaption.never,
@@ -374,6 +383,29 @@ class AttachmentMediaGrid extends ConsumerWidget {
         ),
       ),
     );
+    if (isVideo || mesh == null) {
+      return tile;
+    }
+    return MeshImageDownloadOverlay(
+      mesh: mesh,
+      sizeBytes: attachment.size,
+      onDownloaded: () => unawaited(_openMedia(context, attachment)),
+      child: tile,
+    );
+  }
+
+  MeshChatDownloadLocator? _meshFor(Attachment attachment) {
+    final String? channelId = this.channelId;
+    final String? messageId = this.messageId;
+    if (channelId == null || messageId == null || attachment.id.isEmpty) {
+      return null;
+    }
+    return MeshChatDownloadLocator(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachment.id,
+      authorId: authorId,
+    );
   }
 
   String _tileSemanticLabel(BuildContext context, Attachment attachment) {
@@ -388,17 +420,39 @@ class AttachmentMediaGrid extends ConsumerWidget {
         : l10n.mediaA11yGridImage(name, position, total);
   }
 
-  void _openMedia(BuildContext context, Attachment attachment) {
+  Future<void> _openMedia(BuildContext context, Attachment attachment) async {
     if (attachment.isVideo) {
-      unawaited(
-        showChatMobileFullscreenVideo(
-          context,
-          launchContext: ChatFullscreenVideoLaunchContext.fromAttachment(
+      final MeshChatDownloadLocator? mesh = _meshFor(attachment);
+      String? localPath;
+      if (mesh != null) {
+        localPath = await downloadMeshAttachmentFile(
+          context: context,
+          locator: mesh,
+          filename: attachment.filename,
+          url: attachmentEffectiveDownloadUrl(
+            url: attachment.url,
+            isExpired: attachment.expired ?? false,
+            proxyUrl: attachment.proxyUrl,
+          ),
+        );
+      }
+      if (!context.mounted) {
+        return;
+      }
+      ChatFullscreenVideoLaunchContext launchContext =
+          ChatFullscreenVideoLaunchContext.fromAttachment(
             attachment: attachment,
             layoutDimensions: mediaDimensionsForSize(dimensionSize),
             actionScope: mediaActionScope,
-          ),
-        ),
+          );
+      if (localPath != null) {
+        launchContext = launchContext.copyWith(
+          source: launchContext.source.withDirectMediaUrl(localPath),
+        );
+      }
+      await showChatMobileFullscreenVideo(
+        context,
+        launchContext: launchContext,
       );
       return;
     }

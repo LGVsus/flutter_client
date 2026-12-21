@@ -20,6 +20,7 @@ enum GuildSettingsTab {
   members,
   invites,
   bans,
+  storage,
 }
 
 GuildAction guildSettingsTabToAction(GuildSettingsTab tab) {
@@ -37,6 +38,7 @@ GuildAction guildSettingsTabToAction(GuildSettingsTab tab) {
     GuildSettingsTab.invites => GuildAction.settingsInviteLinks,
     GuildSettingsTab.bans => GuildAction.settingsBans,
     GuildSettingsTab.channels => GuildAction.settingsChannels,
+    GuildSettingsTab.storage => GuildAction.settingsStorage,
   };
 }
 
@@ -48,6 +50,9 @@ bool isGuildSettingsTabVisible({
 }) {
   if (tab == GuildSettingsTab.channels && !isTouchPrimary) {
     return false;
+  }
+  if (tab == GuildSettingsTab.storage) {
+    return true;
   }
   if (tab == GuildSettingsTab.vanityUrl &&
       (isTouchPrimary ||
@@ -80,6 +85,7 @@ String? guildSettingsTabCategoryLabel(
     GuildSettingsTab.members ||
     GuildSettingsTab.invites ||
     GuildSettingsTab.bans => l10n.guildSettingsCategoryPeople,
+    GuildSettingsTab.storage => l10n.guildSettingsCategoryDevice,
     _ => null,
   };
 }
@@ -99,6 +105,7 @@ String guildSettingsTabQuery(GuildSettingsTab tab) {
     GuildSettingsTab.members => 'members',
     GuildSettingsTab.invites => 'invites',
     GuildSettingsTab.bans => 'bans',
+    GuildSettingsTab.storage => 'storage',
   };
 }
 
@@ -116,6 +123,7 @@ GuildSettingsTab guildSettingsTabFromQuery(String? tabQuery) {
     'members' => GuildSettingsTab.members,
     'invites' => GuildSettingsTab.invites,
     'bans' => GuildSettingsTab.bans,
+    'storage' => GuildSettingsTab.storage,
     _ => GuildSettingsTab.overview,
   };
 }
@@ -134,6 +142,7 @@ GuildSettingsTab? guildSettingsTabForAction(GuildAction action) {
     GuildAction.settingsMembers => GuildSettingsTab.members,
     GuildAction.settingsInviteLinks => GuildSettingsTab.invites,
     GuildAction.settingsBans => GuildSettingsTab.bans,
+    GuildAction.settingsStorage => GuildSettingsTab.storage,
     _ => null,
   };
 }
@@ -157,6 +166,7 @@ String guildSettingsTabPath(String guildId, GuildSettingsTab tab) {
     GuildSettingsTab.vanityUrl => RoutePaths.guildSettingsInvitesPath(guildId),
     GuildSettingsTab.bans => RoutePaths.guildSettingsBansPath(guildId),
     GuildSettingsTab.channels => RoutePaths.guildSettingsChannelsPath(guildId),
+    GuildSettingsTab.storage => RoutePaths.guildSettingsStoragePath(guildId),
   };
 }
 
@@ -174,6 +184,7 @@ String guildSettingsTabPathFromQuery(String guildId, String tabQuery) {
     'invites' => RoutePaths.guildSettingsInvitesPath(guildId),
     'bans' => RoutePaths.guildSettingsBansPath(guildId),
     'channels' => RoutePaths.guildSettingsChannelsPath(guildId),
+    'storage' => RoutePaths.guildSettingsStoragePath(guildId),
     _ => RoutePaths.guildSettingsPath(guildId),
   };
 }

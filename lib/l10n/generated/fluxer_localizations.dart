@@ -37929,6 +37929,29 @@ abstract class FluxerLocalizations {
   /// In en, this message translates to:
   /// **'Stop sharing'**
   String get meshAttachmentStopSharing;
+
+  String get meshStorageTitle => 'Mesh storage';
+  String get meshStorageDescription => 'Files from this space kept on this device to preserve history and share over mesh. Deleting a file only affects this device.';
+  String get meshStorageUsageLabel => 'Stored on this device';
+  String get meshStorageSharingLabel => 'Being shared';
+  String get meshStorageEmpty => 'No local mesh files here.';
+  String get meshStorageDeleteTitle => 'Delete this file?';
+  String get meshStorageDeleteBody => 'This removes the local copy and stops sharing it. Older messages that use it may need to download it again.';
+  String get meshStorageDeleteFailed => 'Couldn\'t delete this file.';
+  String get meshStorageDeleted => 'File deleted';
+  String get meshStorageKindEmoji => 'Emoji';
+  String get meshStorageKindSticker => 'Sticker';
+  String get meshStorageKindAttachment => 'Attachment';
+  String get meshStorageSharingBadge => 'Sharing';
+  String get meshStoragePrejoin => 'Nothing is stored locally for this community yet. Local mesh files appear here after you join and download or share content.';
+  String get meshStorageEstimateTitle => 'Estimated local storage';
+  String meshStorageEstimateApprox(String size);
+  String get meshStorageEstimateExpressions => 'Emojis and stickers';
+  String get meshStorageEstimateHistory => 'Message history';
+  String get meshStorageEstimateNote => 'Approximate. Counts the first 50 messages per channel; expressions are cached when used and attachments only when opened.';
+  String embedInviteStorageEstimate(String size);
+  String get meshStorageLoadFailed => 'Couldn\'t load local mesh storage.';
+  String get guildSettingsCategoryDevice => 'This device';
 }
 
 class _FluxerLocalizationsDelegate

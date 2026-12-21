@@ -1,9 +1,7 @@
 import 'dart:async';
 
-import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/dio_error_message.dart';
-import 'package:fluxer_app/core/media/fluxer_media_url.dart';
 import 'package:fluxer_app/core/router/route_state_providers.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/core/theme/reaction_chip_colors.dart';
@@ -18,6 +16,7 @@ import 'package:fluxer_app/features/ui/tappable/fluxer_gesture_detector.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/utils/emoji/emoji_registry.dart';
+import 'package:fluxer_app/shared/utils/emoji/image_cache.dart';
 import 'package:fluxer_app/shared/widgets/unicode_emoji_widget.dart';
 
 const double _kReactionTabEmojiSize = 18;
@@ -310,14 +309,12 @@ class _ReactionTab extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (reaction.isCustom)
-                CachedNetworkImage(
-                  imageUrl: FluxerMediaUrl.customEmoji(
-                    id: reaction.emojiId!,
-                    animated: reaction.animated,
-                    size: _kReactionTabEmojiSize.toInt(),
-                  ),
-                  width: _kReactionTabEmojiSize,
-                  height: _kReactionTabEmojiSize,
+                CachedEmojiImage(
+                  emojiId: reaction.emojiId!,
+                  animated: reaction.animated,
+                  requestSize: _kReactionTabEmojiSize.toInt(),
+                  size: _kReactionTabEmojiSize,
+                  pauseWhenOffscreen: false,
                 )
               else
                 UnicodeEmojiWidget(

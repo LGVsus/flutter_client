@@ -118,6 +118,7 @@ class AttachmentRenderer extends ConsumerWidget {
               messageId: messageId,
               attachmentId: attachment.id,
               authorId: authorId,
+              showDownloadButton: renderState.type == AttachmentRenderType.file,
             ),
           if (expiryFootnoteText != null &&
               advanced.showAttachmentExpiryIndicator)
@@ -200,18 +201,20 @@ class AttachmentRenderer extends ConsumerWidget {
         messageId: messageId,
         mediaActionScope: mediaActionScope,
         showGifIndicator: advanced.showGifIndicator,
+        mesh: mesh,
       ),
       AttachmentRenderType.video => AttachmentVideo(
         attachment: attachment,
         dimensionSize: dimensionSize,
         videoActionScope: mediaActionScope,
+        mesh: mesh,
       ),
       AttachmentRenderType.audio =>
         isVoiceMessageAttachment(
               messageFlags: messageFlags,
               attachment: attachment,
             )
-            ? VoiceMessagePlayer(attachment: attachment)
+            ? VoiceMessagePlayer(attachment: attachment, mesh: mesh)
             : MessageMediaMenuRegion(
                 target: messageMediaMenuTargetForAttachment(attachment),
                 child: AttachmentAudio(

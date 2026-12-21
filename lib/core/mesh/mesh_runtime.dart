@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -8,8 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_relay_signaling.dart';
 import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
+import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
+import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,11 +94,15 @@ class MeshRuntime {
   bool _shareOwnTraffic = true;
   MeshContentService? _content;
   MeshChatAttachmentStore? _chatStore;
+  MeshExpressionStore? _expressionStore;
   RelayMeshContentSignaling? _contentSignaling;
   Future<void>? _contentDisposeFuture;
   final Set<String> _knownOrigins = <String>{};
   final Map<String, _MeshContentTraffic> _contentTraffic =
       <String, _MeshContentTraffic>{};
+  final Map<String, DateTime> _expressionNegativeUntil = <String, DateTime>{};
+  final Map<String, Future<File?>> _expressionResolutions =
+      <String, Future<File?>>{};
   MeshTransferStats _nativeTransfers = MeshTransferStats.empty;
   String? _contentTrafficLoadedFor;
 
@@ -122,6 +129,9 @@ class MeshRuntime {
       _setTransfers(generation, MeshTransferStats.empty);
       unawaited(_disposeContentPlane());
       _chatStore = null;
+      _expressionStore = null;
+      _expressionNegativeUntil.clear();
+      _expressionResolutions.clear();
     }
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
       if (isFluxerMeshSupported) {
@@ -181,6 +191,10 @@ class MeshRuntime {
 
   bool get contentPlaneReady => _content != null;
 
+  bool get expressionMeshConfigured => _meshConfigured;
+
+  bool get expressionMeshAvailable => _meshActive;
+
   Future<MeshAttachmentStatus> attachmentStatus({
     required String messageEventId,
     required String attachmentId,
@@ -232,6 +246,256 @@ class MeshRuntime {
     return store;
   }
 
+  MeshExpressionStore? _ensureExpressionStore() {
+    final MeshExpressionStore? existing = _expressionStore;
+    if (existing != null) {
+      return existing;
+    }
+    final String? userId = _activeUserId;
+    if (!_meshConfigured || userId == null) {
+      return null;
+    }
+    final MeshExpressionStore store = MeshExpressionStore(userId);
+    _expressionStore = store;
+    return store;
+  }
+
+  Future<MeshExpressionDescriptor?> seedExpressionBytes({
+    required MeshExpressionKind kind,
+    required String expressionId,
+    required bool animated,
+    required Uint8List bytes,
+    bool announce = true,
+    String? guildId,
+    String? name,
+  }) async {
+    final MeshExpressionStore? store = _ensureExpressionStore();
+    if (store == null) {
+      _info('Expression seed skipped: mesh not configured');
+      return null;
+    }
+    final MeshExpressionRef ref = await MeshExpressionRef.create(
+      kind: kind,
+      expressionId: expressionId,
+      animated: animated,
+    );
+    final MeshExpressionDescriptor descriptor = await store.importBytes(
+      ref: ref,
+      data: bytes,
+      guildId: guildId,
+      name: name,
+    );
+    _expressionNegativeUntil.remove(ref.contentKey);
+    if (announce && _meshActive) {
+      await _announceExpressionDescriptor(ref, store);
+    }
+    _info(
+      'Expression seed ready key=${ref.contentKey} kind=${kind.wireName} '
+      'id=$expressionId animated=$animated size=${descriptor.size}',
+    );
+    return descriptor;
+  }
+
+  Future<File?> resolveExpressionFile({
+    required MeshExpressionKind kind,
+    required String expressionId,
+    required bool animated,
+    bool queryRemote = true,
+  }) async {
+    final MeshExpressionStore? store = _ensureExpressionStore();
+    if (store == null) {
+      return null;
+    }
+    final MeshExpressionRef ref = await MeshExpressionRef.create(
+      kind: kind,
+      expressionId: expressionId,
+      animated: animated,
+    );
+    final File? existing = await store.completeDataFile(ref);
+    if (existing != null) {
+      if (_meshActive && await store.isSeedingForRef(ref)) {
+        unawaited(_announceExpressionDescriptor(ref, store));
+      }
+      return existing;
+    }
+    if (!queryRemote || !_meshActive) {
+      return null;
+    }
+    final DateTime? blockedUntil = _expressionNegativeUntil[ref.contentKey];
+    if (blockedUntil != null && DateTime.now().isBefore(blockedUntil)) {
+      return null;
+    }
+    final Future<File?>? inFlight = _expressionResolutions[ref.contentKey];
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final Future<File?> resolution = _downloadExpressionFile(ref, store);
+    _expressionResolutions[ref.contentKey] = resolution;
+    try {
+      return await resolution;
+    } finally {
+      if (identical(_expressionResolutions[ref.contentKey], resolution)) {
+        _expressionResolutions.remove(ref.contentKey);
+      }
+    }
+  }
+
+  Future<File?> _downloadExpressionFile(
+    MeshExpressionRef ref,
+    MeshExpressionStore store,
+  ) async {
+    final MeshContentService? service = _content;
+    if (service == null) {
+      return null;
+    }
+    try {
+      final List<MeshSeederEntry> entries = await queryMeshSeeders(
+        contentKey: ref.contentKey,
+      );
+      final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+      final List<String> candidates = <String>[];
+      for (final MeshSeederEntry entry in entries) {
+        if (entry.nodeId == selfNodeId || entry.nodeId.isEmpty) {
+          continue;
+        }
+        try {
+          final MeshExpressionDescriptor descriptor =
+              MeshExpressionDescriptor.decode(entry.descriptor);
+          if (!_expressionDescriptorMatches(descriptor, ref)) {
+            continue;
+          }
+          await store.rememberDescriptor(descriptor);
+          if (!candidates.contains(entry.nodeId)) {
+            candidates.add(entry.nodeId);
+          }
+        } on Object {
+          // Ignore malformed descriptors from other nodes.
+        }
+      }
+      if (candidates.isEmpty) {
+        _expressionNegativeUntil[ref.contentKey] = DateTime.now().add(
+          const Duration(seconds: 15),
+        );
+        _info(
+          'Expression download no seeders key=${ref.contentKey} '
+          'entries=${entries.length}',
+        );
+        return null;
+      }
+      _info(
+        'Expression download key=${ref.contentKey} '
+        'candidates=${candidates.length}',
+      );
+      final MeshContentDownloadOutcome outcome = await service.download(
+        messageEventId: ref.meshMessageEventId,
+        attachmentId: ref.meshAttachmentId,
+        candidates: candidates,
+      );
+      if (outcome == MeshContentDownloadOutcome.complete) {
+        final File? file = await store.completeDataFile(ref);
+        if (file != null) {
+          try {
+            await store.setSeedingForRef(ref, seeding: true);
+          } on Object catch (error) {
+            _warn('Seeder mark failed: ${_describeError(error)}');
+          }
+          await _announceExpressionDescriptor(ref, store);
+          final int size = await file.length();
+          _recordContentDownloaded(size, null);
+          _expressionNegativeUntil.remove(ref.contentKey);
+          _info(
+            'Expression download complete key=${ref.contentKey} bytes=$size',
+          );
+        }
+        return file;
+      }
+      _expressionNegativeUntil[ref.contentKey] = DateTime.now().add(
+        const Duration(seconds: 15),
+      );
+      _info(
+        'Expression download ended key=${ref.contentKey} '
+        'outcome=${outcome.name}',
+      );
+      return null;
+    } on Object catch (error) {
+      _expressionNegativeUntil[ref.contentKey] = DateTime.now().add(
+        const Duration(seconds: 15),
+      );
+      _warn('Expression download failed: ${_describeError(error)}');
+      return null;
+    }
+  }
+
+  bool _expressionDescriptorMatches(
+    MeshExpressionDescriptor descriptor,
+    MeshExpressionRef ref,
+  ) {
+    return descriptor.messageEventId == ref.meshMessageEventId &&
+        descriptor.attachmentId == ref.meshAttachmentId &&
+        descriptor.kind == ref.kind &&
+        descriptor.expressionId == ref.expressionId &&
+        descriptor.animated == ref.animated;
+  }
+
+  Future<void> _announceExpressionDescriptor(
+    MeshExpressionRef ref,
+    MeshExpressionStore store,
+  ) async {
+    if (!_meshActive || _disposed) {
+      return;
+    }
+    try {
+      final MeshExpressionDescriptor? descriptor = await store
+          .currentDescriptor(ref);
+      if (descriptor == null) {
+        return;
+      }
+      await announceMeshSeeder(
+        contentKey: ref.contentKey,
+        descriptor: descriptor.encode(),
+      );
+    } on Object catch (error) {
+      _warn('Expression seeder announce failed: ${_describeError(error)}');
+    }
+  }
+
+  Future<void> _refreshExpressionSeederAnnouncements() async {
+    final MeshExpressionStore? store = _expressionStore;
+    if (store == null || !_meshActive || _disposed) {
+      return;
+    }
+    try {
+      final List<MeshExpressionDescriptor> descriptors = await store
+          .listSeedingDescriptors();
+      int announced = 0;
+      for (final MeshExpressionDescriptor descriptor in descriptors) {
+        if (announced >= 32 || !_isCurrent(_generation)) {
+          break;
+        }
+        final String? key =
+            MeshExpressionRef.isExpressionMeshMessageId(
+              descriptor.messageEventId,
+            )
+            ? descriptor.messageEventId.substring('expx_'.length)
+            : null;
+        if (key == null) {
+          continue;
+        }
+        try {
+          await announceMeshSeeder(
+            contentKey: key,
+            descriptor: descriptor.encode(),
+          );
+          announced++;
+        } on Object catch (error) {
+          _warn('Expression seeder refresh failed: ${_describeError(error)}');
+        }
+      }
+    } on Object catch (error) {
+      _warn('Expression seeder refresh failed: ${_describeError(error)}');
+    }
+  }
+
   Future<MeshChatAttachmentDescriptor?> seedChatAttachment({
     required String channelId,
     required String messageId,
@@ -239,6 +503,7 @@ class MeshRuntime {
     required String filename,
     required String contentType,
     required Uint8List bytes,
+    String? guildId,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
     if (store == null) {
@@ -255,6 +520,7 @@ class MeshRuntime {
       filename: filename,
       contentType: contentType,
       data: bytes,
+      guildId: guildId,
     );
     _notifyChatAttachmentStateChanged();
     bool announced = false;
@@ -372,6 +638,7 @@ class MeshRuntime {
         try {
           await store.rememberDescriptor(
             MeshChatAttachmentDescriptor.decode(entry.descriptor),
+            channelId: ref.channelId,
           );
         } on Object {
           // Ignore malformed descriptors from other nodes.
@@ -397,6 +664,7 @@ class MeshRuntime {
     required String messageId,
     required String attachmentId,
     String? authorUserId,
+    String? guildId,
     void Function(int received, int total)? onProgress,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
@@ -410,6 +678,7 @@ class MeshRuntime {
       messageId: messageId,
       attachmentId: attachmentId,
     );
+    unawaited(store.rememberSpace(ref, guildId: guildId));
     final Uint8List? existing = await store.readCompleteData(ref);
     if (existing != null) {
       if (_meshActive && await store.isSeedingForRef(ref)) {
@@ -447,6 +716,8 @@ class MeshRuntime {
         try {
           await store.rememberDescriptor(
             MeshChatAttachmentDescriptor.decode(entry.descriptor),
+            channelId: ref.channelId,
+            guildId: guildId,
           );
           if (!candidates.contains(entry.nodeId)) {
             candidates.add(entry.nodeId);
@@ -635,6 +906,49 @@ class MeshRuntime {
   Future<void> deactivateBackgroundSync() async {
     _cancelBackgroundTimer();
     await stopMeshBackgroundSync();
+  }
+
+  Future<bool> deleteLocalContent(
+    String contentKey, {
+    required bool expression,
+  }) async {
+    if (!isMeshContentKey(contentKey)) {
+      return false;
+    }
+    if (expression) {
+      final MeshExpressionStore? store = _ensureExpressionStore();
+      if (store == null) {
+        return false;
+      }
+      await _withdrawLocalContentIfActive(contentKey);
+      final bool deleted = await store.deleteByContentKey(contentKey);
+      if (deleted) {
+        _expressionResolutions.remove(contentKey);
+        _expressionNegativeUntil.remove(contentKey);
+      }
+      return deleted;
+    }
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    await _withdrawLocalContentIfActive(contentKey);
+    final bool deleted = await store.deleteByContentKey(contentKey);
+    if (deleted) {
+      _notifyChatAttachmentStateChanged();
+    }
+    return deleted;
+  }
+
+  Future<void> _withdrawLocalContentIfActive(String contentKey) async {
+    if (!_meshActive) {
+      return;
+    }
+    try {
+      await withdrawMeshSeeder(contentKey: contentKey);
+    } on Object catch (error) {
+      _warn('Seeder withdraw failed: ${_describeError(error)}');
+    }
   }
 
   void _notifyChatAttachmentStateChanged() {
@@ -990,14 +1304,19 @@ class MeshRuntime {
       final MeshChatAttachmentStore? chatStore = userId == null
           ? null
           : MeshChatAttachmentStore(userId);
+      final MeshExpressionStore? expressionStore = userId == null
+          ? null
+          : MeshExpressionStore(userId);
       _chatStore = chatStore;
+      _expressionStore = expressionStore;
       final MeshContentService service = MeshContentService(
         signaling: signaling,
         iceServers: MeshConfig.iceServers,
-        store: chatStore == null
+        store: chatStore == null || expressionStore == null
             ? const NativeMeshContentStore()
             : MeshChatCompositeContentStore(
                 chat: chatStore,
+                expressions: expressionStore,
                 native: const NativeMeshContentStore(),
               ),
         onChunkServed: (_, _, int bytes) => _recordContentServed(bytes),
@@ -1008,9 +1327,13 @@ class MeshRuntime {
       _seederRefreshTimer?.cancel();
       _seederRefreshTimer = Timer.periodic(
         const Duration(minutes: 2),
-        (_) => unawaited(_refreshChatSeederAnnouncements()),
+        (_) {
+          unawaited(_refreshChatSeederAnnouncements());
+          unawaited(_refreshExpressionSeederAnnouncements());
+        },
       );
       unawaited(_refreshChatSeederAnnouncements());
+      unawaited(_refreshExpressionSeederAnnouncements());
       debugPrint(
         '[FluxerMesh] Content plane started '
         'iceServers=${MeshConfig.iceServers.length}',

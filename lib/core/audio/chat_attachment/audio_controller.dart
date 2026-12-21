@@ -12,12 +12,14 @@ class ChatAttachmentAudioController extends ChangeNotifier {
     required String sourceUrl,
     required Attachment attachment,
     required String Function() title,
+    Future<String?> Function()? localSourceResolver,
   }) {
     final ChatAttachmentAudioController? existing = _controllers[sourceUrl];
     if (existing != null && !existing._disposed) {
       existing
         .._attachment = attachment
-        .._title = title;
+        .._title = title
+        .._localSourceResolver = localSourceResolver;
       return existing;
     }
     final ChatAttachmentAudioController controller =
@@ -25,6 +27,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
           sourceUrl: sourceUrl,
           attachment: attachment,
           title: title,
+          localSourceResolver: localSourceResolver,
         );
     _controllers[sourceUrl] = controller;
     return controller;
@@ -32,9 +35,12 @@ class ChatAttachmentAudioController extends ChangeNotifier {
 
   ChatAttachmentAudioController._({
     required this.sourceUrl,
-    required this._attachment,
-    required this._title,
-  }) {
+    required Attachment attachment,
+    required String Function() title,
+    Future<String?> Function()? localSourceResolver,
+  }) : _attachment = attachment,
+       _title = title,
+       _localSourceResolver = localSourceResolver {
     _binding = ChatAttachmentAudioBinding(
       hostId: sourceUrl,
       pausePlayback: pause,
@@ -76,6 +82,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
   final String sourceUrl;
   Attachment _attachment;
   String Function() _title;
+  Future<String?> Function()? _localSourceResolver;
 
   late final ChatAttachmentAudioBinding _binding;
   late final ChatAttachmentAudioSessionReporter _sessionReporter;
@@ -92,6 +99,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
   bool _isPlaying = false;
   bool _isLoading = false;
   bool _hasPreparedSource = false;
+  bool _hasLocalSource = false;
   bool _hasStarted = false;
   bool _playbackFinished = false;
   bool _disposed = false;
@@ -211,6 +219,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
     _isPlaying = false;
     _playbackFinished = false;
     _hasPreparedSource = false;
+    _hasLocalSource = false;
     _preparedSource = null;
     _hasStarted = false;
     position.value = Duration.zero;
@@ -300,13 +309,23 @@ class ChatAttachmentAudioController extends ChangeNotifier {
     }
   }
 
-  bool get _hasExpiredSource => !(_preparedSource?.isFresh ?? true);
+  bool get _hasExpiredSource =>
+      !_hasLocalSource && !(_preparedSource?.isFresh ?? true);
 
   Future<void> _setSource(AudioPlayer player) async {
+    final String? localPath = await _localSourceResolver?.call();
+    if (localPath != null && localPath.isNotEmpty) {
+      await player.setSource(DeviceFileSource(localPath));
+      _preparedSource = null;
+      _hasLocalSource = true;
+      _hasPreparedSource = true;
+      return;
+    }
     final AttachmentFileTokenUrl source =
         await AttachmentRequestAuth.fileTokenSource(sourceUrl);
     await player.setSourceUrl(source.url);
     _preparedSource = source;
+    _hasLocalSource = false;
     _hasPreparedSource = true;
   }
 

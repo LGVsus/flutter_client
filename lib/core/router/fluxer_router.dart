@@ -58,6 +58,7 @@ import 'package:fluxer_app/features/settings/presentation/pages/guild/nav_page.d
 import 'package:fluxer_app/features/settings/presentation/pages/guild/overview_page.dart';
 import 'package:fluxer_app/features/settings/presentation/pages/guild/roles_page.dart';
 import 'package:fluxer_app/features/settings/presentation/pages/guild/stickers_page.dart';
+import 'package:fluxer_app/features/settings/presentation/pages/guild/storage_page.dart';
 import 'package:fluxer_app/features/settings/presentation/pages/guild/webhooks_page.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/guild/open_gate.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_modal_overlay.dart';
@@ -572,6 +573,18 @@ GoRouter fluxerRouter(Ref ref) {
           context: context,
           key: state.pageKey,
           child: SettingsStickersPage(
+            guildId: state.pathParameters['guildId'] ?? '',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/guild/:guildId/storage',
+        name: RouteNames.guildSettingsStorage,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => shellMobileRootPushPage(
+          context: context,
+          key: state.pageKey,
+          child: SettingsStoragePage(
             guildId: state.pathParameters['guildId'] ?? '',
           ),
         ),

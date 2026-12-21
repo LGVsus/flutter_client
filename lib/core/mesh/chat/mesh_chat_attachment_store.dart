@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
+import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
+import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -253,6 +255,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     required Uint8List data,
     int chunkSize = kMeshChatAttachmentChunkBytes,
     bool seed = true,
+    String? guildId,
   }) async {
     final String sha256 = await _sha256Hex(data);
     final int chunkCount = data.isEmpty
@@ -275,14 +278,22 @@ class MeshChatAttachmentStore implements MeshContentStore {
     final File temp = File(p.join(dir.path, 'data.bin.tmp'));
     await temp.writeAsBytes(data, flush: true);
     await temp.rename(dataFile.path);
+    await updateMeshSpaceMetadata(
+      dir,
+      guildId: guildId,
+      channelId: ref.channelId,
+      label: filename,
+    );
     await _deleteChunks(dir);
     await _setSeeding(dir, seed);
     return descriptor;
   }
 
   Future<void> rememberDescriptor(
-    MeshChatAttachmentDescriptor descriptor,
-  ) async {
+    MeshChatAttachmentDescriptor descriptor, {
+    String? channelId,
+    String? guildId,
+  }) async {
     final String? key = _keyFromMessageEventId(descriptor.messageEventId);
     if (key == null) {
       throw const FormatException('Descriptor does not use chat mesh ids');
@@ -292,6 +303,95 @@ class MeshChatAttachmentStore implements MeshContentStore {
       await dir.create(recursive: true);
     }
     await _writeDescriptor(dir, descriptor);
+    await updateMeshSpaceMetadata(
+      dir,
+      channelId: channelId,
+      guildId: guildId,
+    );
+  }
+
+  Future<void> rememberSpace(
+    MeshChatAttachmentRef ref, {
+    String? guildId,
+  }) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return;
+    }
+    await updateMeshSpaceMetadata(
+      dir,
+      channelId: ref.channelId,
+      guildId: guildId,
+    );
+  }
+
+  Future<List<MeshStoredContent>> scanStoredEntries() async {
+    final List<MeshStoredContent> entries = <MeshStoredContent>[];
+    final Directory root = await _root();
+    await for (final FileSystemEntity entity in root.list()) {
+      if (entity is! Directory || !isMeshContentKey(p.basename(entity.path))) {
+        continue;
+      }
+      final String contentKey = p.basename(entity.path);
+      final File descriptorFile = File(p.join(entity.path, 'descriptor.json'));
+      final File dataFile = File(p.join(entity.path, 'data.bin'));
+      final File seedingFile = File(p.join(entity.path, 'seeding'));
+      MeshChatAttachmentDescriptor? descriptor;
+      if (await descriptorFile.exists()) {
+        try {
+          descriptor = MeshChatAttachmentDescriptor.decode(
+            await descriptorFile.readAsString(),
+          );
+        } on Object {
+          descriptor = null;
+        }
+      }
+      final MeshSpaceMetadata metadata = await readMeshSpaceMetadata(entity);
+      final int sizeBytes = await meshDirectorySize(entity);
+      final bool complete = await dataFile.exists();
+      final bool seeding = complete && await seedingFile.exists();
+      if (sizeBytes == 0 && descriptor == null) {
+        continue;
+      }
+      DateTime modifiedAt;
+      try {
+        modifiedAt = descriptor != null
+            ? (await descriptorFile.stat()).modified
+            : (await entity.stat()).modified;
+      } on Object {
+        modifiedAt = DateTime.fromMillisecondsSinceEpoch(0);
+      }
+      entries.add(
+        MeshStoredContent(
+          contentKey: contentKey,
+          isExpression: false,
+          label: metadata.label ?? descriptor?.filename ?? contentKey.substring(0, 8),
+          sizeBytes: sizeBytes,
+          complete: complete,
+          seeding: seeding,
+          modifiedAt: modifiedAt,
+          guildId: metadata.guildId,
+          channelId: metadata.channelId,
+        ),
+      );
+    }
+    entries.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
+    return entries;
+  }
+
+  Future<bool> deleteByContentKey(String contentKey) async {
+    if (!isMeshContentKey(contentKey)) {
+      return false;
+    }
+    final Directory dir = Directory(p.join((await _root()).path, contentKey));
+    if (!await dir.exists()) {
+      return false;
+    }
+    await dir.delete(recursive: true);
+    return true;
   }
 
   Future<List<MeshChatAttachmentDescriptor>> listSeedingDescriptors() async {
@@ -584,14 +684,19 @@ class MeshChatAttachmentStore implements MeshContentStore {
 class MeshChatCompositeContentStore implements MeshContentStore {
   const MeshChatCompositeContentStore({
     required this.chat,
+    required this.expressions,
     required this.native,
   });
 
   final MeshChatAttachmentStore chat;
+  final MeshExpressionStore expressions;
   final MeshContentStore native;
 
   bool _isChat(String messageEventId) =>
       MeshChatAttachmentRef.isChatMeshMessageId(messageEventId);
+
+  bool _isExpression(String messageEventId) =>
+      MeshExpressionRef.isExpressionMeshMessageId(messageEventId);
 
   @override
   Future<MeshAttachmentStatus> status(
@@ -600,6 +705,9 @@ class MeshChatCompositeContentStore implements MeshContentStore {
   ) {
     if (_isChat(messageEventId)) {
       return chat.status(messageEventId, attachmentId);
+    }
+    if (_isExpression(messageEventId)) {
+      return expressions.status(messageEventId, attachmentId);
     }
     return native.status(messageEventId, attachmentId);
   }
@@ -612,6 +720,9 @@ class MeshChatCompositeContentStore implements MeshContentStore {
   ) {
     if (_isChat(messageEventId)) {
       return chat.serveChunk(messageEventId, attachmentId, index);
+    }
+    if (_isExpression(messageEventId)) {
+      return expressions.serveChunk(messageEventId, attachmentId, index);
     }
     return native.serveChunk(messageEventId, attachmentId, index);
   }
@@ -626,6 +737,14 @@ class MeshChatCompositeContentStore implements MeshContentStore {
     if (_isChat(messageEventId)) {
       return chat.storeChunk(messageEventId, attachmentId, index, data);
     }
+    if (_isExpression(messageEventId)) {
+      return expressions.storeChunk(
+        messageEventId,
+        attachmentId,
+        index,
+        data,
+      );
+    }
     return native.storeChunk(messageEventId, attachmentId, index, data);
   }
 
@@ -636,6 +755,9 @@ class MeshChatCompositeContentStore implements MeshContentStore {
   ) {
     if (_isChat(messageEventId)) {
       return chat.finishDownload(messageEventId, attachmentId);
+    }
+    if (_isExpression(messageEventId)) {
+      return expressions.finishDownload(messageEventId, attachmentId);
     }
     return native.finishDownload(messageEventId, attachmentId);
   }

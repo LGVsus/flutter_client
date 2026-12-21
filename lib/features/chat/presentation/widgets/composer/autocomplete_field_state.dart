@@ -1141,10 +1141,20 @@ class ComposerAutocompleteFieldState
           CustomEmojiResult(:final GuildEmojiEntry entry) => _ComposerRow(
             title: ':${customEmojiDisplayName(entry, customDisplayNames)}:',
             subtitle: guildNameById[entry.guildId],
-            onApply: () => _applyEmoji(
-              name: customEmojiDisplayName(entry, customDisplayNames),
-              wire: entry.markdown,
-            ),
+            onApply: () {
+              ref
+                  .read(meshExpressionServiceProvider)
+                  .seedEmoji(
+                    id: entry.id,
+                    animated: entry.animated,
+                    guildId: entry.guildId,
+                    name: entry.name,
+                  );
+              _applyEmoji(
+                name: customEmojiDisplayName(entry, customDisplayNames),
+                wire: entry.markdown,
+              );
+            },
             emojiImageUrl: entry.url,
             emojiCacheKey: entry.cacheKeyForSize(kCustomEmojiFetchSize),
           ),
@@ -2137,6 +2147,14 @@ class ComposerAutocompleteFieldState
   }
 
   void _applySticker(StickerEntry sticker) {
+    ref
+        .read(meshExpressionServiceProvider)
+        .seedSticker(
+          id: sticker.id,
+          animated: sticker.animated,
+          guildId: sticker.guildId,
+          name: sticker.name,
+        );
     widget.onSelectSticker?.call(sticker);
     widget.slashSession?.clear();
     _afterApply();

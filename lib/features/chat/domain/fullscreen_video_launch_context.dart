@@ -126,6 +126,18 @@ class ChatFullscreenVideoLaunchContext {
       actionScope != null ||
       onViewPost != null;
 
+  ChatFullscreenVideoLaunchContext copyWith({ChatVideoSource? source}) {
+    return ChatFullscreenVideoLaunchContext(
+      source: source ?? this.source,
+      attachment: attachment,
+      embedIndex: embedIndex,
+      actionScope: actionScope,
+      youtubeEmbed: youtubeEmbed,
+      downloadsHidden: downloadsHidden,
+      onViewPost: onViewPost,
+    );
+  }
+
   factory ChatFullscreenVideoLaunchContext.fromAttachment({
     required Attachment attachment,
     required FluxerMediaDimensions layoutDimensions,

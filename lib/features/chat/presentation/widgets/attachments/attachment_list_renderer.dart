@@ -79,6 +79,7 @@ class AttachmentListRenderer extends StatelessWidget {
                 messageId: messageId,
                 spoilerSyncScope: syncScope,
                 mediaActionScope: mediaActionScope,
+                authorId: authorId,
               ),
             ),
           );

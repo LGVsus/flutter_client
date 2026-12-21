@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/file_upload_constants.dart';
@@ -86,17 +88,21 @@ Duration attachmentUploadSendTimeout(int bytes) {
 const int _kSlowestUploadBytesPerSecond = 8 * 1024;
 const Duration _kMinUploadSendTimeout = Duration(minutes: 10);
 const Duration _kCompleteUploadReceiveTimeout = Duration(minutes: 5);
+const int _kMaxUploadAttempts = 3;
+const Duration _kUploadRetryBaseDelay = Duration(seconds: 1);
 
 class AttachmentUploadClient {
   AttachmentUploadClient({
     required this._apiDio,
     required this._uploadDio,
     this._multipartConcurrency = kMultipartUploadConcurrency,
-  });
+    Duration retryDelay = _kUploadRetryBaseDelay,
+  }) : _retryBaseDelay = retryDelay;
 
   final Dio _apiDio;
   final Dio _uploadDio;
   final int _multipartConcurrency;
+  final Duration _retryBaseDelay;
 
   Future<AttachmentUploadPlan> requestAttachmentUploadPlan({
     required String channelId,
@@ -181,16 +187,16 @@ class AttachmentUploadClient {
     );
     final String normalizedType = _normalizedContentType(params.file);
     final int totalBytes = await params.file.length();
-    await _uploadDio.put<dynamic>(
-      plan.uploadUrl,
-      data: params.file.openRead(),
+    await _putUploadWithRetry(
+      uploadUrl: plan.uploadUrl,
+      openBody: params.file.openRead,
+      contentLength: totalBytes,
+      contentType: normalizedType,
       cancelToken: params.cancelToken,
-      options: Options(
-        contentType: normalizedType,
-        sendTimeout: attachmentUploadSendTimeout(totalBytes),
-        headers: <String, dynamic>{Headers.contentLengthHeader: totalBytes},
-      ),
-      onSendProgress: (int sent, int total) {
+      onAttemptStart: () {
+        params.onProgress?.call(0, totalBytes);
+      },
+      onProgress: (int sent, int total) {
         params.onProgress?.call(sent, total);
       },
     );
@@ -228,16 +234,17 @@ class AttachmentUploadClient {
             totalFileBytes: totalBytes,
           );
       final int chunkLength = range.endExclusive - range.startInclusive;
-      await _uploadDio.put<dynamic>(
-        part.uploadUrl,
-        data: file.openRead(range.startInclusive, range.endExclusive),
+      await _putUploadWithRetry(
+        uploadUrl: part.uploadUrl,
+        openBody: () => file.openRead(range.startInclusive, range.endExclusive),
+        contentLength: chunkLength,
+        contentType: normalizedType,
         cancelToken: params.cancelToken,
-        options: Options(
-          contentType: normalizedType,
-          sendTimeout: attachmentUploadSendTimeout(chunkLength),
-          headers: <String, dynamic>{Headers.contentLengthHeader: chunkLength},
-        ),
-        onSendProgress: (int sent, int chunkTotal) {
+        onAttemptStart: () {
+          loadedByPart[index] = 0;
+          reportProgress();
+        },
+        onProgress: (int sent, int chunkTotal) {
           loadedByPart[index] = sent < chunkLength ? sent : chunkLength;
           reportProgress();
         },
@@ -260,6 +267,90 @@ class AttachmentUploadClient {
       options: Options(receiveTimeout: _kCompleteUploadReceiveTimeout),
     );
     params.onProgress?.call(totalBytes, totalBytes);
+  }
+
+  Future<void> _putUploadWithRetry({
+    required String uploadUrl,
+    required Stream<List<int>> Function() openBody,
+    required int contentLength,
+    required String contentType,
+    required CancelToken? cancelToken,
+    required void Function(int sent, int total) onProgress,
+    void Function()? onAttemptStart,
+  }) async {
+    for (int attempt = 1; ; attempt += 1) {
+      onAttemptStart?.call();
+      try {
+        await _uploadDio.put<dynamic>(
+          uploadUrl,
+          data: openBody(),
+          cancelToken: cancelToken,
+          options: Options(
+            contentType: contentType,
+            sendTimeout: attachmentUploadSendTimeout(contentLength),
+            headers: <String, dynamic>{
+              Headers.contentLengthHeader: contentLength,
+            },
+          ),
+          onSendProgress: onProgress,
+        );
+        return;
+      } on DioException catch (error) {
+        if (attempt >= _kMaxUploadAttempts || !_isRetryableUploadError(error)) {
+          rethrow;
+        }
+        await _waitBeforeUploadRetry(attempt, cancelToken, uploadUrl);
+      }
+    }
+  }
+
+  bool _isRetryableUploadError(DioException error) {
+    if (error.type == DioExceptionType.cancel) {
+      return false;
+    }
+    final int? status = error.response?.statusCode;
+    if (status == null) {
+      return true;
+    }
+    return status == 408 || status == 425 || status == 429 || status >= 500;
+  }
+
+  Future<void> _waitBeforeUploadRetry(
+    int attempt,
+    CancelToken? cancelToken,
+    String uploadUrl,
+  ) async {
+    void throwCancelled() {
+      throw DioException(
+        requestOptions: RequestOptions(path: uploadUrl),
+        type: DioExceptionType.cancel,
+      );
+    }
+
+    if (cancelToken?.isCancelled ?? false) {
+      throwCancelled();
+    }
+    final Duration delay = Duration(
+      milliseconds: _retryBaseDelay.inMilliseconds << (attempt - 1),
+    );
+    if (delay > Duration.zero) {
+      final Completer<void> completer = Completer<void>();
+      final Timer timer = Timer(delay, () {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      });
+      cancelToken?.whenCancel.then((_) {
+        timer.cancel();
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      });
+      await completer.future;
+    }
+    if (cancelToken?.isCancelled ?? false) {
+      throwCancelled();
+    }
   }
 
   Future<void> _runWithConcurrency<TItem>(

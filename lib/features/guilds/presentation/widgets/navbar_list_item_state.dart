@@ -1057,6 +1057,7 @@ class _GuildListItemState extends State<_GuildListItem>
       case GuildAction.settingsInviteLinks:
       case GuildAction.settingsBans:
       case GuildAction.settingsChannels:
+      case GuildAction.settingsStorage:
         return;
       case GuildAction.copyGuildId:
         unawaited(copyToClipboard(context: context, value: guildId));

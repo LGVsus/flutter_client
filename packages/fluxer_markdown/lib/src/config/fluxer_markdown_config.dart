@@ -31,6 +31,16 @@ typedef FluxerCustomEmojiUrlBuilder =
       required bool animated,
       required int size,
     });
+typedef FluxerCustomEmojiImageBuilder =
+    Widget? Function(
+      BuildContext context, {
+      required String id,
+      required bool animated,
+      required int cdnSize,
+      required double size,
+      required double pixelSize,
+      required Widget fallback,
+    });
 typedef FluxerMentionBuilder =
     Widget Function(BuildContext context, String id, TextStyle style);
 typedef FluxerEveryoneMentionBuilder =
@@ -171,6 +181,7 @@ class FluxerMarkdownConfig {
     this.timestampFormatter,
     this.selectionContextMenuBuilder,
     this.emojiInteractionBuilder,
+    this.customEmojiImageBuilder,
     this.alwaysUnderlineLinks = false,
     this.dimStrikethroughText = true,
     this.disableInteractions = false,
@@ -181,6 +192,7 @@ class FluxerMarkdownConfig {
 
   final FluxerUnicodeEmojiUrlBuilder unicodeEmojiUrlBuilder;
   final FluxerCustomEmojiUrlBuilder customEmojiUrlBuilder;
+  final FluxerCustomEmojiImageBuilder? customEmojiImageBuilder;
   final Object? unicodeEmojiMatcher;
   final bool animateCustomEmoji;
   final Color? linkColor;

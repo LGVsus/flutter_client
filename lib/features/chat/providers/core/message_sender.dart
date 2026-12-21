@@ -1128,6 +1128,11 @@ class MessageSender {
       }
       if (isFluxerMeshSupported && MeshConfig.isConfigured) {
         try {
+          final String? seedGuildId = (await ref
+                  .read(fluxerDatabaseProvider)
+                  .channelDao
+                  .getChannelById(channelId))
+              ?.guildId;
           final MessageUploadSession? seedSession = ref.read(
             messageUploadSessionsProvider(readAccountUserId(ref)),
           )[clientNonce];
@@ -1242,6 +1247,7 @@ class MessageSender {
                 filename: attachment.filename,
                 contentType: attachment.contentType ?? seed.contentType,
                 bytes: bytes,
+                guildId: seedGuildId,
               );
             } on Object catch (error, st) {
               talker.warning(

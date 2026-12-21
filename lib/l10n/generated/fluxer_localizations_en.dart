@@ -23772,6 +23772,76 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
 
   @override
   String get meshAttachmentStopSharing => 'Stop sharing';
+
+  @override
+  String get meshStorageTitle => 'Mesh storage';
+
+  @override
+  String get meshStorageDescription => 'Files from this space kept on this device to preserve history and share over mesh. Deleting a file only affects this device.';
+
+  @override
+  String get meshStorageUsageLabel => 'Stored on this device';
+
+  @override
+  String get meshStorageSharingLabel => 'Being shared';
+
+  @override
+  String get meshStorageEmpty => 'No local mesh files here.';
+
+  @override
+  String get meshStorageDeleteTitle => 'Delete this file?';
+
+  @override
+  String get meshStorageDeleteBody => 'This removes the local copy and stops sharing it. Older messages that use it may need to download it again.';
+
+  @override
+  String get meshStorageDeleteFailed => 'Couldn\'t delete this file.';
+
+  @override
+  String get meshStorageDeleted => 'File deleted';
+
+  @override
+  String get meshStorageKindEmoji => 'Emoji';
+
+  @override
+  String get meshStorageKindSticker => 'Sticker';
+
+  @override
+  String get meshStorageKindAttachment => 'Attachment';
+
+  @override
+  String get meshStorageSharingBadge => 'Sharing';
+
+  @override
+  String get meshStoragePrejoin => 'Nothing is stored locally for this community yet. Local mesh files appear here after you join and download or share content.';
+
+  @override
+  String get meshStorageEstimateTitle => 'Estimated local storage';
+
+  @override
+  String meshStorageEstimateApprox(String size) {
+    return '~$size';
+  }
+
+  @override
+  String get meshStorageEstimateExpressions => 'Emojis and stickers';
+
+  @override
+  String get meshStorageEstimateHistory => 'Message history';
+
+  @override
+  String get meshStorageEstimateNote => 'Approximate. Counts the first 50 messages per channel; expressions are cached when used and attachments only when opened.';
+
+  @override
+  String embedInviteStorageEstimate(String size) {
+    return 'Storage after joining: ~$size';
+  }
+
+  @override
+  String get meshStorageLoadFailed => 'Couldn\'t load local mesh storage.';
+
+  @override
+  String get guildSettingsCategoryDevice => 'This device';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).

@@ -2,6 +2,21 @@ part of 'channel_details_sheet.dart';
 
 enum _PinnedMessageAction { jump, unpin, copyMessageId, copyMessageLink }
 
+Future<void> _showMeshStorageSheet(
+  BuildContext context, {
+  required MeshStorageScope scope,
+}) {
+  final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+  return FluxerBottomSheet.show<void>(
+    context,
+    title: l10n.meshStorageTitle,
+    builder: (sheetContext, close) => SingleChildScrollView(
+      padding: EdgeInsets.all(sheetContext.layout.s4),
+      child: MeshStorageSection(scope: scope),
+    ),
+  );
+}
+
 Future<void> _showDetailsMoreSheet(
   BuildContext context, {
   required WidgetRef ref,
@@ -29,6 +44,10 @@ Future<void> _showDetailsMoreSheet(
             : l10n.channelDetailsDmSettingsTitle);
   final isDM = dm != null && !dm.isGroup && !dm.isPersonalNotes;
   final isGroupDM = dm != null && dm.isGroup;
+  final MeshStorageScope? storageScope = channel != null &&
+          channel.guildId.isNotEmpty
+      ? MeshStorageScope.guild(channel.guildId)
+      : (channelId == null ? null : MeshStorageScope.dm(channelId));
   final String? currentUserId = ref.read(currentUserIdProvider);
   final bool isGroupDmOwner =
       isGroupDM &&
@@ -197,6 +216,21 @@ Future<void> _showDetailsMoreSheet(
 
       final groups = <Widget>[
         if (commonItems.isNotEmpty) FluxerMenuGroup(children: commonItems),
+        if (storageScope != null)
+          FluxerMenuGroup(
+            children: <Widget>[
+              FluxerBottomSheetMenuItem(
+                label: l10n.meshStorageTitle,
+                icon: PhosphorIconsFill.hardDrives,
+                onTap: () {
+                  close();
+                  unawaited(
+                    _showMeshStorageSheet(context, scope: storageScope),
+                  );
+                },
+              ),
+            ],
+          ),
         if (isGroupDM)
           FluxerMenuGroup(
             children: <Widget>[

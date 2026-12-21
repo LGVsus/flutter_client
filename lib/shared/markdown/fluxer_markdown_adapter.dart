@@ -29,6 +29,7 @@ import 'package:fluxer_app/shared/markdown/message_markdown_settings.dart';
 import 'package:fluxer_app/shared/markdown/search_highlight_scope.dart';
 import 'package:fluxer_app/shared/utils/emoji/emoji_registry.dart';
 import 'package:fluxer_app/shared/utils/emoji/emoji_utils.dart';
+import 'package:fluxer_app/shared/utils/emoji/image_cache.dart';
 import 'package:fluxer_markdown/fluxer_markdown.dart';
 import 'package:go_router/go_router.dart';
 
@@ -302,6 +303,25 @@ FluxerMarkdownConfig createFluxerMarkdownConfig({
     highlightBackgroundColor: highlight?.backgroundColor,
     unicodeEmojiUrlBuilder: getTwemojiUrl,
     customEmojiUrlBuilder: FluxerMediaUrl.customEmoji,
+    customEmojiImageBuilder: context == null
+        ? null
+        : (
+            BuildContext ctx, {
+            required String id,
+            required bool animated,
+            required int cdnSize,
+            required double size,
+            required double pixelSize,
+            required Widget fallback,
+          }) {
+            return CachedEmojiImage(
+              emojiId: id,
+              animated: animated,
+              requestSize: cdnSize,
+              size: size,
+              errorBuilder: (BuildContext _) => fallback,
+            );
+          },
     unicodeEmojiMatcher: EmojiRegistry.unicodeEmojiMatcherSync,
     animateCustomEmoji: animateCustomEmoji,
     linkColor: context?.colors.textLink,

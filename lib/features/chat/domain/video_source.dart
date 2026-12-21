@@ -24,6 +24,18 @@ class ChatVideoSource {
   bool get hasPlayableContent =>
       _nonEmpty(directMediaUrl) != null || _nonEmpty(pageUrl) != null;
 
+  ChatVideoSource withDirectMediaUrl(String? directMediaUrl) {
+    return ChatVideoSource(
+      fallbackUrl: fallbackUrl,
+      directMediaUrl: directMediaUrl,
+      pageUrl: pageUrl,
+      posterUrl: posterUrl,
+      placeholder: placeholder,
+      width: width,
+      height: height,
+    );
+  }
+
   factory ChatVideoSource.fromAttachment(
     Attachment attachment,
     FluxerMediaDimensions layoutDimensions,

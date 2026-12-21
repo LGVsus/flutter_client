@@ -24117,6 +24117,76 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
 
   @override
   String get meshAttachmentStopSharing => 'Dejar de compartir';
+
+  @override
+  String get meshStorageTitle => 'Almacenamiento de malla';
+
+  @override
+  String get meshStorageDescription => 'Archivos de este espacio guardados en este dispositivo para conservar el historial y compartirlos por malla. Borrar un archivo solo afecta a este dispositivo.';
+
+  @override
+  String get meshStorageUsageLabel => 'Guardado en este dispositivo';
+
+  @override
+  String get meshStorageSharingLabel => 'Compartiéndose';
+
+  @override
+  String get meshStorageEmpty => 'No hay archivos de malla locales aquí.';
+
+  @override
+  String get meshStorageDeleteTitle => '¿Borrar este archivo?';
+
+  @override
+  String get meshStorageDeleteBody => 'Esto elimina la copia local y deja de compartirla. Los mensajes antiguos que la usen podrían tener que descargarla de nuevo.';
+
+  @override
+  String get meshStorageDeleteFailed => 'No se pudo borrar este archivo.';
+
+  @override
+  String get meshStorageDeleted => 'Archivo borrado';
+
+  @override
+  String get meshStorageKindEmoji => 'Emoji';
+
+  @override
+  String get meshStorageKindSticker => 'Pegatina';
+
+  @override
+  String get meshStorageKindAttachment => 'Adjunto';
+
+  @override
+  String get meshStorageSharingBadge => 'Compartiendo';
+
+  @override
+  String get meshStoragePrejoin => 'Aún no hay nada guardado localmente para esta comunidad. Los archivos de malla locales aparecen aquí después de unirte y descargar o compartir contenido.';
+
+  @override
+  String get meshStorageEstimateTitle => 'Almacenamiento local estimado';
+
+  @override
+  String meshStorageEstimateApprox(String size) {
+    return '~$size';
+  }
+
+  @override
+  String get meshStorageEstimateExpressions => 'Emojis y stickers';
+
+  @override
+  String get meshStorageEstimateHistory => 'Historial de mensajes';
+
+  @override
+  String get meshStorageEstimateNote => 'Aproximado. Cuenta los primeros 50 mensajes por canal; las expresiones se guardan al usarse y los adjuntos solo al abrirlos.';
+
+  @override
+  String embedInviteStorageEstimate(String size) {
+    return 'Almacenamiento al unirte: ~$size';
+  }
+
+  @override
+  String get meshStorageLoadFailed => 'No se pudo cargar el almacenamiento de malla local.';
+
+  @override
+  String get guildSettingsCategoryDevice => 'Este dispositivo';
 }
 
 /// The translations for Spanish Castilian, as used in Latin America and the Caribbean (`es_419`).

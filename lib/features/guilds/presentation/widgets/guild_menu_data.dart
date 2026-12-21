@@ -25,6 +25,7 @@ enum GuildAction {
   settingsInviteLinks,
   settingsBans,
   settingsChannels,
+  settingsStorage,
   notificationSettings,
   privacySettings,
   editCommunityProfile,
@@ -424,6 +425,11 @@ const List<_SettingsTabDef> _settingsTabDefs = <_SettingsTabDef>[
     perms: [PermissionBits.banMembers],
     icon: PhosphorIconsFill.prohibit,
   ),
+  (
+    action: GuildAction.settingsStorage,
+    perms: [],
+    icon: PhosphorIconsFill.hardDrives,
+  ),
 ];
 
 String _settingsTabLabel(GuildAction action, FluxerLocalizations l10n) {
@@ -441,11 +447,15 @@ String _settingsTabLabel(GuildAction action, FluxerLocalizations l10n) {
     GuildAction.settingsInviteLinks => l10n.guildMenuSettingsInviteLinks,
     GuildAction.settingsBans => l10n.guildMenuSettingsBans,
     GuildAction.settingsChannels => l10n.guildMenuSettingsChannels,
+    GuildAction.settingsStorage => l10n.meshStorageTitle,
     _ => '',
   };
 }
 
 bool canAccessGuildSettingsTab(GuildAction action, int permissions) {
+  if (action == GuildAction.settingsStorage) {
+    return true;
+  }
   for (final _SettingsTabDef tab in _settingsTabDefs) {
     if (tab.action == action) {
       return tab.perms.any(
@@ -462,7 +472,8 @@ List<GuildMenuEntry> _buildSettingsSubmenu(
 ) {
   return [
     for (final _SettingsTabDef tab in _settingsTabDefs)
-      if (tab.perms.any((int p) => hasPermission(permissions, p)))
+      if (tab.action == GuildAction.settingsStorage ||
+          tab.perms.any((int p) => hasPermission(permissions, p)))
         GuildMenuAction(
           label: _settingsTabLabel(tab.action, l10n),
           action: tab.action,

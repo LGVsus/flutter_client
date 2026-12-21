@@ -10,12 +10,14 @@ import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/embeds/invite_embed_context_menu.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/wallpaper/wallpaper_text_theme.dart';
 import 'package:fluxer_app/features/chat/providers/messages/invite_embed_provider.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/dm/domain/dm_conversation.dart';
 import 'package:fluxer_app/features/dm/providers/dm_view_model.dart';
 import 'package:fluxer_app/features/dm/utils/group_dm_display_name.dart';
 import 'package:fluxer_app/features/guilds/domain/guild.dart';
 import 'package:fluxer_app/features/guilds/providers/guild_providers.dart';
 import 'package:fluxer_app/features/guilds/services/join_community_service.dart';
+import 'package:fluxer_app/features/guilds/utils/invites/invite_storage_estimate.dart';
 import 'package:fluxer_app/features/guilds/utils/invites/invite_action_state.dart';
 import 'package:fluxer_app/features/moderation/domain/iar_context.dart';
 import 'package:fluxer_app/features/ui/avatar/fluxer_guild_acronym.dart';
@@ -181,6 +183,13 @@ class _GuildInviteCard extends StatelessWidget {
       paused: l10n.embedInvitePaused,
       raidPaused: l10n.embedInvitePausedRaid(productName),
     );
+    final InviteStorageEstimate storageEstimate = estimateGuildInviteStorage(
+      emojiCount: invite.emojiCount ?? 0,
+      stickerCount: invite.stickerCount ?? 0,
+      textChannelCount: invite.textChannelCount ?? 0,
+    );
+    final String storageSize =
+        formatAttachmentByteSize(storageEstimate.totalBytes) ?? '0 B';
 
     return FluxerGestureDetector(
       onSecondaryTapDown: (TapDownDetails details) {
@@ -239,6 +248,15 @@ class _GuildInviteCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 pausedMessage,
+                style: context.textStyles.embedFooter.copyWith(
+                  color: context.colors.textTertiaryMuted,
+                ),
+              ),
+            ],
+            if (!actionState.isMember) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.embedInviteStorageEstimate(storageSize),
                 style: context.textStyles.embedFooter.copyWith(
                   color: context.colors.textTertiaryMuted,
                 ),
@@ -361,12 +379,31 @@ class _GroupDmInviteCard extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
         ),
-        stats: _InviteStat(
-          online: false,
-          label: l10n.embedInviteMembers(
-            memberCount,
-            _formatInviteCount(memberCount),
-          ),
+        stats: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _InviteStat(
+              online: false,
+              label: l10n.embedInviteMembers(
+                memberCount,
+                _formatInviteCount(memberCount),
+              ),
+            ),
+            if (!isAlreadyJoined) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.embedInviteStorageEstimate(
+                  formatAttachmentByteSize(
+                        estimateGroupDmInviteStorage().totalBytes,
+                      ) ??
+                      '0 B',
+                ),
+                style: context.textStyles.embedFooter.copyWith(
+                  color: context.colors.textTertiaryMuted,
+                ),
+              ),
+            ],
+          ],
         ),
         footer: FluxerButton.primary(
           onPressed: isAlreadyJoined
