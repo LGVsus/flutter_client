@@ -1098,6 +1098,7 @@ class MessageSender {
             .length ??
         1;
     List<String> attachmentFilenames = const <String>[];
+    List<PendingAttachment> seedAttachments = const <PendingAttachment>[];
     String? seedGuildId;
     _uploadKeepAlive.begin(
       notificationTitle: ref
@@ -1121,6 +1122,12 @@ class MessageSender {
         _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
         return;
       }
+      final MessageUploadSession? seedSession = ref.read(
+        messageUploadSessionsProvider(readAccountUserId(ref)),
+      )[clientNonce];
+      seedAttachments = List<PendingAttachment>.of(
+        seedSession?.attachments ?? const <PendingAttachment>[],
+      );
       if (isFluxerMeshSupported && MeshConfig.isConfigured) {
         try {
           seedGuildId = (await ref
@@ -1193,11 +1200,6 @@ class MessageSender {
         recordSlowmodeSendOnSuccess(channelId, sent.timestamp, sendStartedAt),
       );
       final List<Attachment> sentAttachments = sent.attachments;
-      final MessageUploadSession? seedSession = ref.read(
-        messageUploadSessionsProvider(readAccountUserId(ref)),
-      )[clientNonce];
-      final List<PendingAttachment> seedAttachments =
-          seedSession?.attachments ?? const <PendingAttachment>[];
       try {
         if (sentAttachments.isNotEmpty) {
           final MeshRuntime mesh = ref.read(meshRuntimeProvider);
@@ -1328,14 +1330,6 @@ class MessageSender {
       return;
     }
     _ctx.outbox.retrySendOptions.remove(local.id);
-    ref
-        .read(
-          cloudUploadControllerProvider(
-            readAccountUserId(ref),
-            local.channelId,
-          ).notifier,
-        )
-        .removeMessageUpload(nonce);
   }
 
   void _syncSlowmodeFromSendError(Object error, String channelId) {

@@ -82,6 +82,7 @@ class MeshRuntime {
   final ValueNotifier<int> chatAttachmentStateRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
+  static const Duration _seederCountCacheTtl = Duration(seconds: 5);
 
   Future<void> _queue = Future<void>.value();
   Timer? _backgroundTimer;
@@ -101,6 +102,9 @@ class MeshRuntime {
   final Map<String, _MeshContentTraffic> _contentTraffic =
       <String, _MeshContentTraffic>{};
   final Map<String, DateTime> _expressionNegativeUntil = <String, DateTime>{};
+  final Map<String, ({int count, DateTime at})> _seederCountCache =
+      <String, ({int count, DateTime at})>{};
+  final Map<String, Future<int>> _seederCountInFlight = <String, Future<int>>{};
   final Map<String, Future<File?>> _expressionResolutions =
       <String, Future<File?>>{};
   MeshTransferStats _nativeTransfers = MeshTransferStats.empty;
@@ -631,32 +635,65 @@ class MeshRuntime {
       attachmentId: attachmentId,
     );
     try {
-      final List<MeshSeederEntry> entries = await queryMeshSeeders(
-        contentKey: ref.contentKey,
-      );
-      for (final MeshSeederEntry entry in entries) {
-        try {
-          await store.rememberDescriptor(
-            MeshChatAttachmentDescriptor.decode(entry.descriptor),
-            channelId: ref.channelId,
-          );
-        } on Object {
-          // Ignore malformed descriptors from other nodes.
-        }
-      }
-      final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
-      final int remoteCount = entries
-          .where((MeshSeederEntry entry) => entry.nodeId != selfNodeId)
-          .length;
-      _info(
-        'Chat seeders key=${ref.contentKey} total=${entries.length} '
-        'remote=$remoteCount',
-      );
-      return remoteCount;
+      return await _countChatAttachmentSeedersCached(ref, store);
     } on Object catch (error) {
       _warn('Seeder query failed: ${_describeError(error)}');
       return 0;
     }
+  }
+
+  Future<int> _countChatAttachmentSeedersCached(
+    MeshChatAttachmentRef ref,
+    MeshChatAttachmentStore store,
+  ) {
+    final String key = ref.contentKey;
+    final ({int count, DateTime at})? cached = _seederCountCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.at) < _seederCountCacheTtl) {
+      return Future<int>.value(cached.count);
+    }
+    final Future<int>? existing = _seederCountInFlight[key];
+    if (existing != null) {
+      return existing;
+    }
+    final Future<int> future = _queryChatAttachmentSeederCount(ref, store);
+    _seederCountInFlight[key] = future;
+    return future.then((int count) {
+      _seederCountCache[key] = (count: count, at: DateTime.now());
+      return count;
+    }).whenComplete(() {
+      if (identical(_seederCountInFlight[key], future)) {
+        _seederCountInFlight.remove(key);
+      }
+    });
+  }
+
+  Future<int> _queryChatAttachmentSeederCount(
+    MeshChatAttachmentRef ref,
+    MeshChatAttachmentStore store,
+  ) async {
+    final List<MeshSeederEntry> entries = await queryMeshSeeders(
+      contentKey: ref.contentKey,
+    );
+    for (final MeshSeederEntry entry in entries) {
+      try {
+        await store.rememberDescriptor(
+          MeshChatAttachmentDescriptor.decode(entry.descriptor),
+          channelId: ref.channelId,
+        );
+      } on Object {
+        // Ignore malformed descriptors from other nodes.
+      }
+    }
+    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+    final int remoteCount = entries
+        .where((MeshSeederEntry entry) => entry.nodeId != selfNodeId)
+        .length;
+    _info(
+      'Chat seeders key=${ref.contentKey} total=${entries.length} '
+      'remote=$remoteCount',
+    );
+    return remoteCount;
   }
 
   Future<MeshChatDownloadResult> downloadChatAttachment({
@@ -963,6 +1000,8 @@ class MeshRuntime {
     }
     _disposed = true;
     _generation++;
+    _seederCountCache.clear();
+    _seederCountInFlight.clear();
     _cancelBackgroundTimer();
     unawaited(_disposeContentPlane());
     status.dispose();
