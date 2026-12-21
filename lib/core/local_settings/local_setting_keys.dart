@@ -14,6 +14,10 @@ abstract final class LocalSettingKeys {
   static const DeviceFlag openCommunitiesToLastChannel = DeviceFlag(
     'open_communities_to_last_channel',
   );
+  static const DeviceFlag meshTransferIndicatorsVisible = DeviceFlag(
+    'mesh_transfer_indicators_visible',
+    defaultValue: true,
+  );
 
   static const DeviceFlag streamerModeManualEnabled = DeviceFlag(
     'streamer_mode_manual_enabled',

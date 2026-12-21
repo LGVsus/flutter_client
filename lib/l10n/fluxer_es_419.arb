@@ -19767,5 +19767,7 @@
                 "type": "String"
             }
         }
-    }
+    },
+  "meshTransferIndicatorLabel": "Mostrar indicador de transferencia de malla",
+  "meshTransferIndicatorDescription": "Muestra cuántos datos de malla se envían y reciben en las listas de comunidades y MD. Desactivarlo solo oculta el indicador, no deja de compartir datos."
 }

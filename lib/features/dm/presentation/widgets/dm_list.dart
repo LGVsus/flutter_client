@@ -57,6 +57,7 @@ import 'package:fluxer_app/features/shell/navigation/chat_back.dart'
     show shellShowsConcurrentChannelList;
 import 'package:fluxer_app/features/shell/presentation/responsive_layout.dart';
 import 'package:fluxer_app/features/shell/presentation/sidebar_drawer.dart';
+import 'package:fluxer_app/features/shell/presentation/widgets/mesh_transfer_badge.dart';
 import 'package:fluxer_app/features/ui/scroller/fluxer_smooth_scrollbar.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/features/voice/utils/callkit/call_actions.dart';
@@ -1358,6 +1359,7 @@ class _DMListState extends ConsumerState<DMList> {
                 ],
               ),
             ),
+            if (!hovered) MeshSpaceTransferBadge(spaceId: c.id, compact: true),
             if (hovered)
               FluxerButton.desktop(
                 icon: PhosphorIconsBold.x,
@@ -1512,6 +1514,7 @@ class _DMListState extends ConsumerState<DMList> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
+                      MeshSpaceTransferBadge(spaceId: c.id, compact: true),
                       if (lastMessageId != null)
                         DmRowTimestamp(
                           time: c.lastMessageTime,

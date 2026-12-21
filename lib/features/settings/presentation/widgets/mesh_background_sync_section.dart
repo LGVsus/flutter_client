@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/mesh_transfer_visibility.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -108,6 +109,9 @@ class _MeshBackgroundSyncSectionState
   @override
   Widget build(BuildContext context) {
     final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+    final bool showTransferIndicators = ref.watch(
+      meshTransferVisibilityProvider,
+    );
     final String userId = watchAccountUserId(ref);
     if (_userId != userId) {
       _userId = userId;
@@ -124,6 +128,14 @@ class _MeshBackgroundSyncSectionState
       title: l10n.meshBackgroundSyncSectionTitle,
       description: l10n.meshBackgroundSyncSectionDescription,
       children: [
+        FluxerSettingsSwitchItem(
+          label: l10n.meshTransferIndicatorLabel,
+          description: l10n.meshTransferIndicatorDescription,
+          value: showTransferIndicators,
+          onChanged: (bool value) => ref
+              .read(meshTransferVisibilityProvider.notifier)
+              .setVisible(value),
+        ),
         FluxerSettingsSwitchItem(
           label: l10n.meshBackgroundSyncLabel,
           description: l10n.meshBackgroundSyncDescription,

@@ -470,6 +470,7 @@ class _GuildTooltipContentState extends ConsumerState<_GuildTooltipContent> {
             ],
             const SizedBox(height: 8),
             _GuildTooltipStats(guild: guild),
+            MeshSpaceTransferBadge(spaceId: guild.id),
             for (final StageGuildLine line in stageLines) ...<Widget>[
               const SizedBox(height: 6),
               GuildNavbarTooltipStageLine(line: line),

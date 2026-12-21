@@ -28683,5 +28683,7 @@
                 "type": "String"
             }
         }
-    }
+    },
+  "meshTransferIndicatorLabel": "Show mesh transfer indicator",
+  "meshTransferIndicatorDescription": "Show how much mesh data is sent and received in community and DM lists. Turning this off only hides the indicator, not mesh sharing."
 }

@@ -24151,4 +24151,11 @@ class FluxerLocalizationsFr extends FluxerLocalizations {
   @override
   String get meshBackgroundSyncEnableFailed =>
       'Couldn\'t start background mesh seeding. Try again.';
+
+  @override
+  String get meshTransferIndicatorLabel => 'Show mesh transfer indicator';
+
+  @override
+  String get meshTransferIndicatorDescription =>
+      'Show how much mesh data is sent and received in community and DM lists. Turning this off only hides the indicator, not mesh sharing.';
 }

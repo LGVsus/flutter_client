@@ -29180,5 +29180,13 @@
   "meshBackgroundSyncEnableFailed": "Couldn't start background mesh seeding. Try again.",
   "@meshBackgroundSyncEnableFailed": {
     "description": "Toast shown when enabling background mesh seeding fails."
+  },
+  "meshTransferIndicatorLabel": "Show mesh transfer indicator",
+  "@meshTransferIndicatorLabel": {
+    "description": "Label for the setting that toggles mesh transfer indicators in community and DM lists."
+  },
+  "meshTransferIndicatorDescription": "Show how much mesh data is sent and received in community and DM lists. Turning this off only hides the indicator, not mesh sharing.",
+  "@meshTransferIndicatorDescription": {
+    "description": "Description for the setting that toggles mesh transfer indicators in community and DM lists."
   }
 }

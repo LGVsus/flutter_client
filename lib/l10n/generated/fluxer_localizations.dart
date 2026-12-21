@@ -37887,6 +37887,18 @@ abstract class FluxerLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t start background mesh seeding. Try again.'**
   String get meshBackgroundSyncEnableFailed;
+
+  /// Whether mesh transfer indicators are shown in community and DM lists.
+  ///
+  /// In en, this message translates to:
+  /// **'Show mesh transfer indicator'**
+  String get meshTransferIndicatorLabel;
+
+  /// Description for the mesh transfer indicator visibility setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Show how much mesh data is sent and received in community and DM lists. Turning this off only hides the indicator, not mesh sharing.'**
+  String get meshTransferIndicatorDescription;
 }
 
 class _FluxerLocalizationsDelegate

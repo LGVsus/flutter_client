@@ -24090,6 +24090,14 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
   @override
   String get meshBackgroundSyncEnableFailed =>
       'Couldn\'t start background mesh seeding. Try again.';
+
+  @override
+  String get meshTransferIndicatorLabel =>
+      'Mostrar indicador de transferencia de malla';
+
+  @override
+  String get meshTransferIndicatorDescription =>
+      'Muestra cuántos datos de malla se envían y reciben en las listas de comunidades y MD. Desactivarlo solo oculta el indicador, no deja de compartir datos.';
 }
 
 /// The translations for Spanish Castilian, as used in Latin America and the Caribbean (`es_419`).
@@ -40992,4 +41000,12 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
   String meshTransferTooltip(String sent, String received) {
     return 'Datos de malla enviados: $sent · recibidos: $received';
   }
+
+  @override
+  String get meshTransferIndicatorLabel =>
+      'Mostrar indicador de transferencia de malla';
+
+  @override
+  String get meshTransferIndicatorDescription =>
+      'Muestra cuántos datos de malla se envían y reciben en las listas de comunidades y MD. Desactivarlo solo oculta el indicador, no deja de compartir datos.';
 }

@@ -558,6 +558,15 @@ class MeshTransferStats {
     }
     return null;
   }
+
+  MeshSpaceTransferStats? spaceStatsFor(String spaceId) {
+    for (final MeshSpaceTransferStats space in spaces) {
+      if (space.spaceId == spaceId) {
+        return space;
+      }
+    }
+    return null;
+  }
 }
 
 Future<MeshNodeIdentity> initializeMeshNode({
