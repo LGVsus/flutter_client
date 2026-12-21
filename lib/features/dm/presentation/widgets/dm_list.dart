@@ -1359,7 +1359,7 @@ class _DMListState extends ConsumerState<DMList> {
                 ],
               ),
             ),
-            if (!hovered) MeshSpaceTransferBadge(spaceId: c.id, compact: true),
+            if (!hovered) _DmTransferBadge(conversation: c, compact: true),
             if (hovered)
               FluxerButton.desktop(
                 icon: PhosphorIconsBold.x,
@@ -1514,7 +1514,7 @@ class _DMListState extends ConsumerState<DMList> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      MeshSpaceTransferBadge(spaceId: c.id, compact: true),
+                      _DmTransferBadge(conversation: c, compact: true),
                       if (lastMessageId != null)
                         DmRowTimestamp(
                           time: c.lastMessageTime,
@@ -2425,6 +2425,34 @@ class _DmInviteSheet extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _DmTransferBadge extends StatelessWidget {
+  const _DmTransferBadge({required this.conversation, this.compact = false});
+
+  final DmConversation conversation;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (conversation.isPersonalNotes) {
+      return const SizedBox.shrink();
+    }
+    final List<String> userIds;
+    if (conversation.isGroup) {
+      userIds = <String>{
+        for (final GroupMemberInfo member in conversation.groupMembers)
+          member.id,
+        ...conversation.remoteRecipientIds,
+      }.toList(growable: false);
+    } else {
+      userIds = <String>[conversation.recipientId];
+    }
+    if (userIds.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return MeshUsersTransferBadge(userIds: userIds, compact: compact);
   }
 }
 

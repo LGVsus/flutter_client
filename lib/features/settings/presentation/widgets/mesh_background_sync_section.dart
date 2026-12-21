@@ -112,6 +112,9 @@ class _MeshBackgroundSyncSectionState
     final bool showTransferIndicators = ref.watch(
       meshTransferVisibilityProvider,
     );
+    final bool shareOwnTransferStats = ref.watch(
+      meshOwnTransferVisibilityProvider,
+    );
     final String userId = watchAccountUserId(ref);
     if (_userId != userId) {
       _userId = userId;
@@ -134,6 +137,14 @@ class _MeshBackgroundSyncSectionState
           value: showTransferIndicators,
           onChanged: (bool value) => ref
               .read(meshTransferVisibilityProvider.notifier)
+              .setVisible(value),
+        ),
+        FluxerSettingsSwitchItem(
+          label: l10n.meshShareTransferStatsLabel,
+          description: l10n.meshShareTransferStatsDescription,
+          value: shareOwnTransferStats,
+          onChanged: (bool value) => ref
+              .read(meshOwnTransferVisibilityProvider.notifier)
               .setVisible(value),
         ),
         FluxerSettingsSwitchItem(

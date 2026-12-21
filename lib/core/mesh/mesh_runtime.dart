@@ -30,6 +30,21 @@ class MeshChatDownloadResult {
 }
 
 @immutable
+class MeshChatAttachmentState {
+  const MeshChatAttachmentState({
+    this.downloaded = false,
+    this.seeding = false,
+    this.remoteSeeders = 0,
+  });
+
+  final bool downloaded;
+  final bool seeding;
+  final int remoteSeeders;
+
+  int get totalSeeders => remoteSeeders + (seeding ? 1 : 0);
+}
+
+@immutable
 class MeshRuntimeStatus {
   const MeshRuntimeStatus({
     this.phase = MeshSyncPhase.disabled,
@@ -59,6 +74,7 @@ class MeshRuntime {
       ValueNotifier<MeshRuntimeStatus>(const MeshRuntimeStatus());
   final ValueNotifier<MeshTransferStats> transfers =
       ValueNotifier<MeshTransferStats>(MeshTransferStats.empty);
+  final ValueNotifier<int> chatAttachmentStateRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
 
@@ -70,13 +86,17 @@ class MeshRuntime {
   bool _nodeInitialized = false;
   String? _activeUserId;
   String? _activeNodeId;
+  bool _shareOwnTraffic = true;
   MeshContentService? _content;
   MeshChatAttachmentStore? _chatStore;
   RelayMeshContentSignaling? _contentSignaling;
   Future<void>? _contentDisposeFuture;
   final Set<String> _knownOrigins = <String>{};
 
-  Future<void> initializeForUser(String userId) {
+  Future<void> initializeForUser(String userId, {bool? shareOwnTraffic}) {
+    if (shareOwnTraffic != null) {
+      _shareOwnTraffic = shareOwnTraffic;
+    }
     final String normalizedUserId = userId.trim();
     if (normalizedUserId.isEmpty || _disposed) {
       return Future<void>.value();
@@ -120,6 +140,22 @@ class MeshRuntime {
       return Future<void>.value();
     }
     return initializeForUser(userId);
+  }
+
+  Future<void> setTrafficSharingEnabled(bool visible) {
+    _shareOwnTraffic = visible;
+    return _enqueue(() async {
+      if (_disposed || !_nodeInitialized || !_meshConfigured) {
+        return;
+      }
+      await _publishTrafficVisibility();
+      try {
+        await publishPendingMeshEvents();
+      } on Object catch (error) {
+        _warn('Traffic visibility publish failed: ${_describeError(error)}');
+      }
+      await _refreshTransfers();
+    });
   }
 
   Future<MeshBackgroundSyncState> backgroundSyncState(String userId) async {
@@ -206,6 +242,7 @@ class MeshRuntime {
       contentType: contentType,
       data: bytes,
     );
+    _notifyChatAttachmentStateChanged();
     bool announced = false;
     if (_meshActive) {
       try {
@@ -240,6 +277,7 @@ class MeshRuntime {
       attachmentId: attachmentId,
     );
     await store.setSeedingForRef(ref, false);
+    _notifyChatAttachmentStateChanged();
     if (_meshActive) {
       try {
         await withdrawMeshSeeder(contentKey: ref.contentKey);
@@ -266,6 +304,36 @@ class MeshRuntime {
       attachmentId: attachmentId,
     );
     return store.isSeedingForRef(ref);
+  }
+
+  Future<MeshChatAttachmentState> chatAttachmentState({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return const MeshChatAttachmentState();
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    final bool downloaded = await store.hasCompleteData(ref);
+    final bool seeding = downloaded && await store.isSeedingForRef(ref);
+    final int remoteSeeders = _meshActive
+        ? await countChatAttachmentSeeders(
+            channelId: channelId,
+            messageId: messageId,
+            attachmentId: attachmentId,
+          )
+        : 0;
+    return MeshChatAttachmentState(
+      downloaded: downloaded,
+      seeding: seeding,
+      remoteSeeders: remoteSeeders,
+    );
   }
 
   Future<int> countChatAttachmentSeeders({
@@ -394,6 +462,11 @@ class MeshRuntime {
         final Uint8List? data = await store.readCompleteData(ref);
         if (data != null) {
           try {
+            await store.setSeedingForRef(ref, true);
+          } on Object catch (error) {
+            _warn('Seeder mark failed: ${_describeError(error)}');
+          }
+          try {
             final MeshChatAttachmentDescriptor? descriptor = await store
                 .currentDescriptor(ref);
             if (descriptor != null) {
@@ -406,6 +479,7 @@ class MeshRuntime {
             _warn('Seeder announce failed: ${_describeError(error)}');
           }
         }
+        _notifyChatAttachmentStateChanged();
         _info(
           'Chat download complete key=${ref.contentKey} '
           'bytes=${data?.length ?? 0}',
@@ -547,6 +621,12 @@ class MeshRuntime {
     await stopMeshBackgroundSync();
   }
 
+  void _notifyChatAttachmentStateChanged() {
+    if (!_disposed) {
+      chatAttachmentStateRevision.value++;
+    }
+  }
+
   void dispose() {
     if (_disposed) {
       return;
@@ -557,6 +637,7 @@ class MeshRuntime {
     unawaited(_disposeContentPlane());
     status.dispose();
     transfers.dispose();
+    chatAttachmentStateRevision.dispose();
   }
 
   Future<void> _reconcileBackgroundSync(String userId, int generation) async {
@@ -801,6 +882,10 @@ class MeshRuntime {
         return;
       }
       _startContentPlane(generation);
+      await _publishTrafficVisibility();
+      if (!_isCurrent(generation)) {
+        return;
+      }
       final MeshSyncSummary sync = await syncMeshNode();
       if (!_isCurrent(generation)) {
         return;
@@ -976,6 +1061,29 @@ class MeshRuntime {
       return;
     }
     status.value = next;
+  }
+
+  Future<void> _publishTrafficVisibility() async {
+    try {
+      await setMeshTrafficVisibility(visible: _shareOwnTraffic);
+    } on Object catch (error) {
+      _warn('Traffic visibility update failed: ${_describeError(error)}');
+    }
+  }
+
+  Future<void> _refreshTransfers() async {
+    if (_disposed || !_nodeInitialized || !_meshConfigured) {
+      return;
+    }
+    try {
+      final MeshTransferStats next = await getMeshTransferStats();
+      if (_disposed) {
+        return;
+      }
+      transfers.value = next;
+    } on Object catch (error) {
+      _warn('Transfer stats failed: ${_describeError(error)}');
+    }
   }
 
   void _setTransfers(int generation, MeshTransferStats next) {

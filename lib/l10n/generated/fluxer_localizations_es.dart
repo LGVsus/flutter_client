@@ -24097,7 +24097,26 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
 
   @override
   String get meshTransferIndicatorDescription =>
-      'Muestra cuántos datos de malla se envían y reciben en las listas de comunidades y MD. Desactivarlo solo oculta el indicador, no deja de compartir datos.';
+      'Muestra cuántos datos de malla envía y recibe cada persona en las listas de comunidades y MD. Desactivado por defecto; solo cambia lo que ves.';
+
+  @override
+  String get meshAttachmentNotDownloaded => 'No descargado';
+
+  @override
+  String meshAttachmentSeederCount(int count) {
+    return '$count seeders';
+  }
+
+  @override
+  String get meshAttachmentStopSharing => 'Dejar de compartir';
+
+  @override
+  String get meshShareTransferStatsLabel =>
+      'Mostrar mi tráfico de malla a otros';
+
+  @override
+  String get meshShareTransferStatsDescription =>
+      'Permite que otros dispositivos de la malla vean cuántos datos de malla envías y recibes. Desactívalo para ocultar tu actividad en los indicadores de transferencia de malla.';
 }
 
 /// The translations for Spanish Castilian, as used in Latin America and the Caribbean (`es_419`).
@@ -41007,5 +41026,5 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
 
   @override
   String get meshTransferIndicatorDescription =>
-      'Muestra cuántos datos de malla se envían y reciben en las listas de comunidades y MD. Desactivarlo solo oculta el indicador, no deja de compartir datos.';
+      'Muestra cuántos datos de malla envía y recibe cada persona en las listas de comunidades y MD. Desactivado por defecto; solo cambia lo que ves.';
 }

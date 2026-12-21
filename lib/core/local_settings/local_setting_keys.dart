@@ -16,6 +16,9 @@ abstract final class LocalSettingKeys {
   );
   static const DeviceFlag meshTransferIndicatorsVisible = DeviceFlag(
     'mesh_transfer_indicators_visible',
+  );
+  static const DeviceFlag meshOwnTransferStatsVisible = DeviceFlag(
+    'mesh_own_transfer_stats_visible',
     defaultValue: true,
   );
 

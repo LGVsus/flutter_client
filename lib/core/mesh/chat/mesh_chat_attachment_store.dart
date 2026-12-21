@@ -336,6 +336,17 @@ class MeshChatAttachmentStore implements MeshContentStore {
     }
   }
 
+  Future<bool> hasCompleteData(MeshChatAttachmentRef ref) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return false;
+    }
+    return File(p.join(dir.path, 'data.bin')).exists();
+  }
+
   Future<Uint8List?> readCompleteData(MeshChatAttachmentRef ref) async {
     final Directory? dir = await _dirFor(
       ref.meshMessageEventId,

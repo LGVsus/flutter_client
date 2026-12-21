@@ -112,6 +112,12 @@ sealed interface MeshContentAction {
 		val createdAt: String,
 	) : MeshContentAction
 
+	data class TrafficVisibilityUpdate(
+		val author: MeshAuthor,
+		val visible: Boolean,
+		val updatedAt: String,
+	) : MeshContentAction
+
 	data class Other(val type: String) : MeshContentAction
 }
 
@@ -305,6 +311,7 @@ fun meshContentAuthor(action: MeshContentAction): MeshAuthor? = when (action) {
 	is MeshContentAction.GroupMemberRemove -> action.author
 	is MeshContentAction.GroupKeyRotate -> action.author
 	is MeshContentAction.GroupKeyEnvelopeAction -> action.author
+	is MeshContentAction.TrafficVisibilityUpdate -> action.author
 	is MeshContentAction.Other -> null
 }
 
@@ -443,6 +450,15 @@ fun parseMeshContent(content: JsonValue.Obj): MeshContentAction {
 				createdAt = parseTimestamp(content.values["created_at"], "created_at"),
 			)
 		}
+		"user.traffic_visibility" -> {
+			val visible = (content.values["visible"] as? JsonValue.Bool)?.value
+				?: throw MeshContentException("invalid_visibility", "visible must be a boolean")
+			MeshContentAction.TrafficVisibilityUpdate(
+				author = parseAuthor(content.values["author"]),
+				visible = visible,
+				updatedAt = parseTimestamp(content.values["updated_at"], "updated_at"),
+			)
+		}
 		else -> MeshContentAction.Other(type)
 	}
 }
@@ -538,6 +554,18 @@ fun buildMessageDeleteContent(
 		"target_event_id" to MeshJson.str(targetEventId),
 		"author" to authorToJson(author),
 		"deleted_at" to MeshJson.str(deletedAt),
+	)
+
+fun buildTrafficVisibilityUpdateContent(
+	author: MeshAuthor,
+	visible: Boolean,
+	updatedAt: String,
+): JsonValue.Obj =
+	MeshJson.obj(
+		"type" to MeshJson.str("user.traffic_visibility"),
+		"author" to authorToJson(author),
+		"visible" to MeshJson.bool(visible),
+		"updated_at" to MeshJson.str(updatedAt),
 	)
 
 fun buildGroupMetaUpdateContent(

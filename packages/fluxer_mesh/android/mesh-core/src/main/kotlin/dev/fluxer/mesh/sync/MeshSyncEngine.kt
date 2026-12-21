@@ -110,6 +110,7 @@ data class MeshTransferStats(
 	val users: List<MeshUserTransferStats>,
 	val totalBytes: Long,
 	val totalEvents: Int,
+	val hiddenUserIds: List<String> = emptyList(),
 )
 
 private class MutableTransferCounts(
@@ -117,6 +118,11 @@ private class MutableTransferCounts(
 	var receivedBytes: Long = 0L,
 	var sentEvents: Int = 0,
 	var receivedEvents: Int = 0,
+)
+
+private data class TrafficVisibilityRecord(
+	val visible: Boolean,
+	val updatedAtMs: Long,
 )
 
 private val MESH_TIMESTAMP_FORMATTER = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
@@ -415,6 +421,32 @@ class MeshSyncEngine(
 		)
 		validateOutgoingContent(content)
 		return appendLocalEvent(spaceId, null, now, content)
+	}
+
+	fun setTrafficVisibility(visible: Boolean): List<SignedMeshEvent> {
+		val visibilityBySpace = latestTrafficVisibilityBySpace()
+		val latestOwn = visibilityBySpace.values
+			.mapNotNull { it[userId] }
+			.maxWithOrNull(
+				compareBy<TrafficVisibilityRecord> { it.updatedAtMs }
+					.thenBy { if (it.visible) 0 else 1 },
+			)
+		var nowMs = clock()
+		if (latestOwn != null && nowMs <= latestOwn.updatedAtMs) {
+			nowMs = latestOwn.updatedAtMs + 1
+		}
+		val now = timestamp(nowMs)
+		val author = MeshAuthor(userId, identity.nodeId)
+		val content = buildTrafficVisibilityUpdateContent(author, visible, now)
+		validateOutgoingContent(content)
+		val events = mutableListOf<SignedMeshEvent>()
+		for (group in store.listGroups()) {
+			val current = visibilityBySpace[group.spaceId]?.get(userId)?.visible
+			if (current == visible) continue
+			if (current == null && visible) continue
+			events.add(appendLocalEvent(group.spaceId, null, now, content))
+		}
+		return events
 	}
 
 	fun createMessage(
@@ -737,7 +769,56 @@ class MeshSyncEngine(
 		)
 	}
 
+	private fun latestTrafficVisibilityBySpace(): Map<String, Map<String, TrafficVisibilityRecord>> {
+		val result = linkedMapOf<String, MutableMap<String, TrafficVisibilityRecord>>()
+		for (event in store.listEvents()) {
+			val groupKey = store.getSpaceKey(event.spaceId, event.epoch) ?: continue
+			val action = try {
+				parseMeshContent(decryptMeshEventContent(event, groupKey))
+			} catch (_: MeshEventException) {
+				continue
+			} catch (_: MeshContentException) {
+				continue
+			} catch (_: MeshCryptoException) {
+				continue
+			}
+			if (action !is MeshContentAction.TrafficVisibilityUpdate) continue
+			val updatedAtMs = try {
+				Instant.parse(action.updatedAt).toEpochMilli()
+			} catch (_: Exception) {
+				continue
+			}
+			val space = result.getOrPut(event.spaceId) { linkedMapOf() }
+			val current = space[action.author.userId]
+			if (
+				current == null ||
+				updatedAtMs > current.updatedAtMs ||
+				(updatedAtMs == current.updatedAtMs && !action.visible && current.visible)
+			) {
+				space[action.author.userId] = TrafficVisibilityRecord(
+					visible = action.visible,
+					updatedAtMs = updatedAtMs,
+				)
+			}
+		}
+		return result
+	}
+
 	fun transferStats(): MeshTransferStats {
+		val visibilityBySpace = latestTrafficVisibilityBySpace()
+		val globalVisibility = linkedMapOf<String, TrafficVisibilityRecord>()
+		for (users in visibilityBySpace.values) {
+			for ((memberUserId, record) in users) {
+				val current = globalVisibility[memberUserId]
+				if (
+					current == null ||
+					record.updatedAtMs > current.updatedAtMs ||
+					(record.updatedAtMs == current.updatedAtMs && !record.visible && current.visible)
+				) {
+					globalVisibility[memberUserId] = record
+				}
+			}
+		}
 		val eventsBySpace = store.listEvents().groupBy { it.spaceId }
 		val groupsBySpace = store.listGroups().associateBy { it.spaceId }
 		val spaceIds = linkedSetOf<String>()
@@ -764,6 +845,7 @@ class MeshSyncEngine(
 				} catch (_: MeshCryptoException) {
 					continue
 				}
+				if (action is MeshContentAction.TrafficVisibilityUpdate) continue
 				val author = meshContentAuthor(action) ?: continue
 				val bytes = MeshJson
 					.canonical(meshEventToJson(event))
@@ -842,6 +924,10 @@ class MeshSyncEngine(
 				),
 			totalBytes = totalBytes,
 			totalEvents = totalEvents,
+			hiddenUserIds = globalVisibility
+				.filterValues { !it.visible }
+				.keys
+				.sorted(),
 		)
 	}
 

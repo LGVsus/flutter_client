@@ -537,6 +537,7 @@ class MeshTransferStats {
     required this.users,
     required this.totalBytes,
     required this.totalEvents,
+    this.hiddenUserIds = const <String>[],
   });
 
   static const MeshTransferStats empty = MeshTransferStats(
@@ -556,6 +557,9 @@ class MeshTransferStats {
           .toList(growable: false),
       totalBytes: _asInt(map['total_bytes']),
       totalEvents: _asInt(map['total_events']),
+      hiddenUserIds: _asList(
+        map['hidden_user_ids'],
+      ).whereType<String>().toList(growable: false),
     );
   }
 
@@ -563,6 +567,9 @@ class MeshTransferStats {
   final List<MeshUserTransferStats> users;
   final int totalBytes;
   final int totalEvents;
+  final List<String> hiddenUserIds;
+
+  bool isUserTrafficVisible(String userId) => !hiddenUserIds.contains(userId);
 
   MeshUserTransferStats? userStatsFor(String userId) {
     for (final MeshUserTransferStats user in users) {
@@ -877,6 +884,14 @@ Future<bool> requeueMeshOutboxEvent({required String eventId}) async {
 Future<MeshTransferStats> getMeshTransferStats() async {
   final Object? result = await _invoke<Object?>('transferStats');
   return MeshTransferStats.fromMap(_asMap(result));
+}
+
+Future<int> setMeshTrafficVisibility({required bool visible}) async {
+  final int? changed = await _invoke<int>(
+    'setTrafficVisibility',
+    <String, Object?>{'visible': visible},
+  );
+  return changed ?? 0;
 }
 
 Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {

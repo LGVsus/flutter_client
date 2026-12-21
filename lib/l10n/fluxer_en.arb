@@ -29185,8 +29185,33 @@
   "@meshTransferIndicatorLabel": {
     "description": "Label for the setting that toggles mesh transfer indicators in community and DM lists."
   },
-  "meshTransferIndicatorDescription": "Show how much mesh data is sent and received in community and DM lists. Turning this off only hides the indicator, not mesh sharing.",
+  "meshTransferIndicatorDescription": "Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.",
   "@meshTransferIndicatorDescription": {
-    "description": "Description for the setting that toggles mesh transfer indicators in community and DM lists."
+    "description": "Description for the opt-in setting that shows mesh transfer indicators in community and DM lists."
+  },
+  "meshShareTransferStatsLabel": "Show my mesh traffic to others",
+  "@meshShareTransferStatsLabel": {
+    "description": "Label for the privacy setting that lets other mesh devices see this user's transfer totals."
+  },
+  "meshShareTransferStatsDescription": "Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.",
+  "@meshShareTransferStatsDescription": {
+    "description": "Description for the privacy setting that controls whether this user's mesh transfer totals are shown to others."
+  },
+  "meshAttachmentNotDownloaded": "Not downloaded",
+  "@meshAttachmentNotDownloaded": {
+    "description": "Status shown for a chat attachment that is not stored on this device yet."
+  },
+  "meshAttachmentSeederCount": "{count} seeders",
+  "@meshAttachmentSeederCount": {
+    "description": "Label showing how many mesh seeders are currently sharing a chat attachment.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "meshAttachmentStopSharing": "Stop sharing",
+  "@meshAttachmentStopSharing": {
+    "description": "Action that stops sharing a downloaded chat attachment with mesh peers."
   }
 }

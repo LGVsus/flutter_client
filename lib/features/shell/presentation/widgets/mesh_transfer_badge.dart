@@ -42,6 +42,7 @@ class MeshUserTransferBadge extends ConsumerWidget {
                   );
                   if (!status.isActive ||
                       user == null ||
+                      !stats.isUserTrafficVisible(userId) ||
                       (user.sentBytes == 0 && user.receivedBytes == 0)) {
                     return const SizedBox.shrink();
                   }
@@ -149,6 +150,7 @@ class MeshSpaceTransferBadge extends ConsumerWidget {
                   userId,
                 );
                 if (user == null ||
+                    !stats.isUserTrafficVisible(userId) ||
                     (user.sentBytes == 0 && user.receivedBytes == 0)) {
                   return const SizedBox.shrink();
                 }
@@ -247,6 +249,121 @@ class MeshSpaceTransferBadge extends ConsumerWidget {
               },
         );
       },
+    );
+  }
+}
+
+class MeshUsersTransferBadge extends ConsumerWidget {
+  const MeshUsersTransferBadge({
+    required this.userIds,
+    this.compact = false,
+    super.key,
+  });
+
+  final List<String> userIds;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(meshTransferVisibilityProvider)) {
+      return const SizedBox.shrink();
+    }
+    final MeshRuntime runtime = ref.watch(meshRuntimeProvider);
+    return ValueListenableBuilder<MeshRuntimeStatus>(
+      valueListenable: runtime.status,
+      builder:
+          (
+            BuildContext context,
+            MeshRuntimeStatus status,
+            Widget? child,
+          ) => ValueListenableBuilder<MeshTransferStats>(
+            valueListenable: runtime.transfers,
+            builder:
+                (BuildContext context, MeshTransferStats stats, Widget? child) {
+                  if (!status.isActive) {
+                    return const SizedBox.shrink();
+                  }
+                  var sentBytes = 0;
+                  var receivedBytes = 0;
+                  var hasVisibleUser = false;
+                  for (final String userId in userIds.toSet()) {
+                    if (!stats.isUserTrafficVisible(userId)) {
+                      continue;
+                    }
+                    final MeshUserTransferStats? user = stats.userStatsFor(
+                      userId,
+                    );
+                    if (user == null) {
+                      continue;
+                    }
+                    hasVisibleUser = true;
+                    sentBytes += user.sentBytes;
+                    receivedBytes += user.receivedBytes;
+                  }
+                  if (!hasVisibleUser ||
+                      (sentBytes == 0 && receivedBytes == 0)) {
+                    return const SizedBox.shrink();
+                  }
+                  final String sent =
+                      formatAttachmentByteSize(sentBytes) ?? '0 B';
+                  final String received =
+                      formatAttachmentByteSize(receivedBytes) ?? '0 B';
+                  final String tooltip = FluxerLocalizations.of(
+                    context,
+                  ).meshTransferTooltip(sent, received);
+                  final Widget sentItem = _MeshTransferValue(
+                    icon: PhosphorIconsRegular.uploadSimple,
+                    label: sent,
+                    color: context.colors.textSecondary,
+                  );
+                  final Widget receivedItem = _MeshTransferValue(
+                    icon: PhosphorIconsRegular.downloadSimple,
+                    label: received,
+                    color: context.colors.textSecondary,
+                  );
+                  return Padding(
+                    padding: EdgeInsetsDirectional.only(start: compact ? 4 : 6),
+                    child: FluxerTooltip(
+                      message: tooltip,
+                      excludeFromSemantics: true,
+                      child: Semantics(
+                        label: tooltip,
+                        child: ExcludeSemantics(
+                          child: Container(
+                            padding: compact
+                                ? const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  )
+                                : const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                            decoration: BoxDecoration(
+                              color: context.colors.backgroundSecondaryAlt,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: compact
+                                ? Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: <Widget>[sentItem, receivedItem],
+                                  )
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      sentItem,
+                                      const SizedBox(width: 8),
+                                      receivedItem,
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+          ),
     );
   }
 }

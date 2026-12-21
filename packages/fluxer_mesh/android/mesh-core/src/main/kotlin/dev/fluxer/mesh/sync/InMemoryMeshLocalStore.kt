@@ -303,6 +303,8 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 			}
 			is MeshContentAction.GroupKeyRotate -> groupActionResult(event.spaceId, action.author.userId)
 			is MeshContentAction.GroupKeyEnvelopeAction -> groupActionResult(event.spaceId, action.author.userId)
+			is MeshContentAction.TrafficVisibilityUpdate ->
+				MeshIngestResult(MeshIngestStatus.APPLIED)
 			is MeshContentAction.Other -> MeshIngestResult(MeshIngestStatus.APPLIED)
 		}
 	}
@@ -373,6 +375,8 @@ class InMemoryMeshLocalStore : MeshLocalStore {
 				activeAdminAllows(event.spaceId, event.origin, action.author.userId)
 			is MeshContentAction.GroupKeyEnvelopeAction ->
 				activeAdminAllows(event.spaceId, event.origin, action.author.userId)
+			is MeshContentAction.TrafficVisibilityUpdate ->
+				activeMemberAllows(event.spaceId, event.origin, action.author.userId)
 			is MeshContentAction.Other -> true
 		}
 

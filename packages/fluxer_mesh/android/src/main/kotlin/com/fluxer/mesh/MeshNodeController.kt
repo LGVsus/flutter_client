@@ -381,6 +381,9 @@ class MeshNodeController(
     fun transferStats(): Map<String, Any?> =
         transferStatsMap(requireEngine().transferStats())
 
+    fun setTrafficVisibility(visible: Boolean): Int =
+        requireEngine().setTrafficVisibility(visible).size
+
     fun close() {
         engine = null
         store?.close()
@@ -516,6 +519,7 @@ class MeshNodeController(
             "total_events" to stats.totalEvents,
             "spaces" to stats.spaces.map(::spaceTransferMap),
             "users" to stats.users.map(::userTransferMap),
+            "hidden_user_ids" to stats.hiddenUserIds,
         )
 
     private fun spaceTransferMap(stats: MeshSpaceTransferStats): Map<String, Any?> =

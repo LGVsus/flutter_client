@@ -19773,5 +19773,10 @@
         }
     },
   "meshTransferIndicatorLabel": "Mostrar indicador de transferencia de malla",
-  "meshTransferIndicatorDescription": "Muestra cuántos datos de malla se envían y reciben en las listas de comunidades y MD. Desactivarlo solo oculta el indicador, no deja de compartir datos."
+  "meshTransferIndicatorDescription": "Muestra cuántos datos de malla envía y recibe cada persona en las listas de comunidades y MD. Desactivado por defecto; solo cambia lo que ves.",
+  "meshShareTransferStatsLabel": "Mostrar mi tráfico de malla a otros",
+  "meshShareTransferStatsDescription": "Permite que otros dispositivos de la malla vean cuántos datos de malla envías y recibes. Desactívalo para ocultar tu actividad en los indicadores de transferencia de malla.",
+  "meshAttachmentNotDownloaded": "No descargado",
+  "meshAttachmentSeederCount": "{count} seeders",
+  "meshAttachmentStopSharing": "Dejar de compartir"
 }

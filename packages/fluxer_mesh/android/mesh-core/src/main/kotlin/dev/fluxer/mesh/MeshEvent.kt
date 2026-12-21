@@ -36,6 +36,7 @@ private val MESH_CONTENT_TYPES = setOf(
 	"group.key.envelope",
 	"group.key.rotate",
 	"group.meta.update",
+	"user.traffic_visibility",
 )
 
 data class MeshCipherField(

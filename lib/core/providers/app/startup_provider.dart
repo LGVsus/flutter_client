@@ -13,6 +13,8 @@ import 'package:fluxer_app/core/desktop/notifications/message_notification_bindi
 import 'package:fluxer_app/core/experiments/experiments_provider.dart';
 import 'package:fluxer_app/core/gateway/presence_coordinator.dart';
 import 'package:fluxer_app/core/gateway/providers/event_providers.dart';
+import 'package:fluxer_app/core/local_settings/local_setting_keys.dart';
+import 'package:fluxer_app/core/local_settings/local_settings_store_provider.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/observability/fluxer_observability.dart';
 import 'package:fluxer_app/core/permissions/route_warmup_listener_provider.dart';
@@ -621,7 +623,14 @@ class AppStartup extends _$AppStartup {
     if (PushProviderGuard.isUnifiedPush) {
       ref.read(unifiedPushMobileDeviceRegistrationProvider);
     }
-    unawaited(ref.read(meshRuntimeProvider).initializeForUser(session.userId));
+    final bool shareOwnTraffic = ref
+        .read(localSettingsStoreProvider)
+        .read(LocalSettingKeys.meshOwnTransferStatsVisible);
+    unawaited(
+      ref
+          .read(meshRuntimeProvider)
+          .initializeForUser(session.userId, shareOwnTraffic: shareOwnTraffic),
+    );
 
     debugPrint(
       '[AppStartup] Session restored '

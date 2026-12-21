@@ -184,6 +184,15 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             controller.requeueOutbox(args.requireString("event_id"))
                         "retryInbox" -> controller.retryInbox(args.optionalInt("limit") ?: 100)
                         "transferStats" -> controller.transferStats()
+                        "setTrafficVisibility" ->
+                            controller.setTrafficVisibility(
+                                visible =
+                                    args["visible"] as? Boolean
+                                        ?: throw MeshCallException(
+                                            "invalid_args",
+                                            "visible must be a boolean",
+                                        ),
+                            )
                         else -> throw MeshCallException("method_not_found", "Unknown mesh method")
                     }
                 val codecSafeValue = if (value is Unit) null else value
@@ -327,6 +336,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "requeueOutbox",
                 "retryInbox",
                 "transferStats",
+                "setTrafficVisibility",
             )
     }
 }

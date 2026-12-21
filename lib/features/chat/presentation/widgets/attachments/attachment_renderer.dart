@@ -8,6 +8,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/attachments/attach
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/attachment_video.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/audio_favorite_button.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/expiry_footnote.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/voice_message_player.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/menu_target/message_media_menu_region.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/spoiler_overlay.dart';
@@ -69,7 +70,25 @@ class AttachmentRenderer extends ConsumerWidget {
       attachment: attachment,
       inlineAttachmentMedia: inlineAttachmentMedia,
     );
-    final Widget content = _buildContent(renderState, advanced: advanced);
+    final String? channelId = this.channelId;
+    final String? messageId = this.messageId;
+    final MeshChatDownloadLocator? mesh = channelId != null && messageId != null
+        ? MeshChatDownloadLocator(
+            channelId: channelId,
+            messageId: messageId,
+            attachmentId: attachment.id,
+          )
+        : null;
+    final bool showMeshControls =
+        channelId != null &&
+        messageId != null &&
+        attachment.id.isNotEmpty &&
+        !isUploadingPlaceholderAttachment(attachment);
+    final Widget content = _buildContent(
+      renderState,
+      advanced: advanced,
+      mesh: mesh,
+    );
     final DateTime? expiresAt = attachment.expiresAt;
     final FluxerLocalizations l10n = FluxerLocalizations.of(context);
     final String? expiryFootnoteText = expiresAt == null
@@ -90,6 +109,12 @@ class AttachmentRenderer extends ConsumerWidget {
             syncKeys: spoilerSyncKeys,
             child: _wrapMatureMedia(content, renderState),
           ),
+          if (showMeshControls)
+            MeshAttachmentControls(
+              channelId: channelId,
+              messageId: messageId,
+              attachmentId: attachment.id,
+            ),
           if (expiryFootnoteText != null &&
               advanced.showAttachmentExpiryIndicator)
             AttachmentExpiryFootnote(text: expiryFootnoteText),
@@ -138,16 +163,10 @@ class AttachmentRenderer extends ConsumerWidget {
   Widget _buildContent(
     AttachmentRenderState renderState, {
     required AdvancedPreferencesState advanced,
+    required MeshChatDownloadLocator? mesh,
   }) {
     final String? channelId = this.channelId;
     final String? messageId = this.messageId;
-    final MeshChatDownloadLocator? mesh = channelId != null && messageId != null
-        ? MeshChatDownloadLocator(
-            channelId: channelId,
-            messageId: messageId,
-            attachmentId: attachment.id,
-          )
-        : null;
     if (isUploadingPlaceholderAttachment(attachment) &&
         messageId != null &&
         messageNonce != null &&

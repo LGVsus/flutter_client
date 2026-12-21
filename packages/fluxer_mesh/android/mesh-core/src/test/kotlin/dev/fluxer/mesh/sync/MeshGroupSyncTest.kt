@@ -364,5 +364,32 @@ fun main() {
 		"Node D must decrypt the backfilled epoch 1 message",
 	)
 
+	val transferEventsBefore = nodeD.engine.transferStats().totalEvents
+	now += 1000
+	val hideEvents = nodeA.engine.setTrafficVisibility(false)
+	groupCheck(hideEvents.size == 1, "Hiding traffic must append one visibility event per group")
+	val publishHide = nodeA.engine.publishPending()
+	groupCheck(publishHide.accepted == 1 && publishHide.error == null, "Publish hidden traffic visibility")
+	val pullHideD = nodeD.engine.pullOrigin(nodeA.nodeId)
+	groupCheck(pullHideD.error == null && pullHideD.applied == 1, "Node D pulls hidden traffic visibility")
+	groupCheck(
+		nodeD.engine.transferStats().hiddenUserIds == listOf(GROUP_USER_ID),
+		"Hidden traffic visibility must apply to remote projections",
+	)
+	groupCheck(
+		nodeD.engine.transferStats().totalEvents == transferEventsBefore,
+		"Visibility events must not count as user transfer traffic",
+	)
+	val showEvents = nodeA.engine.setTrafficVisibility(true)
+	groupCheck(showEvents.size == 1, "Showing traffic again must append one visibility event per group")
+	val publishShow = nodeA.engine.publishPending()
+	groupCheck(publishShow.accepted == 1 && publishShow.error == null, "Publish visible traffic visibility")
+	val pullShowD = nodeD.engine.pullOrigin(nodeA.nodeId)
+	groupCheck(pullShowD.error == null && pullShowD.applied == 1, "Node D pulls visible traffic visibility")
+	groupCheck(
+		nodeD.engine.transferStats().hiddenUserIds.isEmpty(),
+		"Re-enabled traffic visibility must clear the hidden user",
+	)
+
 	println("mesh group and key rotation: all checks passed")
 }

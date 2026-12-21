@@ -910,5 +910,7 @@
         }
     },
   "meshTransferIndicatorLabel": "Show mesh transfer indicator",
-  "meshTransferIndicatorDescription": "Show how much mesh data is sent and received in community and DM lists. Turning this off only hides the indicator, not mesh sharing."
+  "meshTransferIndicatorDescription": "Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.",
+  "meshShareTransferStatsLabel": "Show my mesh traffic to others",
+  "meshShareTransferStatsDescription": "Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators."
 }
