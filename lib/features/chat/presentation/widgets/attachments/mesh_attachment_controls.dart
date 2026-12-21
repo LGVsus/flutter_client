@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
@@ -16,6 +17,7 @@ import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 
 const int kMeshImageAutoDownloadMaxBytes = 5 * 1024 * 1024;
+const double _kMeshImagePreviewBlurSigma = 12;
 
 class MeshAttachmentControls extends ConsumerStatefulWidget {
   const MeshAttachmentControls({
@@ -508,38 +510,52 @@ class _MeshImageDownloadOverlayState
     return Stack(
       fit: StackFit.passthrough,
       children: <Widget>[
-        widget.child,
+        IgnorePointer(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(
+              sigmaX: _kMeshImagePreviewBlurSigma,
+              sigmaY: _kMeshImagePreviewBlurSigma,
+            ),
+            child: widget.child,
+          ),
+        ),
         Positioned.fill(
-          child: Center(
-            child: autoDownloading
-                ? const SizedBox.square(
-                    dimension: 24,
-                    child: FluxerLoadingSpinner(
-                      size: FluxerLoadingSpinnerSize.small,
-                    ),
-                  )
-                : Semantics(
-                    button: true,
-                    label: l10n.chatAttachmentDownload,
-                    child: Material(
-                      color: Colors.black.withValues(alpha: 0.58),
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _busy
-                            ? null
-                            : () => unawaited(_download(manual: true)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: PhosphorIcon(
-                            PhosphorIconsBold.downloadSimple,
-                            size: 22,
-                            color: Colors.white,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _busy
+                ? () {}
+                : () => unawaited(_download(manual: true)),
+            child: Center(
+              child: autoDownloading
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: FluxerLoadingSpinner(
+                        size: FluxerLoadingSpinnerSize.small,
+                      ),
+                    )
+                  : Semantics(
+                      button: true,
+                      label: l10n.chatAttachmentDownload,
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.58),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: _busy
+                              ? null
+                              : () => unawaited(_download(manual: true)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: PhosphorIcon(
+                              PhosphorIconsBold.downloadSimple,
+                              size: 22,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+            ),
           ),
         ),
       ],

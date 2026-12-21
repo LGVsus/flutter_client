@@ -9,7 +9,8 @@ import 'package:fluxer_app/core/mesh/content/mesh_content_signaling.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 
-const Duration kMeshContentSeederQueryTimeout = Duration(seconds: 3);
+const Duration kMeshContentSeederQueryTimeout = Duration(seconds: 5);
+const int _kSeederQueryAttempts = 3;
 const Duration _kIdleSessionTimeout = Duration(seconds: 60);
 const Duration _kSweepInterval = Duration(seconds: 30);
 const int kMeshContentMaxSessions = 16;
@@ -330,9 +331,15 @@ class MeshContentService {
         messageEventId: messageEventId,
         attachmentId: attachmentId,
       );
-      await Future.wait(<Future<bool>>[
+      final List<bool> sent = await Future.wait(<Future<bool>>[
         for (final String node in nodes) signaling.send(node, signal),
       ]);
+      if (!sent.any((bool ok) => ok)) {
+        talker.warning(
+          'Mesh content: seeder query was not delivered '
+          'attachment=$attachmentId candidates=${nodes.length}',
+        );
+      }
       await query.done.timeout(timeout, onTimeout: () {});
       return Set<String>.of(query.seeders);
     } finally {
@@ -413,11 +420,17 @@ class MeshContentService {
         await _store.finishDownload(messageEventId, attachmentId),
       );
     }
-    final Set<String> seeders = await findSeeders(
-      messageEventId: messageEventId,
-      attachmentId: attachmentId,
-      candidates: candidates,
-    );
+    Set<String> seeders = <String>{};
+    for (int attempt = 0; attempt < _kSeederQueryAttempts; attempt++) {
+      seeders = await findSeeders(
+        messageEventId: messageEventId,
+        attachmentId: attachmentId,
+        candidates: candidates,
+      );
+      if (seeders.isNotEmpty) {
+        break;
+      }
+    }
     if (seeders.isEmpty) {
       return MeshContentDownloadOutcome.noSeeders;
     }

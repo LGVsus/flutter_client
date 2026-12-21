@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
@@ -84,8 +83,6 @@ import 'package:fluxer_dart/export.dart';
 import 'package:fluxer_dart/gateway.dart';
 import 'package:fluxer_markdown/fluxer_markdown.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 class MessageSender {
@@ -1101,9 +1098,6 @@ class MessageSender {
             .length ??
         1;
     List<String> attachmentFilenames = const <String>[];
-    List<({String filename, String contentType, String path})> meshSeedFiles =
-        const <({String filename, String contentType, String path})>[];
-    Directory? meshSeedTempDir;
     String? seedGuildId;
     _uploadKeepAlive.begin(
       notificationTitle: ref
@@ -1134,36 +1128,8 @@ class MessageSender {
                   .channelDao
                   .getChannelById(channelId))
               ?.guildId;
-          final MessageUploadSession? seedSession = ref.read(
-            messageUploadSessionsProvider(readAccountUserId(ref)),
-          )[clientNonce];
-          if (seedSession != null && seedSession.attachments.isNotEmpty) {
-            final Directory tempRoot = await getTemporaryDirectory();
-            final Directory seedDir = await Directory(
-              p.join(
-                tempRoot.path,
-                'mesh_seed_${clientNonce}_$optimisticMessageId',
-              ),
-            ).create(recursive: true);
-            meshSeedTempDir = seedDir;
-            final List<({String filename, String contentType, String path})>
-            copied = <({String filename, String contentType, String path})>[];
-            for (int i = 0; i < seedSession.attachments.length; i++) {
-              final PendingAttachment pending = seedSession.attachments[i];
-              final String destination = p.join(seedDir.path, '$i.bin');
-              await pending.file.saveTo(destination);
-              copied.add((
-                filename: pending.filename,
-                contentType: pending.contentType,
-                path: destination,
-              ));
-            }
-            meshSeedFiles = copied;
-          }
         } on Object catch (error, st) {
-          talker.warning('[ChatViewModel] mesh seed copy failed', error, st);
-          meshSeedFiles =
-              const <({String filename, String contentType, String path})>[];
+          talker.warning('[ChatViewModel] mesh guild lookup failed', error, st);
         }
       }
       attachmentFilenames = <String>[
@@ -1218,29 +1184,41 @@ class MessageSender {
         stickerIds: stickerIds,
         favoriteMemeId: favoriteMemeId,
       );
+      _ctx.outbox.commitDeliveredOptimisticSend(
+        channelId: channelId,
+        optimisticMessageId: optimisticMessageId,
+        sent: sent,
+      );
+      unawaited(
+        recordSlowmodeSendOnSuccess(channelId, sent.timestamp, sendStartedAt),
+      );
+      final List<Attachment> sentAttachments = sent.attachments;
+      final MessageUploadSession? seedSession = ref.read(
+        messageUploadSessionsProvider(readAccountUserId(ref)),
+      )[clientNonce];
+      final List<PendingAttachment> seedAttachments =
+          seedSession?.attachments ?? const <PendingAttachment>[];
       try {
-        final List<Attachment> sentAttachments = sent.attachments;
         if (sentAttachments.isNotEmpty) {
           final MeshRuntime mesh = ref.read(meshRuntimeProvider);
-          if (meshSeedFiles.isEmpty) {
+          if (seedAttachments.isEmpty) {
             talker.warning(
               '[ChatViewModel] mesh seed skipped attachments='
-              '${sentAttachments.length} copied=0',
+              '${sentAttachments.length} pending=0',
             );
           }
           for (
             int i = 0;
-            i < sentAttachments.length && i < meshSeedFiles.length;
+            i < sentAttachments.length && i < seedAttachments.length;
             i++
           ) {
             final Attachment attachment = sentAttachments[i];
-            final ({String filename, String contentType, String path}) seed =
-                meshSeedFiles[i];
+            final PendingAttachment seed = seedAttachments[i];
             if (attachment.id.isEmpty) {
               continue;
             }
             try {
-              final Uint8List bytes = await File(seed.path).readAsBytes();
+              final Uint8List bytes = await seed.file.readAsBytes();
               await mesh.seedChatAttachment(
                 channelId: channelId,
                 messageId: sent.id,
@@ -1258,24 +1236,17 @@ class MessageSender {
               );
             }
           }
-        } else if (meshSeedFiles.isNotEmpty) {
+        } else if (seedAttachments.isNotEmpty) {
           talker.warning(
             '[ChatViewModel] mesh seed skipped sent=0 '
-            'copied=${meshSeedFiles.length}',
+            'pending=${seedAttachments.length}',
           );
         }
       } on Object catch (error, st) {
         talker.warning('[ChatViewModel] mesh seed skipped', error, st);
+      } finally {
+        _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
       }
-      _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
-      unawaited(
-        recordSlowmodeSendOnSuccess(channelId, sent.timestamp, sendStartedAt),
-      );
-      _ctx.outbox.commitDeliveredOptimisticSend(
-        channelId: channelId,
-        optimisticMessageId: optimisticMessageId,
-        sent: sent,
-      );
     } on MessageUploadSendCancelledException {
       _dropLocalSend(optimisticMessageId, clientNonce);
     } on Object catch (error, st) {
@@ -1311,14 +1282,6 @@ class MessageSender {
       handleSendFailure(optimisticMessageId, error);
       _parkFailedLocalSend(optimisticMessageId, clientNonce);
     } finally {
-      final Directory? seedDir = meshSeedTempDir;
-      if (seedDir != null) {
-        try {
-          await seedDir.delete(recursive: true);
-        } on Object {
-          // Temp seed copies are cleaned up best-effort.
-        }
-      }
       _releaseOrderedAttachmentSend(channelId, orderedSlot.done);
       _uploadKeepAlive.end();
     }
