@@ -42,6 +42,7 @@ class AttachmentRenderer extends ConsumerWidget {
     this.messageSendFailed = false,
     this.channelId,
     this.messageFlags = 0,
+    this.authorId,
     this.mediaActionScope,
     super.key,
   });
@@ -59,6 +60,7 @@ class AttachmentRenderer extends ConsumerWidget {
   final bool messageSendFailed;
   final String? channelId;
   final int messageFlags;
+  final String? authorId;
   final MessageMediaActionScope? mediaActionScope;
 
   @override
@@ -77,6 +79,7 @@ class AttachmentRenderer extends ConsumerWidget {
             channelId: channelId,
             messageId: messageId,
             attachmentId: attachment.id,
+            authorId: authorId,
           )
         : null;
     final bool showMeshControls =
@@ -114,6 +117,7 @@ class AttachmentRenderer extends ConsumerWidget {
               channelId: channelId,
               messageId: messageId,
               attachmentId: attachment.id,
+              authorId: authorId,
             ),
           if (expiryFootnoteText != null &&
               advanced.showAttachmentExpiryIndicator)

@@ -32,11 +32,13 @@ class MeshChatDownloadLocator {
     required this.channelId,
     required this.messageId,
     required this.attachmentId,
+    this.authorId,
   });
 
   final String channelId;
   final String messageId;
   final String attachmentId;
+  final String? authorId;
 }
 
 final Dio _attachmentDownloadDio = Dio(
@@ -285,6 +287,7 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
       channelId: locator.channelId,
       messageId: locator.messageId,
       attachmentId: locator.attachmentId,
+      authorUserId: locator.authorId,
     );
     talker.info(
       '[FluxerMesh] Chat download result=${result.outcome.name} '

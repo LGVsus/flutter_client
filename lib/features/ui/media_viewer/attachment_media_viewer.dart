@@ -460,6 +460,7 @@ class _AttachmentMediaViewerShellState
             channelId: widget.channelId ?? actionScope.message.channelId,
             messageId: actionScope.message.id,
             attachmentId: attachmentId,
+            authorId: actionScope.message.authorId,
           )
         : null;
     unawaited(

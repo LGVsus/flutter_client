@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final Provider<MeshRuntime> meshRuntimeProvider = Provider<MeshRuntime>((
   Ref ref,
@@ -92,6 +94,10 @@ class MeshRuntime {
   RelayMeshContentSignaling? _contentSignaling;
   Future<void>? _contentDisposeFuture;
   final Set<String> _knownOrigins = <String>{};
+  final Map<String, _MeshContentTraffic> _contentTraffic =
+      <String, _MeshContentTraffic>{};
+  MeshTransferStats _nativeTransfers = MeshTransferStats.empty;
+  String? _contentTrafficLoadedFor;
 
   Future<void> initializeForUser(String userId, {bool? shareOwnTraffic}) {
     if (shareOwnTraffic != null) {
@@ -111,6 +117,8 @@ class MeshRuntime {
       _seederRefreshTimer?.cancel();
       _seederRefreshTimer = null;
       _knownOrigins.clear();
+      _contentTraffic.clear();
+      _contentTrafficLoadedFor = null;
       _setTransfers(generation, MeshTransferStats.empty);
       unawaited(_disposeContentPlane());
       _chatStore = null;
@@ -122,6 +130,9 @@ class MeshRuntime {
       _setStatus(generation, const MeshRuntimeStatus());
       _setTransfers(generation, MeshTransferStats.empty);
       return Future<void>.value();
+    }
+    if (userChanged) {
+      unawaited(_loadContentTraffic(normalizedUserId));
     }
     _setStatus(
       generation,
@@ -144,6 +155,9 @@ class MeshRuntime {
 
   Future<void> setTrafficSharingEnabled(bool visible) {
     _shareOwnTraffic = visible;
+    if (!_disposed) {
+      transfers.value = _mergeContentTraffic(_nativeTransfers);
+    }
     return _enqueue(() async {
       if (_disposed || !_nodeInitialized || !_meshConfigured) {
         return;
@@ -382,6 +396,7 @@ class MeshRuntime {
     required String channelId,
     required String messageId,
     required String attachmentId,
+    String? authorUserId,
     void Function(int received, int total)? onProgress,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
@@ -478,6 +493,7 @@ class MeshRuntime {
           } on Object catch (error) {
             _warn('Seeder announce failed: ${_describeError(error)}');
           }
+          _recordContentDownloaded(data.length, authorUserId);
         }
         _notifyChatAttachmentStateChanged();
         _info(
@@ -984,6 +1000,7 @@ class MeshRuntime {
                 chat: chatStore,
                 native: const NativeMeshContentStore(),
               ),
+        onChunkServed: (_, _, int bytes) => _recordContentServed(bytes),
       );
       _contentSignaling = signaling;
       _content = service;
@@ -1075,12 +1092,12 @@ class MeshRuntime {
     if (_disposed || !_nodeInitialized || !_meshConfigured) {
       return;
     }
+    final int generation = _generation;
     try {
       final MeshTransferStats next = await getMeshTransferStats();
-      if (_disposed) {
-        return;
+      if (_isCurrent(generation)) {
+        _setTransfers(generation, next);
       }
-      transfers.value = next;
     } on Object catch (error) {
       _warn('Transfer stats failed: ${_describeError(error)}');
     }
@@ -1090,7 +1107,216 @@ class MeshRuntime {
     if (!_isCurrent(generation)) {
       return;
     }
-    transfers.value = next;
+    _nativeTransfers = next;
+    transfers.value = _mergeContentTraffic(next);
+  }
+
+  MeshTransferStats _mergeContentTraffic(MeshTransferStats native) {
+    final Map<
+      String,
+      ({int sentBytes, int receivedBytes, int sentEvents, int receivedEvents})
+    >
+    merged =
+        <
+          String,
+          ({
+            int sentBytes,
+            int receivedBytes,
+            int sentEvents,
+            int receivedEvents,
+          })
+        >{};
+    for (final MeshUserTransferStats user in native.users) {
+      merged[user.userId] = (
+        sentBytes: user.sentBytes,
+        receivedBytes: user.receivedBytes,
+        sentEvents: user.sentEvents,
+        receivedEvents: user.receivedEvents,
+      );
+    }
+    var contentTotal = 0;
+    for (final MapEntry<String, _MeshContentTraffic> entry
+        in _contentTraffic.entries) {
+      final _MeshContentTraffic traffic = entry.value;
+      if (traffic.sentBytes <= 0 && traffic.receivedBytes <= 0) {
+        continue;
+      }
+      final current =
+          merged[entry.key] ??
+          (sentBytes: 0, receivedBytes: 0, sentEvents: 0, receivedEvents: 0);
+      merged[entry.key] = (
+        sentBytes: current.sentBytes + traffic.sentBytes,
+        receivedBytes: current.receivedBytes + traffic.receivedBytes,
+        sentEvents: current.sentEvents,
+        receivedEvents: current.receivedEvents,
+      );
+      contentTotal += traffic.sentBytes + traffic.receivedBytes;
+    }
+    final List<MeshUserTransferStats> users =
+        merged.entries
+            .map(
+              (
+                MapEntry<
+                  String,
+                  ({
+                    int sentBytes,
+                    int receivedBytes,
+                    int sentEvents,
+                    int receivedEvents,
+                  })
+                >
+                entry,
+              ) => MeshUserTransferStats(
+                userId: entry.key,
+                sentBytes: entry.value.sentBytes,
+                receivedBytes: entry.value.receivedBytes,
+                sentEvents: entry.value.sentEvents,
+                receivedEvents: entry.value.receivedEvents,
+              ),
+            )
+            .toList(growable: false)
+          ..sort((MeshUserTransferStats a, MeshUserTransferStats b) {
+            final int totalA = a.sentBytes + a.receivedBytes;
+            final int totalB = b.sentBytes + b.receivedBytes;
+            if (totalA != totalB) {
+              return totalB.compareTo(totalA);
+            }
+            final int sent = b.sentBytes.compareTo(a.sentBytes);
+            if (sent != 0) {
+              return sent;
+            }
+            return a.userId.compareTo(b.userId);
+          });
+    final Set<String> hidden = Set<String>.of(native.hiddenUserIds);
+    if (!_shareOwnTraffic && _activeUserId != null) {
+      hidden.add(_activeUserId!);
+    }
+    return MeshTransferStats(
+      spaces: native.spaces,
+      users: users,
+      totalBytes: native.totalBytes + contentTotal,
+      totalEvents: native.totalEvents,
+      hiddenUserIds: hidden.toList(growable: false)..sort(),
+    );
+  }
+
+  String _contentTrafficKey(String userId) =>
+      'fluxer_mesh_content_traffic_v1_$userId';
+
+  Future<void> _loadContentTraffic(String userId) async {
+    if (_contentTrafficLoadedFor == userId || _disposed) {
+      return;
+    }
+    _contentTrafficLoadedFor = userId;
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_contentTrafficKey(userId));
+      if (raw == null || raw.isEmpty || _disposed || _activeUserId != userId) {
+        return;
+      }
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! Map<Object?, Object?>) {
+        return;
+      }
+      bool changed = false;
+      for (final MapEntry<Object?, Object?> entry in decoded.entries) {
+        final Object? key = entry.key;
+        final Object? value = entry.value;
+        if (key is! String || value is! Map<Object?, Object?>) {
+          continue;
+        }
+        final Object? rawSent = value['s'];
+        final Object? rawReceived = value['r'];
+        final int sent = rawSent is int ? rawSent : 0;
+        final int received = rawReceived is int ? rawReceived : 0;
+        if (sent <= 0 && received <= 0) {
+          continue;
+        }
+        final _MeshContentTraffic current =
+            _contentTraffic[key] ?? const _MeshContentTraffic();
+        _contentTraffic[key] = _MeshContentTraffic(
+          sentBytes: current.sentBytes + sent,
+          receivedBytes: current.receivedBytes + received,
+        );
+        changed = true;
+      }
+      if (changed && !_disposed && _activeUserId == userId) {
+        transfers.value = _mergeContentTraffic(_nativeTransfers);
+      }
+    } on Object catch (error) {
+      _warn('Content traffic load failed: ${_describeError(error)}');
+    }
+  }
+
+  void _persistContentTraffic() {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return;
+    }
+    final Map<String, Object?> payload = <String, Object?>{
+      for (final MapEntry<String, _MeshContentTraffic> entry
+          in _contentTraffic.entries)
+        if (entry.value.sentBytes > 0 || entry.value.receivedBytes > 0)
+          entry.key: <String, int>{
+            's': entry.value.sentBytes,
+            'r': entry.value.receivedBytes,
+          },
+    };
+    unawaited(_writeContentTraffic(userId, payload));
+  }
+
+  Future<void> _writeContentTraffic(
+    String userId,
+    Map<String, Object?> payload,
+  ) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_contentTrafficKey(userId), jsonEncode(payload));
+    } on Object catch (error) {
+      _warn('Content traffic persist failed: ${_describeError(error)}');
+    }
+  }
+
+  void _recordContentServed(int bytes) {
+    if (bytes <= 0 || _activeUserId == null) {
+      return;
+    }
+    _addContentTraffic(_activeUserId!, sent: bytes);
+  }
+
+  void _recordContentDownloaded(int bytes, String? authorUserId) {
+    final String? userId = _activeUserId;
+    if (bytes <= 0 || userId == null) {
+      return;
+    }
+    _addContentTraffic(userId, received: bytes, persist: false);
+    final String? author = authorUserId?.trim();
+    if (author != null && author.isNotEmpty && author != userId) {
+      _addContentTraffic(author, sent: bytes);
+    } else {
+      _persistContentTraffic();
+    }
+  }
+
+  void _addContentTraffic(
+    String userId, {
+    int sent = 0,
+    int received = 0,
+    bool persist = true,
+  }) {
+    if (_disposed || userId.isEmpty || (sent <= 0 && received <= 0)) {
+      return;
+    }
+    final _MeshContentTraffic current =
+        _contentTraffic[userId] ?? const _MeshContentTraffic();
+    _contentTraffic[userId] = _MeshContentTraffic(
+      sentBytes: current.sentBytes + sent,
+      receivedBytes: current.receivedBytes + received,
+    );
+    transfers.value = _mergeContentTraffic(_nativeTransfers);
+    if (persist) {
+      _persistContentTraffic();
+    }
   }
 
   bool _isCurrent(int generation) => !_disposed && generation == _generation;
@@ -1134,4 +1360,11 @@ class MeshRuntime {
     debugPrint(line);
     talker.warning(line);
   }
+}
+
+class _MeshContentTraffic {
+  const _MeshContentTraffic({this.sentBytes = 0, this.receivedBytes = 0});
+
+  final int sentBytes;
+  final int receivedBytes;
 }

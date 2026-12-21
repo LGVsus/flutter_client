@@ -117,6 +117,7 @@ class ForwardedMessageContent extends ConsumerWidget {
                     messageId: message.id,
                     spoilerSyncScope: snapshotScope,
                     messageFlags: snapshot.flags,
+                    authorId: message.authorId,
                     mediaActionScope: mediaActionScope,
                   ),
                 if (renderEmbeds)

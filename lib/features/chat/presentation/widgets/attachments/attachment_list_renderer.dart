@@ -23,6 +23,7 @@ class AttachmentListRenderer extends StatelessWidget {
     this.messageSendFailed = false,
     this.channelId,
     this.messageFlags = 0,
+    this.authorId,
     this.mediaActionScope,
     super.key,
   });
@@ -39,6 +40,7 @@ class AttachmentListRenderer extends StatelessWidget {
   final bool messageSendFailed;
   final String? channelId;
   final int messageFlags;
+  final String? authorId;
   final MessageMediaActionScope? mediaActionScope;
 
   @override
@@ -104,6 +106,7 @@ class AttachmentListRenderer extends StatelessWidget {
           messageSendFailed: messageSendFailed,
           channelId: channelId,
           messageFlags: messageFlags,
+          authorId: authorId,
           mediaActionScope: mediaActionScope,
         ),
       );

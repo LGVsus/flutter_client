@@ -214,6 +214,7 @@ class _MediaHoverToolbar extends ConsumerWidget {
                         channelId: message.channelId,
                         messageId: message.id,
                         attachmentId: attachment.id,
+                        authorId: message.authorId,
                       ),
               ),
             ),

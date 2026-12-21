@@ -300,6 +300,7 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
             channelId: actionScope.message.channelId,
             messageId: actionScope.message.id,
             attachmentId: attachmentId,
+            authorId: actionScope.message.authorId,
           )
         : null;
     await downloadChatAttachmentMedia(

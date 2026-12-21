@@ -17,12 +17,14 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
     required this.channelId,
     required this.messageId,
     required this.attachmentId,
+    this.authorId,
     super.key,
   });
 
   final String channelId;
   final String messageId;
   final String attachmentId;
+  final String? authorId;
 
   @override
   ConsumerState<MeshAttachmentControls> createState() =>
@@ -141,6 +143,7 @@ class _MeshAttachmentControlsState
             channelId: widget.channelId,
             messageId: widget.messageId,
             attachmentId: widget.attachmentId,
+            authorUserId: widget.authorId,
           );
       if (!mounted) {
         return;

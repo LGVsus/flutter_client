@@ -147,12 +147,15 @@ class MeshContentService {
     required this.signaling,
     required this.iceServers,
     MeshContentStore store = const NativeMeshContentStore(),
+    this.onChunkServed,
     Random? random,
   }) : _store = store,
        _random = random ?? Random.secure();
 
   final MeshContentSignaling signaling;
   final List<Map<String, Object?>> iceServers;
+  final void Function(String messageEventId, String attachmentId, int bytes)?
+  onChunkServed;
   final MeshContentStore _store;
   final Random _random;
 
@@ -273,7 +276,18 @@ class MeshContentService {
       isInitiator: isInitiator,
       iceServers: iceServers,
       sendSignal: (MeshContentSignal signal) => signaling.send(nodeId, signal),
-      provideChunk: _store.serveChunk,
+      provideChunk:
+          (String messageEventId, String attachmentId, int index) async {
+            final Uint8List? data = await _store.serveChunk(
+              messageEventId,
+              attachmentId,
+              index,
+            );
+            if (data != null) {
+              onChunkServed?.call(messageEventId, attachmentId, data.length);
+            }
+            return data;
+          },
       onClosed: (MeshContentPeer closed) {
         _peers.remove(_sessionKey(closed.remoteNodeId, closed.sessionId));
       },

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
@@ -8,6 +9,7 @@ import 'package:fluxer_app/core/api/retry_after.dart';
 import 'package:fluxer_app/core/api/retry_interceptor.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/experiments/experiments_provider.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/permissions/channel_effective_permissions.dart';
 import 'package:fluxer_app/core/permissions/channel_permission_cache_provider.dart';
@@ -81,6 +83,8 @@ import 'package:fluxer_dart/constants.dart';
 import 'package:fluxer_dart/export.dart';
 import 'package:fluxer_dart/gateway.dart';
 import 'package:fluxer_markdown/fluxer_markdown.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 class MessageSender {
@@ -1096,6 +1100,9 @@ class MessageSender {
             .length ??
         1;
     List<String> attachmentFilenames = const <String>[];
+    List<({String filename, String contentType, String path})> meshSeedFiles =
+        const <({String filename, String contentType, String path})>[];
+    Directory? meshSeedTempDir;
     _uploadKeepAlive.begin(
       notificationTitle: ref
           .read(appLocalizationsProvider)
@@ -1117,6 +1124,40 @@ class MessageSender {
           favoriteItemId == null) {
         _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
         return;
+      }
+      if (isFluxerMeshSupported && MeshConfig.isConfigured) {
+        try {
+          final MessageUploadSession? seedSession = ref.read(
+            messageUploadSessionsProvider(readAccountUserId(ref)),
+          )[clientNonce];
+          if (seedSession != null && seedSession.attachments.isNotEmpty) {
+            final Directory tempRoot = await getTemporaryDirectory();
+            final Directory seedDir = await Directory(
+              p.join(
+                tempRoot.path,
+                'mesh_seed_${clientNonce}_$optimisticMessageId',
+              ),
+            ).create(recursive: true);
+            meshSeedTempDir = seedDir;
+            final List<({String filename, String contentType, String path})>
+            copied = <({String filename, String contentType, String path})>[];
+            for (int i = 0; i < seedSession.attachments.length; i++) {
+              final PendingAttachment pending = seedSession.attachments[i];
+              final String destination = p.join(seedDir.path, '$i.bin');
+              await pending.file.saveTo(destination);
+              copied.add((
+                filename: pending.filename,
+                contentType: pending.contentType,
+                path: destination,
+              ));
+            }
+            meshSeedFiles = copied;
+          }
+        } on Object catch (error, st) {
+          talker.warning('[ChatViewModel] mesh seed copy failed', error, st);
+          meshSeedFiles =
+              const <({String filename, String contentType, String path})>[];
+        }
       }
       attachmentFilenames = <String>[
         for (final ApiAttachmentMetadata attachment
@@ -1171,30 +1212,34 @@ class MessageSender {
         favoriteMemeId: favoriteMemeId,
       );
       try {
-        final MessageUploadSession? session = ref.read(
-          messageUploadSessionsProvider(readAccountUserId(ref)),
-        )[clientNonce];
         final List<Attachment> sentAttachments = sent.attachments;
-        if (session != null && sentAttachments.isNotEmpty) {
+        if (sentAttachments.isNotEmpty) {
           final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+          if (meshSeedFiles.isEmpty) {
+            talker.warning(
+              '[ChatViewModel] mesh seed skipped attachments='
+              '${sentAttachments.length} copied=0',
+            );
+          }
           for (
             int i = 0;
-            i < sentAttachments.length && i < session.attachments.length;
+            i < sentAttachments.length && i < meshSeedFiles.length;
             i++
           ) {
             final Attachment attachment = sentAttachments[i];
-            final PendingAttachment pending = session.attachments[i];
+            final ({String filename, String contentType, String path}) seed =
+                meshSeedFiles[i];
             if (attachment.id.isEmpty) {
               continue;
             }
             try {
-              final Uint8List bytes = await pending.file.readAsBytes();
+              final Uint8List bytes = await File(seed.path).readAsBytes();
               await mesh.seedChatAttachment(
                 channelId: channelId,
                 messageId: sent.id,
                 attachmentId: attachment.id,
                 filename: attachment.filename,
-                contentType: attachment.contentType ?? pending.contentType,
+                contentType: attachment.contentType ?? seed.contentType,
                 bytes: bytes,
               );
             } on Object catch (error, st) {
@@ -1205,6 +1250,11 @@ class MessageSender {
               );
             }
           }
+        } else if (meshSeedFiles.isNotEmpty) {
+          talker.warning(
+            '[ChatViewModel] mesh seed skipped sent=0 '
+            'copied=${meshSeedFiles.length}',
+          );
         }
       } on Object catch (error, st) {
         talker.warning('[ChatViewModel] mesh seed skipped', error, st);
@@ -1253,6 +1303,14 @@ class MessageSender {
       handleSendFailure(optimisticMessageId, error);
       _parkFailedLocalSend(optimisticMessageId, clientNonce);
     } finally {
+      final Directory? seedDir = meshSeedTempDir;
+      if (seedDir != null) {
+        try {
+          await seedDir.delete(recursive: true);
+        } on Object {
+          // Temp seed copies are cleaned up best-effort.
+        }
+      }
       _releaseOrderedAttachmentSend(channelId, orderedSlot.done);
       _uploadKeepAlive.end();
     }

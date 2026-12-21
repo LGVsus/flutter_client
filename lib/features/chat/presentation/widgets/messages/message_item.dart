@@ -1661,6 +1661,7 @@ class _MessageItemState extends ConsumerState<MessageItem> {
           messageSendFailed: msg.hasFailed,
           channelId: msg.channelId,
           messageFlags: msg.flags,
+          authorId: msg.authorId,
           mediaActionScope: _videoActionScope,
         ),
       if (renderEmbeds && !msg.suppressEmbeds)
