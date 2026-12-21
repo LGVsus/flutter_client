@@ -341,6 +341,25 @@ class MeshNodeController(
         attachmentId: String,
     ): ByteArray? = requireEngine().getAttachmentData(messageEventId, attachmentId)
 
+    fun announceSeeder(contentKey: String, descriptor: String) {
+        requireEngine().announceSeeder(contentKey, descriptor).requireRelayOk()
+    }
+
+    fun withdrawSeeder(contentKey: String) {
+        requireEngine().withdrawSeeder(contentKey).requireRelayOk()
+    }
+
+    fun querySeeders(contentKey: String): List<Map<String, Any?>> =
+        requireEngine()
+            .querySeeders(contentKey)
+            .requireRelayOk()
+            .map { seeder ->
+                mapOf(
+                    "node_id" to seeder.nodeId,
+                    "descriptor" to seeder.descriptor,
+                )
+            }
+
     fun publishPending(): Map<String, Any?> =
         publishSummaryMap(requireEngine().publishPending())
 

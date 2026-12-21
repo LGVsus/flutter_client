@@ -29,6 +29,7 @@ import dev.fluxer.mesh.relay.MeshRegistration
 import dev.fluxer.mesh.relay.MeshRelayClient
 import dev.fluxer.mesh.relay.MeshRelayError
 import dev.fluxer.mesh.relay.MeshRelayResult
+import dev.fluxer.mesh.relay.MeshSeederEntry
 import dev.fluxer.mesh.relay.MeshResyncResult
 import dev.fluxer.mesh.relay.MeshSignal
 import dev.fluxer.mesh.signMeshBytes
@@ -156,6 +157,15 @@ class MeshSyncEngine(
 
 	fun sendSignal(to: String, payload: String): MeshRelayResult<Unit> =
 		relay.sendSignal(to, payload)
+
+	fun announceSeeder(contentKey: String, descriptor: String): MeshRelayResult<Unit> =
+		relay.announceSeeder(contentKey, descriptor)
+
+	fun withdrawSeeder(contentKey: String): MeshRelayResult<Unit> =
+		relay.withdrawSeeder(contentKey)
+
+	fun querySeeders(contentKey: String): MeshRelayResult<List<MeshSeederEntry>> =
+		relay.querySeeders(contentKey)
 
 	fun pollSignals(limit: Int? = null, waitMs: Long? = null): MeshRelayResult<List<MeshSignal>> =
 		relay.pollSignals(limit, waitMs)

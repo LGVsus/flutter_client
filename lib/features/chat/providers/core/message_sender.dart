@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
@@ -7,6 +8,7 @@ import 'package:fluxer_app/core/api/retry_after.dart';
 import 'package:fluxer_app/core/api/retry_interceptor.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/experiments/experiments_provider.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/permissions/channel_effective_permissions.dart';
 import 'package:fluxer_app/core/permissions/channel_permission_cache_provider.dart';
 import 'package:fluxer_app/core/permissions/permission.dart';
@@ -1168,6 +1170,45 @@ class MessageSender {
         stickerIds: stickerIds,
         favoriteMemeId: favoriteMemeId,
       );
+      try {
+        final MessageUploadSession? session = ref.read(
+          messageUploadSessionsProvider(readAccountUserId(ref)),
+        )[clientNonce];
+        final List<Attachment> sentAttachments = sent.attachments;
+        if (session != null && sentAttachments.isNotEmpty) {
+          final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+          for (
+            int i = 0;
+            i < sentAttachments.length && i < session.attachments.length;
+            i++
+          ) {
+            final Attachment attachment = sentAttachments[i];
+            final PendingAttachment pending = session.attachments[i];
+            if (attachment.id.isEmpty) {
+              continue;
+            }
+            try {
+              final Uint8List bytes = await pending.file.readAsBytes();
+              await mesh.seedChatAttachment(
+                channelId: channelId,
+                messageId: sent.id,
+                attachmentId: attachment.id,
+                filename: attachment.filename,
+                contentType: attachment.contentType ?? pending.contentType,
+                bytes: bytes,
+              );
+            } on Object catch (error, st) {
+              talker.warning(
+                '[ChatViewModel] mesh seed failed attachmentId=${attachment.id}',
+                error,
+                st,
+              );
+            }
+          }
+        }
+      } on Object catch (error, st) {
+        talker.warning('[ChatViewModel] mesh seed skipped', error, st);
+      }
       _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
       unawaited(
         recordSlowmodeSendOnSuccess(channelId, sent.timestamp, sendStartedAt),

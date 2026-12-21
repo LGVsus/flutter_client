@@ -34,10 +34,12 @@ class TextualAttachmentPreview extends ConsumerStatefulWidget {
     required this.attachment,
     this.dio,
     this.contentLoader,
+    this.mesh,
     super.key,
   });
 
   final Attachment attachment;
+  final MeshChatDownloadLocator? mesh;
   final Dio? dio;
   final TextualAttachmentContentLoader? contentLoader;
 
@@ -237,6 +239,7 @@ class _TextualAttachmentPreviewState
       context: context,
       url: downloadUrl,
       filename: _attachment.filename,
+      mesh: widget.mesh,
     );
   }
 

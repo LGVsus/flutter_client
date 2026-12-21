@@ -157,6 +157,15 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                             "seeding must be a boolean",
                                         ),
                             )
+                        "announceSeeder" ->
+                            controller.announceSeeder(
+                                contentKey = args.requireString("content_key"),
+                                descriptor = args.requireText("descriptor"),
+                            )
+                        "withdrawSeeder" ->
+                            controller.withdrawSeeder(args.requireString("content_key"))
+                        "querySeeders" ->
+                            controller.querySeeders(args.requireString("content_key"))
                         "publishPending" -> controller.publishPending()
                         "pullOrigin" -> controller.pullOrigin(args.requireString("origin"))
                         "sync" -> controller.sync(args.optionalStringList("origins"))
@@ -297,6 +306,9 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "storeAttachmentChunk",
                 "finishAttachmentDownload",
                 "setAttachmentSeeding",
+                "announceSeeder",
+                "withdrawSeeder",
+                "querySeeders",
                 "publishPending",
                 "pullOrigin",
                 "sync",

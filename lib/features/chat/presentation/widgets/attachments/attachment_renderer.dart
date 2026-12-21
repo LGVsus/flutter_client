@@ -13,6 +13,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/media/menu_target/
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/spoiler_overlay.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/upload_progress.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/uploading_attachment_utils.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/voice_message_attachment.dart';
 import 'package:fluxer_app/features/chat/utils/media/dimension_utils.dart';
@@ -138,6 +139,15 @@ class AttachmentRenderer extends ConsumerWidget {
     AttachmentRenderState renderState, {
     required AdvancedPreferencesState advanced,
   }) {
+    final String? channelId = this.channelId;
+    final String? messageId = this.messageId;
+    final MeshChatDownloadLocator? mesh = channelId != null && messageId != null
+        ? MeshChatDownloadLocator(
+            channelId: channelId,
+            messageId: messageId,
+            attachmentId: attachment.id,
+          )
+        : null;
     if (isUploadingPlaceholderAttachment(attachment) &&
         messageId != null &&
         messageNonce != null &&
@@ -152,7 +162,7 @@ class AttachmentRenderer extends ConsumerWidget {
     if (renderState.shouldRenderAsFile) {
       return MessageMediaMenuRegion(
         target: messageMediaMenuTargetForAttachment(attachment),
-        child: AttachmentFile(attachment: attachment),
+        child: AttachmentFile(attachment: attachment, mesh: mesh),
       );
     }
     return switch (renderState.type) {
@@ -183,6 +193,7 @@ class AttachmentRenderer extends ConsumerWidget {
                 target: messageMediaMenuTargetForAttachment(attachment),
                 child: AttachmentAudio(
                   attachment: attachment,
+                  mesh: mesh,
                   favoriteButton: AttachmentAudioFavoriteButton(
                     attachment: attachment,
                     actionScope: mediaActionScope,
@@ -191,7 +202,7 @@ class AttachmentRenderer extends ConsumerWidget {
               ),
       AttachmentRenderType.file => MessageMediaMenuRegion(
         target: messageMediaMenuTargetForAttachment(attachment),
-        child: AttachmentFile(attachment: attachment),
+        child: AttachmentFile(attachment: attachment, mesh: mesh),
       ),
     };
   }

@@ -61,6 +61,11 @@ data class MeshRegistration(
 	val created: Boolean,
 )
 
+data class MeshSeederEntry(
+	val nodeId: String,
+	val descriptor: String,
+)
+
 class MeshRelayClient(
 	private val identity: MeshSigningIdentity,
 	private val transport: MeshRelayTransport,
@@ -201,6 +206,48 @@ class MeshRelayClient(
 					from = requiredString(signal, "from"),
 					payload = requiredString(signal, "payload"),
 					at = requiredLong(signal, "at"),
+				)
+			}
+		}
+	}
+
+	fun announceSeeder(contentKey: String, descriptor: String): MeshRelayResult<Unit> {
+		require(contentKey.isNotBlank()) { "contentKey must not be blank" }
+		require(descriptor.isNotEmpty()) { "descriptor must not be empty" }
+		val body = MeshJson.canonical(
+			MeshJson.obj(
+				"content_key" to MeshJson.str(contentKey),
+				"descriptor" to MeshJson.str(descriptor),
+			),
+		)
+		val response = signedPost("/relay/v2/seeders/announce", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay seeder announce failed")
+		}
+	}
+
+	fun withdrawSeeder(contentKey: String): MeshRelayResult<Unit> {
+		require(contentKey.isNotBlank()) { "contentKey must not be blank" }
+		val body = MeshJson.canonical(MeshJson.obj("content_key" to MeshJson.str(contentKey)))
+		val response = signedPost("/relay/v2/seeders/withdraw", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay seeder withdraw failed")
+		}
+	}
+
+	fun querySeeders(contentKey: String): MeshRelayResult<List<MeshSeederEntry>> {
+		require(contentKey.isNotBlank()) { "contentKey must not be blank" }
+		val body = MeshJson.canonical(MeshJson.obj("content_key" to MeshJson.str(contentKey)))
+		val response = signedPost("/relay/v2/seeders/query", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay seeder query failed")
+			val raw = requiredArray(payload, "seeders")
+			raw.values.map { value ->
+				val seeder = value as? JsonValue.Obj
+					?: throw JsonParseException("Relay seeder must be a JSON object")
+				MeshSeederEntry(
+					nodeId = requiredString(seeder, "node_id"),
+					descriptor = requiredString(seeder, "descriptor"),
 				)
 			}
 		}

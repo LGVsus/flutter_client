@@ -1,0 +1,639 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+const int kMeshChatAttachmentChunkBytes = 256 * 1024;
+const String _kChatMessageIdPrefix = 'chatm_';
+
+class MeshChatAttachmentUnknownException implements Exception {
+  const MeshChatAttachmentUnknownException();
+}
+
+class MeshChatAttachmentRef {
+  const MeshChatAttachmentRef({
+    required this.channelId,
+    required this.messageId,
+    required this.attachmentId,
+    required this.contentKey,
+  });
+
+  final String channelId;
+  final String messageId;
+  final String attachmentId;
+  final String contentKey;
+
+  String get meshMessageEventId => '$_kChatMessageIdPrefix$contentKey';
+  String get meshAttachmentId => 'att_${contentKey.substring(0, 32)}';
+
+  static Future<MeshChatAttachmentRef> create({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final List<int> input = utf8.encode(
+      'fluxer-chat-attachment-v1\n$channelId\n$messageId\n$attachmentId',
+    );
+    final String key = await _sha256Hex(input);
+    return MeshChatAttachmentRef(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+      contentKey: key,
+    );
+  }
+
+  static bool isChatMeshMessageId(String messageEventId) =>
+      messageEventId.startsWith(_kChatMessageIdPrefix) &&
+      messageEventId.length == _kChatMessageIdPrefix.length + 64;
+}
+
+class MeshChatAttachmentDescriptor {
+  const MeshChatAttachmentDescriptor({
+    required this.messageEventId,
+    required this.attachmentId,
+    required this.filename,
+    required this.contentType,
+    required this.size,
+    required this.sha256,
+    required this.chunkSize,
+    required this.chunkCount,
+  });
+
+  final String messageEventId;
+  final String attachmentId;
+  final String filename;
+  final String contentType;
+  final int size;
+  final String sha256;
+  final int chunkSize;
+  final int chunkCount;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'message_event_id': messageEventId,
+    'attachment_id': attachmentId,
+    'filename': filename,
+    'content_type': contentType,
+    'size': size,
+    'sha256': sha256,
+    'chunk_size': chunkSize,
+    'chunk_count': chunkCount,
+  };
+
+  String encode() => jsonEncode(toJson());
+
+  factory MeshChatAttachmentDescriptor.fromJson(Map<String, Object?> json) {
+    final Object? messageEventId = json['message_event_id'];
+    final Object? attachmentId = json['attachment_id'];
+    final Object? filename = json['filename'];
+    final Object? contentType = json['content_type'];
+    final Object? size = json['size'];
+    final Object? sha256 = json['sha256'];
+    final Object? chunkSize = json['chunk_size'];
+    final Object? chunkCount = json['chunk_count'];
+    if (messageEventId is! String ||
+        attachmentId is! String ||
+        filename is! String ||
+        contentType is! String ||
+        size is! int ||
+        sha256 is! String ||
+        chunkSize is! int ||
+        chunkCount is! int ||
+        size < 0 ||
+        chunkSize <= 0 ||
+        chunkCount < 0) {
+      throw const FormatException('Invalid chat mesh attachment descriptor');
+    }
+    return MeshChatAttachmentDescriptor(
+      messageEventId: messageEventId,
+      attachmentId: attachmentId,
+      filename: filename,
+      contentType: contentType,
+      size: size,
+      sha256: sha256,
+      chunkSize: chunkSize,
+      chunkCount: chunkCount,
+    );
+  }
+
+  static MeshChatAttachmentDescriptor decode(String encoded) {
+    final Object? parsed = jsonDecode(encoded);
+    if (parsed is! Map<Object?, Object?>) {
+      throw const FormatException('Descriptor is not an object');
+    }
+    final Map<String, Object?> map = <String, Object?>{};
+    for (final MapEntry<Object?, Object?> entry in parsed.entries) {
+      if (entry.key is String) {
+        map[entry.key! as String] = entry.value;
+      }
+    }
+    return MeshChatAttachmentDescriptor.fromJson(map);
+  }
+}
+
+class MeshChatAttachmentStore implements MeshContentStore {
+  MeshChatAttachmentStore(this._userId);
+
+  final String _userId;
+  Future<Directory>? _rootFuture;
+
+  Future<Directory> _root() {
+    return _rootFuture ??= _createRoot();
+  }
+
+  Future<Directory> _createRoot() async {
+    final Directory support = await getApplicationSupportDirectory();
+    final String userHash = (await _sha256Hex(utf8.encode(_userId)))
+        .substring(0, 32);
+    final Directory dir = Directory(
+      p.join(support.path, 'mesh_chat_attachments', userHash),
+    );
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  String? _keyFromMessageEventId(String messageEventId) {
+    if (!MeshChatAttachmentRef.isChatMeshMessageId(messageEventId)) {
+      return null;
+    }
+    return messageEventId.substring(_kChatMessageIdPrefix.length);
+  }
+
+  Future<Directory?> _dirFor(String messageEventId, String attachmentId) async {
+    final String? key = _keyFromMessageEventId(messageEventId);
+    if (key == null || !attachmentId.startsWith('att_')) {
+      return null;
+    }
+    if (attachmentId != 'att_${key.substring(0, 32)}') {
+      return null;
+    }
+    final Directory dir = Directory(p.join((await _root()).path, key));
+    if (!await dir.exists()) {
+      return null;
+    }
+    return dir;
+  }
+
+  Future<MeshChatAttachmentDescriptor> _readDescriptor(
+    String messageEventId,
+    String attachmentId,
+  ) async {
+    final Directory? dir = await _dirFor(messageEventId, attachmentId);
+    if (dir == null) {
+      throw const MeshChatAttachmentUnknownException();
+    }
+    final File file = File(p.join(dir.path, 'descriptor.json'));
+    if (!await file.exists()) {
+      throw const MeshChatAttachmentUnknownException();
+    }
+    try {
+      return MeshChatAttachmentDescriptor.decode(await file.readAsString());
+    } on Object {
+      throw const MeshChatAttachmentUnknownException();
+    }
+  }
+
+  Future<void> _writeDescriptor(
+    Directory dir,
+    MeshChatAttachmentDescriptor descriptor,
+  ) async {
+    final File temp = File(p.join(dir.path, 'descriptor.json.tmp'));
+    await temp.writeAsString(descriptor.encode(), flush: true);
+    await temp.rename(p.join(dir.path, 'descriptor.json'));
+  }
+
+  Future<int> _receivedChunks(Directory dir) async {
+    final Directory chunks = Directory(p.join(dir.path, 'chunks'));
+    if (!await chunks.exists()) {
+      return 0;
+    }
+    int count = 0;
+    await for (final FileSystemEntity entity in chunks.list()) {
+      if (entity is File && p.basename(entity.path).startsWith('chunk_')) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  Future<bool> _isSeeding(Directory dir) async =>
+      File(p.join(dir.path, 'seeding')).exists();
+
+  Future<void> _setSeeding(Directory dir, bool seeding) async {
+    final File flag = File(p.join(dir.path, 'seeding'));
+    if (seeding) {
+      await flag.writeAsString('1', flush: true);
+    } else if (await flag.exists()) {
+      await flag.delete();
+    }
+  }
+
+  Future<Directory> _ensureRefDir(MeshChatAttachmentRef ref) async {
+    final Directory dir = Directory(
+      p.join((await _root()).path, ref.contentKey),
+    );
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<MeshChatAttachmentDescriptor> importFile({
+    required MeshChatAttachmentRef ref,
+    required String filename,
+    required String contentType,
+    required Uint8List data,
+    int chunkSize = kMeshChatAttachmentChunkBytes,
+    bool seed = true,
+  }) async {
+    final String sha256 = await _sha256Hex(data);
+    final int chunkCount = data.isEmpty
+        ? 0
+        : (data.length + chunkSize - 1) ~/ chunkSize;
+    final MeshChatAttachmentDescriptor descriptor =
+        MeshChatAttachmentDescriptor(
+          messageEventId: ref.meshMessageEventId,
+          attachmentId: ref.meshAttachmentId,
+          filename: filename,
+          contentType: contentType,
+          size: data.length,
+          sha256: sha256,
+          chunkSize: chunkSize,
+          chunkCount: chunkCount,
+        );
+    final Directory dir = await _ensureRefDir(ref);
+    await _writeDescriptor(dir, descriptor);
+    final File dataFile = File(p.join(dir.path, 'data.bin'));
+    final File temp = File(p.join(dir.path, 'data.bin.tmp'));
+    await temp.writeAsBytes(data, flush: true);
+    await temp.rename(dataFile.path);
+    await _deleteChunks(dir);
+    await _setSeeding(dir, seed);
+    return descriptor;
+  }
+
+  Future<void> rememberDescriptor(
+    MeshChatAttachmentDescriptor descriptor,
+  ) async {
+    final String? key = _keyFromMessageEventId(descriptor.messageEventId);
+    if (key == null) {
+      throw const FormatException('Descriptor does not use chat mesh ids');
+    }
+    final Directory dir = Directory(p.join((await _root()).path, key));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    await _writeDescriptor(dir, descriptor);
+  }
+
+  Future<List<MeshChatAttachmentDescriptor>> listSeedingDescriptors() async {
+    final List<MeshChatAttachmentDescriptor> result =
+        <MeshChatAttachmentDescriptor>[];
+    final Directory root = await _root();
+    await for (final FileSystemEntity entity in root.list()) {
+      if (entity is! Directory) {
+        continue;
+      }
+      final File descriptorFile = File(p.join(entity.path, 'descriptor.json'));
+      final File dataFile = File(p.join(entity.path, 'data.bin'));
+      final File seedingFile = File(p.join(entity.path, 'seeding'));
+      if (!await descriptorFile.exists() ||
+          !await dataFile.exists() ||
+          !await seedingFile.exists()) {
+        continue;
+      }
+      try {
+        result.add(
+          MeshChatAttachmentDescriptor.decode(
+            await descriptorFile.readAsString(),
+          ),
+        );
+      } on Object {
+        // Ignore corrupt local entries.
+      }
+    }
+    return result;
+  }
+
+  Future<MeshChatAttachmentDescriptor?> currentDescriptor(
+    MeshChatAttachmentRef ref,
+  ) async {
+    try {
+      return await _readDescriptor(
+        ref.meshMessageEventId,
+        ref.meshAttachmentId,
+      );
+    } on MeshChatAttachmentUnknownException {
+      return null;
+    }
+  }
+
+  Future<Uint8List?> readCompleteData(MeshChatAttachmentRef ref) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return null;
+    }
+    final File file = File(p.join(dir.path, 'data.bin'));
+    if (!await file.exists()) {
+      return null;
+    }
+    return file.readAsBytes();
+  }
+
+  Future<bool> isSeedingForRef(MeshChatAttachmentRef ref) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return false;
+    }
+    return _isSeeding(dir);
+  }
+
+  Future<bool> setSeedingForRef(MeshChatAttachmentRef ref, bool seeding) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return false;
+    }
+    if (seeding) {
+      final File data = File(p.join(dir.path, 'data.bin'));
+      if (!await data.exists()) {
+        return false;
+      }
+    }
+    await _setSeeding(dir, seeding);
+    return seeding;
+  }
+
+  Future<void> _deleteChunks(Directory dir) async {
+    final Directory chunks = Directory(p.join(dir.path, 'chunks'));
+    if (await chunks.exists()) {
+      await chunks.delete(recursive: true);
+    }
+  }
+
+  @override
+  Future<MeshAttachmentStatus> status(
+    String messageEventId,
+    String attachmentId,
+  ) async {
+    final Directory? dir = await _dirFor(messageEventId, attachmentId);
+    if (dir == null) {
+      throw const MeshChatAttachmentUnknownException();
+    }
+    final MeshChatAttachmentDescriptor descriptor = await _readDescriptor(
+      messageEventId,
+      attachmentId,
+    );
+    final bool complete = await File(p.join(dir.path, 'data.bin')).exists();
+    final int received = complete
+        ? descriptor.chunkCount
+        : await _receivedChunks(dir);
+    final MeshAttachmentAvailability availability = complete
+        ? MeshAttachmentAvailability.complete
+        : received > 0
+        ? MeshAttachmentAvailability.partial
+        : MeshAttachmentAvailability.notDownloaded;
+    return MeshAttachmentStatus(
+      receivedChunks: received,
+      chunkCount: descriptor.chunkCount,
+      availability: availability,
+      seeding: await _isSeeding(dir),
+    );
+  }
+
+  @override
+  Future<Uint8List?> serveChunk(
+    String messageEventId,
+    String attachmentId,
+    int index,
+  ) async {
+    final Directory? dir = await _dirFor(messageEventId, attachmentId);
+    if (dir == null) {
+      return null;
+    }
+    if (!await _isSeeding(dir)) {
+      return null;
+    }
+    final File data = File(p.join(dir.path, 'data.bin'));
+    if (!await data.exists()) {
+      return null;
+    }
+    final MeshChatAttachmentDescriptor descriptor = await _readDescriptor(
+      messageEventId,
+      attachmentId,
+    );
+    if (index < 0 || index >= descriptor.chunkCount) {
+      return null;
+    }
+    final int offset = index * descriptor.chunkSize;
+    final int length = descriptor.size - offset;
+    if (offset < 0 || length <= 0) {
+      return null;
+    }
+    final int take = length < descriptor.chunkSize
+        ? length
+        : descriptor.chunkSize;
+    final RandomAccessFile raf = await data.open();
+    try {
+      await raf.setPosition(offset);
+      return await raf.read(take);
+    } finally {
+      await raf.close();
+    }
+  }
+
+  @override
+  Future<bool> storeChunk(
+    String messageEventId,
+    String attachmentId,
+    int index,
+    Uint8List data,
+  ) async {
+    final Directory? dir = await _dirFor(messageEventId, attachmentId);
+    if (dir == null) {
+      return false;
+    }
+    final MeshChatAttachmentDescriptor descriptor = await _readDescriptor(
+      messageEventId,
+      attachmentId,
+    );
+    if (index < 0 || index >= descriptor.chunkCount) {
+      return false;
+    }
+    final int offset = index * descriptor.chunkSize;
+    final int remaining = descriptor.size - offset;
+    final int expected = remaining < descriptor.chunkSize
+        ? remaining
+        : descriptor.chunkSize;
+    if (data.length != expected) {
+      return false;
+    }
+    final Directory chunks = Directory(p.join(dir.path, 'chunks'));
+    if (!await chunks.exists()) {
+      await chunks.create(recursive: true);
+    }
+    final File chunk = File(p.join(chunks.path, 'chunk_$index'));
+    if (await chunk.exists()) {
+      final Uint8List existing = await chunk.readAsBytes();
+      return _bytesEqual(existing, data);
+    }
+    await chunk.writeAsBytes(data, flush: true);
+    return true;
+  }
+
+  @override
+  Future<MeshAttachmentDownloadResult> finishDownload(
+    String messageEventId,
+    String attachmentId,
+  ) async {
+    final Directory? dir = await _dirFor(messageEventId, attachmentId);
+    if (dir == null) {
+      return MeshAttachmentDownloadResult.unknownAttachment;
+    }
+    final MeshChatAttachmentDescriptor descriptor = await _readDescriptor(
+      messageEventId,
+      attachmentId,
+    );
+    if (await File(p.join(dir.path, 'data.bin')).exists()) {
+      await _setSeeding(dir, true);
+      return MeshAttachmentDownloadResult.complete;
+    }
+    final Directory chunks = Directory(p.join(dir.path, 'chunks'));
+    if (descriptor.chunkCount == 0) {
+      final Uint8List empty = Uint8List(0);
+      final String hash = await _sha256Hex(empty);
+      if (hash != descriptor.sha256) {
+        return MeshAttachmentDownloadResult.corrupt;
+      }
+      await _writeComplete(dir, empty);
+      await _setSeeding(dir, true);
+      return MeshAttachmentDownloadResult.complete;
+    }
+    final List<Uint8List> parts = <Uint8List>[];
+    for (int i = 0; i < descriptor.chunkCount; i++) {
+      final File chunk = File(p.join(chunks.path, 'chunk_$i'));
+      if (!await chunk.exists()) {
+        return MeshAttachmentDownloadResult.incomplete;
+      }
+      parts.add(await chunk.readAsBytes());
+    }
+    final BytesBuilder builder = BytesBuilder(copy: false);
+    for (final Uint8List part in parts) {
+      builder.add(part);
+    }
+    final Uint8List assembled = builder.takeBytes();
+    final String hash = await _sha256Hex(assembled);
+    if (hash != descriptor.sha256 || assembled.length != descriptor.size) {
+      await _deleteChunks(dir);
+      return MeshAttachmentDownloadResult.corrupt;
+    }
+    await _writeComplete(dir, assembled);
+    await _deleteChunks(dir);
+    await _setSeeding(dir, true);
+    return MeshAttachmentDownloadResult.complete;
+  }
+
+  Future<void> _writeComplete(Directory dir, Uint8List data) async {
+    final File temp = File(p.join(dir.path, 'data.bin.tmp'));
+    await temp.writeAsBytes(data, flush: true);
+    await temp.rename(p.join(dir.path, 'data.bin'));
+  }
+
+  static bool _bytesEqual(Uint8List a, Uint8List b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// Routes content-plane calls for chat attachments to [chat] and everything
+/// else to the native mesh store [native].
+class MeshChatCompositeContentStore implements MeshContentStore {
+  const MeshChatCompositeContentStore({
+    required this.chat,
+    required this.native,
+  });
+
+  final MeshChatAttachmentStore chat;
+  final MeshContentStore native;
+
+  bool _isChat(String messageEventId) =>
+      MeshChatAttachmentRef.isChatMeshMessageId(messageEventId);
+
+  @override
+  Future<MeshAttachmentStatus> status(
+    String messageEventId,
+    String attachmentId,
+  ) {
+    if (_isChat(messageEventId)) {
+      return chat.status(messageEventId, attachmentId);
+    }
+    return native.status(messageEventId, attachmentId);
+  }
+
+  @override
+  Future<Uint8List?> serveChunk(
+    String messageEventId,
+    String attachmentId,
+    int index,
+  ) {
+    if (_isChat(messageEventId)) {
+      return chat.serveChunk(messageEventId, attachmentId, index);
+    }
+    return native.serveChunk(messageEventId, attachmentId, index);
+  }
+
+  @override
+  Future<bool> storeChunk(
+    String messageEventId,
+    String attachmentId,
+    int index,
+    Uint8List data,
+  ) {
+    if (_isChat(messageEventId)) {
+      return chat.storeChunk(messageEventId, attachmentId, index, data);
+    }
+    return native.storeChunk(messageEventId, attachmentId, index, data);
+  }
+
+  @override
+  Future<MeshAttachmentDownloadResult> finishDownload(
+    String messageEventId,
+    String attachmentId,
+  ) {
+    if (_isChat(messageEventId)) {
+      return chat.finishDownload(messageEventId, attachmentId);
+    }
+    return native.finishDownload(messageEventId, attachmentId);
+  }
+}
+
+Future<String> _sha256Hex(List<int> bytes) async {
+  final Hash hash = await Sha256().hash(bytes);
+  final StringBuffer out = StringBuffer();
+  for (final int byte in hash.bytes) {
+    out.write(byte.toRadixString(16).padLeft(2, '0'));
+  }
+  return out.toString();
+}

@@ -50,6 +50,20 @@ class MeshRegistration {
   final bool created;
 }
 
+class MeshSeederEntry {
+  const MeshSeederEntry({required this.nodeId, required this.descriptor});
+
+  factory MeshSeederEntry.fromMap(Map<Object?, Object?> map) {
+    return MeshSeederEntry(
+      nodeId: _asString(map['node_id']),
+      descriptor: _asString(map['descriptor']),
+    );
+  }
+
+  final String nodeId;
+  final String descriptor;
+}
+
 class MeshRelaySignal {
   const MeshRelaySignal({
     required this.id,
@@ -602,6 +616,34 @@ Future<void> sendMeshSignal({
     'to': to,
     'payload': payload,
   });
+}
+
+Future<void> announceMeshSeeder({
+  required String contentKey,
+  required String descriptor,
+}) async {
+  await _invoke<void>('announceSeeder', <String, Object?>{
+    'content_key': contentKey,
+    'descriptor': descriptor,
+  });
+}
+
+Future<void> withdrawMeshSeeder({required String contentKey}) async {
+  await _invoke<void>('withdrawSeeder', <String, Object?>{
+    'content_key': contentKey,
+  });
+}
+
+Future<List<MeshSeederEntry>> queryMeshSeeders({
+  required String contentKey,
+}) async {
+  final Object? result = await _invoke<Object?>(
+    'querySeeders',
+    <String, Object?>{'content_key': contentKey},
+  );
+  return _asList(result)
+      .map((Object? seeder) => MeshSeederEntry.fromMap(_asMap(seeder)))
+      .toList(growable: false);
 }
 
 Future<List<MeshRelaySignal>> pollMeshSignals({int? limit, int? waitMs}) async {

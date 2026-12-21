@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/attachment_request_auth.dart';
 import 'package:fluxer_app/core/desktop/downloads/downloads_provider.dart';
 import 'package:fluxer_app/core/desktop/window/window.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/platform/fluxer_platform.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_kind.dart';
@@ -25,6 +26,18 @@ import 'package:path_provider/path_provider.dart';
 
 const Duration _kDesktopDownloadStallTimeout = Duration(seconds: 60);
 
+class MeshChatDownloadLocator {
+  const MeshChatDownloadLocator({
+    required this.channelId,
+    required this.messageId,
+    required this.attachmentId,
+  });
+
+  final String channelId;
+  final String messageId;
+  final String attachmentId;
+}
+
 final Dio _attachmentDownloadDio = Dio(
   BaseOptions(
     connectTimeout: const Duration(seconds: 30),
@@ -38,6 +51,7 @@ Future<void> downloadChatAttachmentMedia({
   required WidgetRef ref,
   required String url,
   String? filename,
+  MeshChatDownloadLocator? mesh,
 }) async {
   final String trimmedUrl = url.trim();
   if (trimmedUrl.isEmpty || !context.mounted) {
@@ -49,6 +63,7 @@ Future<void> downloadChatAttachmentMedia({
       ref: ref,
       url: trimmedUrl,
       filename: filename,
+      mesh: mesh,
     );
     return;
   }
@@ -57,6 +72,7 @@ Future<void> downloadChatAttachmentMedia({
       context: context,
       url: trimmedUrl,
       filename: filename,
+      mesh: mesh,
     );
     return;
   }
@@ -67,10 +83,29 @@ Future<void> downloadChatAttachmentFile({
   required BuildContext context,
   required String url,
   String? filename,
+  MeshChatDownloadLocator? mesh,
 }) async {
   if (isFluxerDesktopOs) {
-    await _downloadToFilePicker(context: context, url: url, filename: filename);
+    await _downloadToFilePicker(
+      context: context,
+      url: url,
+      filename: filename,
+      mesh: mesh,
+    );
     return;
+  }
+  if (mesh != null && isFluxerNativeMobileOs) {
+    final Uint8List? bytes = await _downloadMeshAttachmentBytes(context, mesh);
+    if (bytes != null) {
+      final Directory tempDir = await getTemporaryDirectory();
+      final String filePath = p.join(
+        tempDir.path,
+        resolveAttachmentDownloadFilename(url: url, filename: filename),
+      );
+      await File(filePath).writeAsBytes(bytes, flush: true);
+      await handleExternalLinkTap(context, Uri.file(filePath).toString());
+      return;
+    }
   }
   await handleExternalLinkTap(context, url);
 }
@@ -122,6 +157,7 @@ Future<void> _downloadToGallery({
   required WidgetRef ref,
   required String url,
   String? filename,
+  MeshChatDownloadLocator? mesh,
 }) async {
   final FluxerLocalizations l10n = FluxerLocalizations.of(context);
   final Toast toast = ref.read(toastProvider.notifier);
@@ -139,7 +175,15 @@ Future<void> _downloadToGallery({
     );
     final Directory tempDir = await getTemporaryDirectory();
     final String filePath = p.join(tempDir.path, resolvedFilename);
-    await _attachmentDownloadDio.download(url, filePath);
+    Uint8List? meshBytes;
+    if (mesh != null) {
+      meshBytes = await _downloadMeshAttachmentBytes(context, mesh);
+    }
+    if (meshBytes != null) {
+      await File(filePath).writeAsBytes(meshBytes, flush: true);
+    } else {
+      await _attachmentDownloadDio.download(url, filePath);
+    }
     await _putLocalFileInGallery(
       filePath: filePath,
       filename: resolvedFilename,
@@ -156,6 +200,7 @@ Future<void> _downloadToFilePicker({
   required BuildContext context,
   required String url,
   String? filename,
+  MeshChatDownloadLocator? mesh,
 }) async {
   final FluxerLocalizations l10n = FluxerLocalizations.of(context);
   final ProviderContainer container = ProviderScope.containerOf(
@@ -181,6 +226,21 @@ Future<void> _downloadToFilePicker({
     return;
   }
   final String filePath = uri.toFilePath();
+  if (mesh != null) {
+    final Uint8List? bytes = await _downloadMeshAttachmentBytes(context, mesh);
+    if (bytes != null) {
+      try {
+        await File(filePath).writeAsBytes(bytes, flush: true);
+      } on Object {
+        _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
+        return;
+      }
+      if (desktopUsesNativeTitleBar) {
+        _showSuccessToast(toast, l10n.desktopDownloadCompleteToast);
+      }
+      return;
+    }
+  }
   final DesktopDownloadOutcome outcome = await downloads.start(
     filePath: filePath,
     transfer: (CancelToken cancelToken, ProgressCallback onReceiveProgress) =>
@@ -201,6 +261,30 @@ Future<void> _downloadToFilePicker({
       _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
     case DesktopDownloadOutcome.canceled:
       break;
+  }
+}
+
+Future<Uint8List?> _downloadMeshAttachmentBytes(
+  BuildContext context,
+  MeshChatDownloadLocator locator,
+) async {
+  try {
+    final ProviderContainer container = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
+    final MeshRuntime runtime = container.read(meshRuntimeProvider);
+    if (!runtime.contentPlaneReady) {
+      return null;
+    }
+    final MeshChatDownloadResult result = await runtime.downloadChatAttachment(
+      channelId: locator.channelId,
+      messageId: locator.messageId,
+      attachmentId: locator.attachmentId,
+    );
+    return result.bytes;
+  } on Object {
+    return null;
   }
 }
 

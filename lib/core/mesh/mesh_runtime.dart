@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_relay_signaling.dart';
+import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
@@ -20,6 +21,13 @@ final Provider<MeshRuntime> meshRuntimeProvider = Provider<MeshRuntime>((
 });
 
 enum MeshSyncPhase { disabled, syncing, synced, outOfSync }
+
+class MeshChatDownloadResult {
+  const MeshChatDownloadResult({required this.outcome, this.bytes});
+
+  final MeshContentDownloadOutcome outcome;
+  final Uint8List? bytes;
+}
 
 @immutable
 class MeshRuntimeStatus {
@@ -56,12 +64,14 @@ class MeshRuntime {
 
   Future<void> _queue = Future<void>.value();
   Timer? _backgroundTimer;
+  Timer? _seederRefreshTimer;
   int _generation = 0;
   bool _disposed = false;
   bool _nodeInitialized = false;
   String? _activeUserId;
   String? _activeNodeId;
   MeshContentService? _content;
+  MeshChatAttachmentStore? _chatStore;
   RelayMeshContentSignaling? _contentSignaling;
   Future<void>? _contentDisposeFuture;
   final Set<String> _knownOrigins = <String>{};
@@ -78,9 +88,12 @@ class MeshRuntime {
       _nodeInitialized = false;
       _activeNodeId = null;
       _cancelBackgroundTimer();
+      _seederRefreshTimer?.cancel();
+      _seederRefreshTimer = null;
       _knownOrigins.clear();
       _setTransfers(generation, MeshTransferStats.empty);
       unawaited(_disposeContentPlane());
+      _chatStore = null;
     }
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
       if (isFluxerMeshSupported) {
@@ -148,6 +161,292 @@ class MeshRuntime {
       attachmentId: attachmentId,
       seeding: seeding,
     );
+  }
+
+  bool get _meshConfigured =>
+      !_disposed && isFluxerMeshSupported && MeshConfig.isConfigured;
+
+  bool get _meshActive => _meshConfigured && _content != null;
+
+  MeshChatAttachmentStore? _ensureChatStore() {
+    final MeshChatAttachmentStore? existing = _chatStore;
+    if (existing != null) {
+      return existing;
+    }
+    final String? userId = _activeUserId;
+    if (!_meshConfigured || userId == null) {
+      return null;
+    }
+    final MeshChatAttachmentStore store = MeshChatAttachmentStore(userId);
+    _chatStore = store;
+    return store;
+  }
+
+  Future<MeshChatAttachmentDescriptor?> seedChatAttachment({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+    required String filename,
+    required String contentType,
+    required Uint8List bytes,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return null;
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    final MeshChatAttachmentDescriptor descriptor = await store.importFile(
+      ref: ref,
+      filename: filename,
+      contentType: contentType,
+      data: bytes,
+    );
+    if (_meshActive) {
+      try {
+        await announceMeshSeeder(
+          contentKey: ref.contentKey,
+          descriptor: descriptor.encode(),
+        );
+      } on Object catch (error) {
+        _warn('Seeder announce failed: ${_describeError(error)}');
+      }
+    }
+    return descriptor;
+  }
+
+  Future<bool> stopSeedingChatAttachment({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    await store.setSeedingForRef(ref, false);
+    if (_meshActive) {
+      try {
+        await withdrawMeshSeeder(contentKey: ref.contentKey);
+      } on Object catch (error) {
+        _warn('Seeder withdraw failed: ${_describeError(error)}');
+      }
+    }
+    return true;
+  }
+
+  Future<bool> isSeedingChatAttachment({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    return store.isSeedingForRef(ref);
+  }
+
+  Future<int> countChatAttachmentSeeders({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _chatStore;
+    if (store == null || !_meshActive) {
+      return 0;
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    try {
+      final List<MeshSeederEntry> entries = await queryMeshSeeders(
+        contentKey: ref.contentKey,
+      );
+      for (final MeshSeederEntry entry in entries) {
+        try {
+          await store.rememberDescriptor(
+            MeshChatAttachmentDescriptor.decode(entry.descriptor),
+          );
+        } on Object {
+          // Ignore malformed descriptors from other nodes.
+        }
+      }
+      final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+      return entries
+          .where((MeshSeederEntry entry) => entry.nodeId != selfNodeId)
+          .length;
+    } on Object catch (error) {
+      _warn('Seeder query failed: ${_describeError(error)}');
+      return 0;
+    }
+  }
+
+  Future<MeshChatDownloadResult> downloadChatAttachment({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return const MeshChatDownloadResult(
+        outcome: MeshContentDownloadOutcome.unavailable,
+      );
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    final Uint8List? existing = await store.readCompleteData(ref);
+    if (existing != null) {
+      if (_meshActive && await store.isSeedingForRef(ref)) {
+        await _announceChatDescriptor(ref, store);
+      }
+      return MeshChatDownloadResult(
+        outcome: MeshContentDownloadOutcome.complete,
+        bytes: existing,
+      );
+    }
+    if (!_meshActive) {
+      return const MeshChatDownloadResult(
+        outcome: MeshContentDownloadOutcome.unavailable,
+      );
+    }
+    final MeshContentService? service = _content;
+    if (service == null) {
+      return const MeshChatDownloadResult(
+        outcome: MeshContentDownloadOutcome.unavailable,
+      );
+    }
+    try {
+      final List<MeshSeederEntry> entries = await queryMeshSeeders(
+        contentKey: ref.contentKey,
+      );
+      final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+      final List<String> candidates = <String>[];
+      for (final MeshSeederEntry entry in entries) {
+        if (entry.nodeId == selfNodeId || entry.nodeId.isEmpty) {
+          continue;
+        }
+        try {
+          await store.rememberDescriptor(
+            MeshChatAttachmentDescriptor.decode(entry.descriptor),
+          );
+          if (!candidates.contains(entry.nodeId)) {
+            candidates.add(entry.nodeId);
+          }
+        } on Object {
+          // Ignore malformed descriptors from other nodes.
+        }
+      }
+      if (candidates.isEmpty) {
+        return const MeshChatDownloadResult(
+          outcome: MeshContentDownloadOutcome.noSeeders,
+        );
+      }
+      final MeshContentDownloadOutcome outcome = await service.download(
+        messageEventId: ref.meshMessageEventId,
+        attachmentId: ref.meshAttachmentId,
+        candidates: candidates,
+        onProgress: onProgress,
+      );
+      if (outcome == MeshContentDownloadOutcome.complete) {
+        final Uint8List? data = await store.readCompleteData(ref);
+        if (data != null) {
+          try {
+            final MeshChatAttachmentDescriptor? descriptor = await store
+                .currentDescriptor(ref);
+            if (descriptor != null) {
+              await announceMeshSeeder(
+                contentKey: ref.contentKey,
+                descriptor: descriptor.encode(),
+              );
+            }
+          } on Object catch (error) {
+            _warn('Seeder announce failed: ${_describeError(error)}');
+          }
+        }
+        return MeshChatDownloadResult(outcome: outcome, bytes: data);
+      }
+      return MeshChatDownloadResult(outcome: outcome);
+    } on Object catch (error) {
+      _warn('Chat attachment download failed: ${_describeError(error)}');
+      return const MeshChatDownloadResult(
+        outcome: MeshContentDownloadOutcome.interrupted,
+      );
+    }
+  }
+
+  Future<void> _announceChatDescriptor(
+    MeshChatAttachmentRef ref,
+    MeshChatAttachmentStore store,
+  ) async {
+    if (!_meshActive) {
+      return;
+    }
+    try {
+      final MeshChatAttachmentDescriptor? descriptor = await store
+          .currentDescriptor(ref);
+      if (descriptor == null) {
+        return;
+      }
+      await announceMeshSeeder(
+        contentKey: ref.contentKey,
+        descriptor: descriptor.encode(),
+      );
+    } on Object catch (error) {
+      _warn('Seeder announce failed: ${_describeError(error)}');
+    }
+  }
+
+  Future<void> _refreshChatSeederAnnouncements() async {
+    final MeshChatAttachmentStore? store = _chatStore;
+    if (store == null || !_meshActive) {
+      return;
+    }
+    try {
+      final List<MeshChatAttachmentDescriptor> descriptors = await store
+          .listSeedingDescriptors();
+      for (final MeshChatAttachmentDescriptor descriptor in descriptors) {
+        if (!_isCurrent(_generation)) {
+          return;
+        }
+        final String? key =
+            MeshChatAttachmentRef.isChatMeshMessageId(descriptor.messageEventId)
+            ? descriptor.messageEventId.substring('chatm_'.length)
+            : null;
+        if (key == null) {
+          continue;
+        }
+        try {
+          await announceMeshSeeder(
+            contentKey: key,
+            descriptor: descriptor.encode(),
+          );
+        } on Object catch (error) {
+          _warn('Seeder refresh failed: ${_describeError(error)}');
+        }
+      }
+    } on Object catch (error) {
+      _warn('Seeder refresh failed: ${_describeError(error)}');
+    }
   }
 
   Future<int> countAttachmentSeeders({
@@ -556,13 +855,30 @@ class MeshRuntime {
     }
     try {
       final RelayMeshContentSignaling signaling = RelayMeshContentSignaling();
+      final String? userId = _activeUserId;
+      final MeshChatAttachmentStore? chatStore = userId == null
+          ? null
+          : MeshChatAttachmentStore(userId);
+      _chatStore = chatStore;
       final MeshContentService service = MeshContentService(
         signaling: signaling,
         iceServers: MeshConfig.iceServers,
+        store: chatStore == null
+            ? const NativeMeshContentStore()
+            : MeshChatCompositeContentStore(
+                chat: chatStore,
+                native: const NativeMeshContentStore(),
+              ),
       );
       _contentSignaling = signaling;
       _content = service;
       service.start();
+      _seederRefreshTimer?.cancel();
+      _seederRefreshTimer = Timer.periodic(
+        const Duration(minutes: 2),
+        (_) => unawaited(_refreshChatSeederAnnouncements()),
+      );
+      unawaited(_refreshChatSeederAnnouncements());
       debugPrint(
         '[FluxerMesh] Content plane started '
         'iceServers=${MeshConfig.iceServers.length}',
@@ -577,6 +893,8 @@ class MeshRuntime {
     final RelayMeshContentSignaling? signaling = _contentSignaling;
     _content = null;
     _contentSignaling = null;
+    _seederRefreshTimer?.cancel();
+    _seederRefreshTimer = null;
     final Future<void>? previous = _contentDisposeFuture;
     final Future<void> disposal = () async {
       if (previous != null) {

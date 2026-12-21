@@ -208,6 +208,13 @@ class _MediaHoverToolbar extends ConsumerWidget {
                 ref: ref,
                 url: downloadUrl,
                 filename: filename.isEmpty ? null : filename,
+                mesh: attachment == null
+                    ? null
+                    : MeshChatDownloadLocator(
+                        channelId: message.channelId,
+                        messageId: message.id,
+                        attachmentId: attachment.id,
+                      ),
               ),
             ),
             child: const PhosphorIcon(PhosphorIconsBold.downloadSimple),

@@ -11,23 +11,25 @@ import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 
 class AttachmentFile extends StatelessWidget {
-  const AttachmentFile({required this.attachment, super.key});
+  const AttachmentFile({required this.attachment, this.mesh, super.key});
 
   final Attachment attachment;
+  final MeshChatDownloadLocator? mesh;
 
   @override
   Widget build(BuildContext context) {
     if (shouldPreviewAttachment(attachment)) {
-      return TextualAttachmentPreview(attachment: attachment);
+      return TextualAttachmentPreview(attachment: attachment, mesh: mesh);
     }
-    return _AttachmentFileChip(attachment: attachment);
+    return _AttachmentFileChip(attachment: attachment, mesh: mesh);
   }
 }
 
 class _AttachmentFileChip extends StatelessWidget {
-  const _AttachmentFileChip({required this.attachment});
+  const _AttachmentFileChip({required this.attachment, this.mesh});
 
   final Attachment attachment;
+  final MeshChatDownloadLocator? mesh;
 
   static const double _downloadButtonSize = 40;
   static const double _iconTileSize = 48;
@@ -175,6 +177,7 @@ class _AttachmentFileChip extends StatelessWidget {
                             context: context,
                             url: downloadUrl,
                             filename: attachment.filename,
+                            mesh: mesh,
                           ),
                         );
                       },

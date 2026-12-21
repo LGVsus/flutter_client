@@ -18,11 +18,13 @@ class AttachmentAudio extends StatefulWidget {
   const AttachmentAudio({
     required this.attachment,
     this.favoriteButton,
+    this.mesh,
     super.key,
   });
 
   final Attachment attachment;
   final Widget? favoriteButton;
+  final MeshChatDownloadLocator? mesh;
 
   @override
   State<AttachmentAudio> createState() => _AttachmentAudioState();
@@ -86,6 +88,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
       context: context,
       url: downloadUrl,
       filename: widget.attachment.filename,
+      mesh: widget.mesh,
     );
   }
 
@@ -209,9 +212,8 @@ class _AttachmentAudioBody extends StatelessWidget {
                       children: [
                         Expanded(
                           child: AdjustableSemantics.time(
-                            label: FluxerLocalizations.of(
-                              context,
-                            ).mediaA11ySeekBar,
+                            label: FluxerLocalizations.of(context)
+                                .mediaA11ySeekBar,
                             position: position,
                             duration: total,
                             onSeek:
