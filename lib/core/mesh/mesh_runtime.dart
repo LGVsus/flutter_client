@@ -192,6 +192,7 @@ class MeshRuntime {
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
     if (store == null) {
+      _info('Chat seed skipped: mesh not configured');
       return null;
     }
     final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
@@ -205,16 +206,22 @@ class MeshRuntime {
       contentType: contentType,
       data: bytes,
     );
+    bool announced = false;
     if (_meshActive) {
       try {
         await announceMeshSeeder(
           contentKey: ref.contentKey,
           descriptor: descriptor.encode(),
         );
+        announced = true;
       } on Object catch (error) {
         _warn('Seeder announce failed: ${_describeError(error)}');
       }
     }
+    _info(
+      'Chat seed ready key=${ref.contentKey} attachment=${ref.attachmentId} '
+      'size=${descriptor.size} announced=$announced',
+    );
     return descriptor;
   }
 
@@ -236,6 +243,7 @@ class MeshRuntime {
     if (_meshActive) {
       try {
         await withdrawMeshSeeder(contentKey: ref.contentKey);
+        _info('Chat seed withdrawn key=${ref.contentKey}');
       } on Object catch (error) {
         _warn('Seeder withdraw failed: ${_describeError(error)}');
       }
@@ -288,9 +296,14 @@ class MeshRuntime {
         }
       }
       final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
-      return entries
+      final int remoteCount = entries
           .where((MeshSeederEntry entry) => entry.nodeId != selfNodeId)
           .length;
+      _info(
+        'Chat seeders key=${ref.contentKey} total=${entries.length} '
+        'remote=$remoteCount',
+      );
+      return remoteCount;
     } on Object catch (error) {
       _warn('Seeder query failed: ${_describeError(error)}');
       return 0;
@@ -319,6 +332,9 @@ class MeshRuntime {
       if (_meshActive && await store.isSeedingForRef(ref)) {
         await _announceChatDescriptor(ref, store);
       }
+      _info(
+        'Chat download local hit key=${ref.contentKey} bytes=${existing.length}',
+      );
       return MeshChatDownloadResult(
         outcome: MeshContentDownloadOutcome.complete,
         bytes: existing,
@@ -357,10 +373,15 @@ class MeshRuntime {
         }
       }
       if (candidates.isEmpty) {
+        _info(
+          'Chat download no seeders key=${ref.contentKey} '
+          'entries=${entries.length}',
+        );
         return const MeshChatDownloadResult(
           outcome: MeshContentDownloadOutcome.noSeeders,
         );
       }
+      _info('Chat download key=${ref.contentKey} candidates=${candidates.length}');
       final MeshContentDownloadOutcome outcome = await service.download(
         messageEventId: ref.meshMessageEventId,
         attachmentId: ref.meshAttachmentId,
@@ -383,8 +404,13 @@ class MeshRuntime {
             _warn('Seeder announce failed: ${_describeError(error)}');
           }
         }
+        _info(
+          'Chat download complete key=${ref.contentKey} '
+          'bytes=${data?.length ?? 0}',
+        );
         return MeshChatDownloadResult(outcome: outcome, bytes: data);
       }
+      _info('Chat download ended key=${ref.contentKey} outcome=${outcome.name}');
       return MeshChatDownloadResult(outcome: outcome);
     } on Object catch (error) {
       _warn('Chat attachment download failed: ${_describeError(error)}');
@@ -983,6 +1009,12 @@ class MeshRuntime {
       return '${error.code}: $message';
     }
     return error.toString();
+  }
+
+  static void _info(String message) {
+    final String line = '[FluxerMesh] $message';
+    debugPrint(line);
+    talker.info(line);
   }
 
   static void _warn(String message) {

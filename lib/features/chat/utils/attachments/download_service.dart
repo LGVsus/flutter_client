@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/attachment_request_auth.dart';
+import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/core/desktop/downloads/downloads_provider.dart';
 import 'package:fluxer_app/core/desktop/window/window.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
@@ -275,6 +276,7 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
     );
     final MeshRuntime runtime = container.read(meshRuntimeProvider);
     if (!runtime.contentPlaneReady) {
+      talker.info('[FluxerMesh] Chat download skipped: content plane not ready');
       return null;
     }
     final MeshChatDownloadResult result = await runtime.downloadChatAttachment(
@@ -282,8 +284,13 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
       messageId: locator.messageId,
       attachmentId: locator.attachmentId,
     );
+    talker.info(
+      '[FluxerMesh] Chat download result=${result.outcome.name} '
+      'bytes=${result.bytes?.length ?? 0} attachment=${locator.attachmentId}',
+    );
     return result.bytes;
-  } on Object {
+  } on Object catch (error) {
+    talker.warning('[FluxerMesh] Chat download error: $error');
     return null;
   }
 }
