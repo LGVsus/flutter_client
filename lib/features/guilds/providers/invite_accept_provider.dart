@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/features/guilds/utils/invites/invite_code.dart';
+import 'package:fluxer_app/features/guilds/utils/invites/invite_storage_estimate.dart';
 import 'package:fluxer_dart/export.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -13,8 +14,12 @@ class InviteAcceptLoading extends InviteAcceptState {}
 class InviteAcceptNotFound extends InviteAcceptState {}
 
 class InviteAcceptGuild extends InviteAcceptState {
-  InviteAcceptGuild(this.invite);
+  InviteAcceptGuild(
+    this.invite, {
+    this.storageCounts = const InviteStorageCounts(),
+  });
   final InviteResponseSchemaGuildInviteResponse invite;
+  final InviteStorageCounts storageCounts;
 }
 
 class InviteAcceptGroupDm extends InviteAcceptState {
@@ -30,7 +35,10 @@ Future<InviteAcceptState> inviteAccept(Ref ref, String code) async {
       inviteCode: code,
     );
     if (inviteResponseIsGuild(schema)) {
-      return InviteAcceptGuild(schema.toGuildInviteResponse());
+      return InviteAcceptGuild(
+        schema.toGuildInviteResponse(),
+        storageCounts: InviteStorageCounts.fromJson(schema.toJson()),
+      );
     }
     return InviteAcceptGroupDm(schema.toGroupDmInviteResponse());
   } on DioException catch (e) {

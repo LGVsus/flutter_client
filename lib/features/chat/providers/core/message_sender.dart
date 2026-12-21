@@ -1104,6 +1104,7 @@ class MessageSender {
     List<({String filename, String contentType, String path})> meshSeedFiles =
         const <({String filename, String contentType, String path})>[];
     Directory? meshSeedTempDir;
+    String? seedGuildId;
     _uploadKeepAlive.begin(
       notificationTitle: ref
           .read(appLocalizationsProvider)
@@ -1128,7 +1129,7 @@ class MessageSender {
       }
       if (isFluxerMeshSupported && MeshConfig.isConfigured) {
         try {
-          final String? seedGuildId = (await ref
+          seedGuildId = (await ref
                   .read(fluxerDatabaseProvider)
                   .channelDao
                   .getChannelById(channelId))

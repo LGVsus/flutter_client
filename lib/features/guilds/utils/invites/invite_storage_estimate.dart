@@ -5,6 +5,34 @@ const int kInviteStorageAverageStickerBytes = 256 * 1024;
 const int kInviteStorageMessagesPerChannel = 50;
 const int kInviteStorageAverageMessageBytes = 1536;
 
+
+class InviteStorageCounts {
+  const InviteStorageCounts({
+    this.emojiCount = 0,
+    this.stickerCount = 0,
+    this.textChannelCount = 0,
+  });
+
+  factory InviteStorageCounts.fromJson(Map<String, dynamic> json) {
+    return InviteStorageCounts(
+      emojiCount: _jsonCount(json['emoji_count']),
+      stickerCount: _jsonCount(json['sticker_count']),
+      textChannelCount: _jsonCount(json['text_channel_count']),
+    );
+  }
+
+  final int emojiCount;
+  final int stickerCount;
+  final int textChannelCount;
+
+  static int _jsonCount(Object? value) {
+    if (value is num && value.isFinite) {
+      return math.max(0, value.floor());
+    }
+    return 0;
+  }
+}
+
 class InviteStorageEstimate {
   const InviteStorageEstimate({
     required this.emojiCount,

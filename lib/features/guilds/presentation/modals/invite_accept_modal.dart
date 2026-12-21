@@ -201,14 +201,16 @@ class _InviteAcceptModalBodyState extends ConsumerState<InviteAcceptModalBody> {
           splashUrl: null,
           child: InviteAcceptCard(child: _InviteAcceptError(l10n: l10n)),
         ),
-        InviteAcceptGuild(:final invite) => _GuildInviteContent(
-          code: widget.code,
-          invite: invite,
-          l10n: l10n,
-          isAccepting: _isAccepting,
-          onJoin: () => unawaited(_acceptInvite()),
-          onGoTo: () => _navigateToGuild(invite),
-        ),
+        InviteAcceptGuild(:final invite, :final storageCounts) =>
+          _GuildInviteContent(
+            code: widget.code,
+            invite: invite,
+            storageCounts: storageCounts,
+            l10n: l10n,
+            isAccepting: _isAccepting,
+            onJoin: () => unawaited(_acceptInvite()),
+            onGoTo: () => _navigateToGuild(invite),
+          ),
         InviteAcceptGroupDm(:final invite) => InviteAcceptBackground(
           splashUrl: null,
           child: InviteAcceptCard(
@@ -417,6 +419,7 @@ class _GuildInviteContent extends ConsumerWidget {
   const _GuildInviteContent({
     required this.code,
     required this.invite,
+    required this.storageCounts,
     required this.l10n,
     required this.isAccepting,
     required this.onJoin,
@@ -425,6 +428,7 @@ class _GuildInviteContent extends ConsumerWidget {
 
   final String code;
   final InviteResponseSchemaGuildInviteResponse invite;
+  final InviteStorageCounts storageCounts;
   final FluxerLocalizations l10n;
   final bool isAccepting;
   final VoidCallback onJoin;
@@ -464,9 +468,9 @@ class _GuildInviteContent extends ConsumerWidget {
       raidPaused: l10n.inviteAcceptRaidInvitesPaused(productName),
     );
     final InviteStorageEstimate storageEstimate = estimateGuildInviteStorage(
-      emojiCount: invite.emojiCount ?? 0,
-      stickerCount: invite.stickerCount ?? 0,
-      textChannelCount: invite.textChannelCount ?? 0,
+      emojiCount: storageCounts.emojiCount,
+      stickerCount: storageCounts.stickerCount,
+      textChannelCount: storageCounts.textChannelCount,
     );
     return InviteAcceptBackground(
       splashUrl: _splashUrl,

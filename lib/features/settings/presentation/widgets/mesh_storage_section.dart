@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_service.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
+import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/ui/settings/fluxer_settings_confirm_sheet.dart';
 import 'package:fluxer_app/features/ui/settings/fluxer_settings_configure_row.dart';

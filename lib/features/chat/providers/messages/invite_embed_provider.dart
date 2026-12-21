@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/core/providers/keep_alive_for.dart';
 import 'package:fluxer_app/features/guilds/utils/invites/invite_code.dart';
+import 'package:fluxer_app/features/guilds/utils/invites/invite_storage_estimate.dart';
 import 'package:fluxer_dart/export.dart';
 import 'package:riverpod/misc.dart' show KeepAliveLink;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -17,8 +18,12 @@ class InviteEmbedLoading extends InviteEmbedState {}
 class InviteEmbedNotFound extends InviteEmbedState {}
 
 class InviteEmbedGuild extends InviteEmbedState {
-  InviteEmbedGuild(this.invite);
+  InviteEmbedGuild(
+    this.invite, {
+    this.storageCounts = const InviteStorageCounts(),
+  });
   final InviteResponseSchemaGuildInviteResponse invite;
+  final InviteStorageCounts storageCounts;
 }
 
 class InviteEmbedGroupDm extends InviteEmbedState {
@@ -35,7 +40,10 @@ Future<InviteEmbedState> inviteEmbed(Ref ref, String code) async {
       inviteCode: code,
     );
     if (inviteResponseIsGuild(schema)) {
-      return InviteEmbedGuild(schema.toGuildInviteResponse());
+      return InviteEmbedGuild(
+        schema.toGuildInviteResponse(),
+        storageCounts: InviteStorageCounts.fromJson(schema.toJson()),
+      );
     }
     return InviteEmbedGroupDm(schema.toGroupDmInviteResponse());
   } on DioException catch (e) {

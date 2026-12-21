@@ -111,7 +111,7 @@ Future<MeshStorageSnapshot> loadMeshStorageSnapshot({
       final String? dbName = expressionId == null
           ? null
           : (isSticker ? stickerNames[expressionId] : emojiNames[expressionId]);
-      final String label = _nonEmpty(content.label);
+      final String? label = _nonEmpty(content.label);
       items.add(
         MeshStorageItem(
           content: content,

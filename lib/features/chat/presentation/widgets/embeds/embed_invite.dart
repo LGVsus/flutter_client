@@ -57,12 +57,14 @@ class EmbedInvite extends ConsumerWidget {
             footer: FluxerButton.primary(label: l10n.embedInviteJoin),
           ),
           InviteEmbedNotFound() => _InviteNotFound(l10n: l10n),
-          InviteEmbedGuild(:final invite) => _GuildInviteCard(
-            invite: invite,
-            code: code,
-            l10n: l10n,
-            ref: ref,
-          ),
+          InviteEmbedGuild(:final invite, :final storageCounts) =>
+            _GuildInviteCard(
+              invite: invite,
+              storageCounts: storageCounts,
+              code: code,
+              l10n: l10n,
+              ref: ref,
+            ),
           InviteEmbedGroupDm(:final invite) => _GroupDmInviteCard(
             invite: invite,
             code: code,
@@ -78,12 +80,14 @@ class EmbedInvite extends ConsumerWidget {
 class _GuildInviteCard extends StatelessWidget {
   const _GuildInviteCard({
     required this.invite,
+    required this.storageCounts,
     required this.code,
     required this.l10n,
     required this.ref,
   });
 
   final InviteResponseSchemaGuildInviteResponse invite;
+  final InviteStorageCounts storageCounts;
   final String code;
   final FluxerLocalizations l10n;
   final WidgetRef ref;
@@ -184,9 +188,9 @@ class _GuildInviteCard extends StatelessWidget {
       raidPaused: l10n.embedInvitePausedRaid(productName),
     );
     final InviteStorageEstimate storageEstimate = estimateGuildInviteStorage(
-      emojiCount: invite.emojiCount ?? 0,
-      stickerCount: invite.stickerCount ?? 0,
-      textChannelCount: invite.textChannelCount ?? 0,
+      emojiCount: storageCounts.emojiCount,
+      stickerCount: storageCounts.stickerCount,
+      textChannelCount: storageCounts.textChannelCount,
     );
     final String storageSize =
         formatAttachmentByteSize(storageEstimate.totalBytes) ?? '0 B';

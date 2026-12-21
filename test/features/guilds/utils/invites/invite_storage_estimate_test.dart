@@ -47,6 +47,26 @@ void main() {
     });
   });
 
+  test('parses storage counts from raw invite json', () {
+    final InviteStorageCounts counts = InviteStorageCounts.fromJson(
+      <String, dynamic>{
+        'emoji_count': 5,
+        'sticker_count': 3,
+        'text_channel_count': 7,
+      },
+    );
+    expect(counts.emojiCount, 5);
+    expect(counts.stickerCount, 3);
+    expect(counts.textChannelCount, 7);
+
+    final InviteStorageCounts missing = InviteStorageCounts.fromJson(
+      const <String, dynamic>{},
+    );
+    expect(missing.emojiCount, 0);
+    expect(missing.stickerCount, 0);
+    expect(missing.textChannelCount, 0);
+  });
+
   test('group DM estimate includes history only', () {
     final InviteStorageEstimate estimate = estimateGroupDmInviteStorage();
 
