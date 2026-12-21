@@ -37900,6 +37900,18 @@ abstract class FluxerLocalizations {
   /// **'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.'**
   String get meshTransferIndicatorDescription;
 
+  /// Label for the privacy setting that lets other mesh devices see this user's transfer totals.
+  ///
+  /// In en, this message translates to:
+  /// **'Show my mesh traffic to others'**
+  String get meshShareTransferStatsLabel;
+
+  /// Description for the privacy setting that controls whether this user's mesh transfer totals are shown to others.
+  ///
+  /// In en, this message translates to:
+  /// **'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.'**
+  String get meshShareTransferStatsDescription;
+
   /// Status shown for a chat attachment that is not stored on this device yet.
   ///
   /// In en, this message translates to:
@@ -37917,18 +37929,6 @@ abstract class FluxerLocalizations {
   /// In en, this message translates to:
   /// **'Stop sharing'**
   String get meshAttachmentStopSharing;
-
-  /// Label for the privacy setting that lets other mesh devices see this user's transfer totals.
-  ///
-  /// In en, this message translates to:
-  /// **'Show my mesh traffic to others'**
-  String get meshShareTransferStatsLabel;
-
-  /// Description for the privacy setting that controls whether this user's mesh transfer totals are shown to others.
-  ///
-  /// In en, this message translates to:
-  /// **'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.'**
-  String get meshShareTransferStatsDescription;
 }
 
 class _FluxerLocalizationsDelegate

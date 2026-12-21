@@ -23914,6 +23914,13 @@ class FluxerLocalizationsFi extends FluxerLocalizations {
       'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.';
 
   @override
+  String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';
+
+  @override
+  String get meshShareTransferStatsDescription =>
+      'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.';
+
+  @override
   String get meshAttachmentNotDownloaded => 'Not downloaded';
 
   @override
@@ -23923,11 +23930,4 @@ class FluxerLocalizationsFi extends FluxerLocalizations {
 
   @override
   String get meshAttachmentStopSharing => 'Stop sharing';
-
-  @override
-  String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';
-
-  @override
-  String get meshShareTransferStatsDescription =>
-      'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.';
 }

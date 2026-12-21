@@ -23756,6 +23756,13 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
       'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.';
 
   @override
+  String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';
+
+  @override
+  String get meshShareTransferStatsDescription =>
+      'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.';
+
+  @override
   String get meshAttachmentNotDownloaded => 'Not downloaded';
 
   @override
@@ -23765,13 +23772,6 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
 
   @override
   String get meshAttachmentStopSharing => 'Stop sharing';
-
-  @override
-  String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';
-
-  @override
-  String get meshShareTransferStatsDescription =>
-      'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).
@@ -40975,6 +40975,13 @@ class FluxerLocalizationsEnGb extends FluxerLocalizationsEn {
   @override
   String get meshTransferIndicatorDescription =>
       'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.';
+
+  @override
+  String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';
+
+  @override
+  String get meshShareTransferStatsDescription =>
+      'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.';
 }
 
 /// The translations for English, as used in the United States (`en_US`).
@@ -57549,4 +57556,11 @@ class FluxerLocalizationsEnUs extends FluxerLocalizationsEn {
   @override
   String get meshTransferIndicatorDescription =>
       'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.';
+
+  @override
+  String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';
+
+  @override
+  String get meshShareTransferStatsDescription =>
+      'Let other mesh devices see how much mesh data you send and receive. Turn this off to hide your activity from mesh transfer indicators.';
 }
