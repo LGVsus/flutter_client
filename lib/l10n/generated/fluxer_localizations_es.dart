@@ -41026,7 +41026,7 @@ class FluxerLocalizationsEs419 extends FluxerLocalizationsEs {
 
   @override
   String get meshTransferIndicatorDescription =>
-      'Muestra cuántos datos de malla envía y recibe cada persona en las listas de comunidades y MD. Desactivado por defecto; solo cambia lo que ves.';
+      'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.';
 
   @override
   String get meshShareTransferStatsLabel => 'Show my mesh traffic to others';

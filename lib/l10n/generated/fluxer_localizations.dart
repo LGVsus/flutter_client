@@ -37894,7 +37894,7 @@ abstract class FluxerLocalizations {
   /// **'Show mesh transfer indicator'**
   String get meshTransferIndicatorLabel;
 
-  /// Description for the setting that toggles mesh transfer indicators in community and DM lists.
+  /// Description for the opt-in setting that shows mesh transfer indicators in community and DM lists.
   ///
   /// In en, this message translates to:
   /// **'Show how much mesh data each person sends and receives in community and DM lists. Off by default; this only changes what you see.'**
