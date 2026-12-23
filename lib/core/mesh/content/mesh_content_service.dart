@@ -17,6 +17,7 @@ const int kMeshContentMaxSessions = 16;
 const int kMeshContentMaxDownloadPeers = 3;
 const int _kRequestsPerPeer = 4;
 const int _kMaxChunkAttempts = 3;
+const int _kEndgameThreshold = 3;
 
 enum MeshContentDownloadOutcome {
   /// Every chunk was fetched, the SHA-256 matched and this node now seeds it.
@@ -473,6 +474,9 @@ class MeshContentService {
         List<int>.generate(total, (int index) => index),
       );
       final Map<int, int> attempts = <int, int>{};
+      final Set<int> completed = <int>{};
+      final Map<int, Set<String>> activeByChunk = <int, Set<String>>{};
+      final Map<int, Set<String>> failedByChunk = <int, Set<String>>{};
       int done = 0;
       bool failed = false;
       int cursor = 0;
@@ -482,16 +486,62 @@ class MeshContentService {
         return chunks == null || chunks.contains(index);
       }
 
+      int availablePeers(int index) {
+        final Set<String>? active = activeByChunk[index];
+        final Set<String>? failed = failedByChunk[index];
+        int available = 0;
+        for (final MeshContentPeer peer in peers) {
+          if (peer.isOpen &&
+              peerHasChunk(peer, index) &&
+              !(active?.contains(peer.sessionId) ?? false) &&
+              !(failed?.contains(peer.sessionId) ?? false)) {
+            available++;
+          }
+        }
+        return available;
+      }
+
+      ({MeshContentPeer peer, int index})? claim(
+        int index, {
+        required bool removeFromTodo,
+      }) {
+        final Set<String> active = activeByChunk.putIfAbsent(
+          index,
+          () => <String>{},
+        );
+        final Set<String>? failed = failedByChunk[index];
+        for (int i = 0; i < peers.length; i++) {
+          final MeshContentPeer peer = peers[(cursor + i) % peers.length];
+          if (peer.isOpen &&
+              peerHasChunk(peer, index) &&
+              !active.contains(peer.sessionId) &&
+              !(failed?.contains(peer.sessionId) ?? false)) {
+            if (removeFromTodo) {
+              todo.remove(index);
+            }
+            active.add(peer.sessionId);
+            cursor = (cursor + i + 1) % peers.length;
+            return (peer: peer, index: index);
+          }
+        }
+        if (active.isEmpty) {
+          activeByChunk.remove(index);
+        }
+        return null;
+      }
+
+      bool endgameActive() =>
+          total > _kEndgameThreshold &&
+          total - done <= _kEndgameThreshold;
+
       ({MeshContentPeer peer, int index})? nextRequest() {
         int? rarestIndex;
         int rarestAvailable = peers.length + 1;
         for (final int index in todo) {
-          int available = 0;
-          for (final MeshContentPeer peer in peers) {
-            if (peer.isOpen && peerHasChunk(peer, index)) {
-              available++;
-            }
+          if (completed.contains(index)) {
+            continue;
           }
+          final int available = availablePeers(index);
           if (available == 0) {
             continue;
           }
@@ -503,58 +553,114 @@ class MeshContentService {
             }
           }
         }
-        if (rarestIndex == null) {
-          return null;
-        }
-        for (int i = 0; i < peers.length; i++) {
-          final MeshContentPeer peer = peers[(cursor + i) % peers.length];
-          if (peer.isOpen && peerHasChunk(peer, rarestIndex)) {
-            todo.remove(rarestIndex);
-            cursor = (cursor + i + 1) % peers.length;
-            return (peer: peer, index: rarestIndex);
+        if (rarestIndex != null) {
+          final ({MeshContentPeer peer, int index})? request = claim(
+            rarestIndex,
+            removeFromTodo: true,
+          );
+          if (request != null) {
+            return request;
           }
         }
-        return null;
+        if (!endgameActive()) {
+          return null;
+        }
+        int? duplicateIndex;
+        int fewestActive = peers.length + 1;
+        for (final MapEntry<int, Set<String>> entry
+            in activeByChunk.entries) {
+          final int index = entry.key;
+          if (completed.contains(index) ||
+              entry.value.length >= peers.length) {
+            continue;
+          }
+          final int available = availablePeers(index);
+          if (available == 0) {
+            continue;
+          }
+          if (entry.value.length < fewestActive) {
+            fewestActive = entry.value.length;
+            duplicateIndex = index;
+          }
+        }
+        if (duplicateIndex == null) {
+          return null;
+        }
+        return claim(duplicateIndex, removeFromTodo: false);
       }
 
       Future<void> worker() async {
-        while (!failed && todo.isNotEmpty) {
+        while (!failed) {
           final ({MeshContentPeer peer, int index})? request = nextRequest();
           if (request == null) {
-            failed = true;
             return;
           }
           final MeshContentPeer peer = request.peer;
           final int index = request.index;
-          final Uint8List? data = await peer.requestChunk(
-            messageEventId: messageEventId,
-            attachmentId: attachmentId,
-            index: index,
-          );
-          final bool stored =
-              data != null &&
-              await _store.storeChunk(
-                messageEventId,
-                attachmentId,
-                index,
-                data,
-              );
+          Uint8List? data;
+          bool stored = false;
+          try {
+            data = await peer.requestChunk(
+              messageEventId: messageEventId,
+              attachmentId: attachmentId,
+              index: index,
+            );
+            stored =
+                data != null &&
+                await _store.storeChunk(
+                  messageEventId,
+                  attachmentId,
+                  index,
+                  data,
+                );
+          } on Object catch (error, stackTrace) {
+            talker.warning(
+              'Mesh content: chunk request failed',
+              error,
+              stackTrace,
+            );
+          }
+          final bool firstCompletion = stored && completed.add(index);
+          final Set<String>? active = activeByChunk[index];
+          if (active != null) {
+            active.remove(peer.sessionId);
+            if (active.isEmpty) {
+              activeByChunk.remove(index);
+            }
+          }
           if (stored) {
-            done++;
-            onProgress?.call(done, total);
+            todo.remove(index);
+            if (firstCompletion) {
+              failedByChunk.remove(index);
+              done++;
+              onProgress?.call(done, total);
+            }
             continue;
           }
           if (data != null) {
             // The peer sent a chunk that fails validation: stop using it.
             await peer.close();
           }
+          if (completed.contains(index)) {
+            failedByChunk.remove(index);
+            continue;
+          }
+          failedByChunk.putIfAbsent(index, () => <String>{}).add(
+            peer.sessionId,
+          );
+          if (activeByChunk.containsKey(index)) {
+            continue;
+          }
+          failedByChunk.remove(index);
           final int tries = (attempts[index] ?? 0) + 1;
           attempts[index] = tries;
           if (tries >= _kMaxChunkAttempts) {
             failed = true;
             return;
           }
-          todo.add(index);
+          if (!todo.contains(index)) {
+            todo.add(index);
+          }
         }
       }
 
@@ -562,7 +668,7 @@ class MeshContentService {
       await Future.wait(<Future<void>>[
         for (int i = 0; i < workers; i++) worker(),
       ]);
-      if (failed || done < total) {
+      if (done < total) {
         return MeshContentDownloadOutcome.interrupted;
       }
       return _outcome(
