@@ -23,6 +23,8 @@ import 'package:fluxer_app/features/settings/providers/preferences/chat_preferen
 import 'package:fluxer_app/features/shell/presentation/responsive_layout.dart';
 import 'package:fluxer_app/features/ui/spinner/fluxer_loading_spinner.dart';
 import 'package:fluxer_app/features/ui/tappable/fluxer_gesture_detector.dart';
+import 'package:fluxer_app/features/ui/toast/fluxer_toast.dart';
+import 'package:fluxer_app/features/ui/toast/toast_provider.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/widgets/shared_video_controls.dart';
@@ -126,13 +128,29 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
     }
     setState(() => _isLoading = true);
     try {
+      final bool requiresMeshPlayback = widget.preparePlaybackUrl != null;
       String? localUrl;
-      try {
-        localUrl = await widget.preparePlaybackUrl?.call();
-      } on Object {
-        localUrl = null;
+      if (requiresMeshPlayback) {
+        try {
+          localUrl = await widget.preparePlaybackUrl!.call();
+        } on Object {
+          localUrl = null;
+        }
       }
       if (!mounted) {
+        return;
+      }
+      if (requiresMeshPlayback && localUrl == null) {
+        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+        _markPlaybackFailed();
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.chatAttachmentDownloadFailedToast,
+                variant: FluxerToastVariant.danger,
+              ),
+            );
         return;
       }
       final ChatFullscreenVideoLaunchContext launchContext = localUrl == null
@@ -174,11 +192,21 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
       if (_hasLoadedMedia) {
         await player.play();
       } else {
+        final bool requiresMeshPlayback = widget.preparePlaybackUrl != null;
         String? localUrl;
-        try {
-          localUrl = await widget.preparePlaybackUrl?.call();
-        } on Object {
-          localUrl = null;
+        if (requiresMeshPlayback) {
+          try {
+            localUrl = await widget.preparePlaybackUrl!.call();
+          } on Object {
+            localUrl = null;
+          }
+          if (!mounted || _playbackFailed) {
+            return;
+          }
+          if (localUrl == null) {
+            _markPlaybackFailed();
+            return;
+          }
         }
         final String playbackUrl =
             localUrl ?? await resolvePlaybackUrl(widget.source);

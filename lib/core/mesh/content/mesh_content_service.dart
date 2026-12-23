@@ -419,6 +419,7 @@ class MeshContentService {
     required Iterable<String> candidates,
     Map<String, Set<int>>? availableChunks,
     void Function(int received, int total)? onProgress,
+    void Function(int bytes)? onBytesReceived,
     int maxPeers = kMeshContentMaxDownloadPeers,
   }) async {
     final MeshAttachmentStatus status;
@@ -635,6 +636,7 @@ class MeshContentService {
             if (firstCompletion) {
               failedByChunk.remove(index);
               done++;
+              onBytesReceived?.call(data?.length ?? 0);
               onProgress?.call(done, total);
             }
             continue;

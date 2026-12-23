@@ -25,6 +25,8 @@ import 'package:fluxer_app/features/mature_content/presentation/widgets/mature_m
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/appearance_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/chat_preferences_provider.dart';
+import 'package:fluxer_app/features/ui/toast/fluxer_toast.dart';
+import 'package:fluxer_app/features/ui/toast/toast_provider.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/material_ui.dart';
@@ -443,6 +445,18 @@ class AttachmentMediaGrid extends ConsumerWidget {
         );
       }
       if (!context.mounted) {
+        return;
+      }
+      if (mesh != null && localPath == null) {
+        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+        ProviderScope.containerOf(context, listen: false)
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.chatAttachmentDownloadFailedToast,
+                variant: FluxerToastVariant.danger,
+              ),
+            );
         return;
       }
       ChatFullscreenVideoLaunchContext launchContext =

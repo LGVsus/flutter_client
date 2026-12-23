@@ -125,6 +125,8 @@ class MeshRuntime {
   final Set<String> _knownOrigins = <String>{};
   final Map<String, _MeshContentTraffic> _contentTraffic =
       <String, _MeshContentTraffic>{};
+  final Map<String, _MeshLiveTransfer> _liveTransfers =
+      <String, _MeshLiveTransfer>{};
   final Map<String, DateTime> _expressionNegativeUntil = <String, DateTime>{};
   final Map<String, ({_MeshChatSeederPresence presence, DateTime at})>
   _seederPresenceCache =
@@ -163,6 +165,7 @@ class MeshRuntime {
       _seederRefreshTimer = null;
       _knownOrigins.clear();
       _contentTraffic.clear();
+      _liveTransfers.clear();
       _contentTrafficLoadedFor = null;
       _setTransfers(generation, MeshTransferStats.empty);
       unawaited(_disposeContentPlane());
@@ -431,10 +434,15 @@ class MeshRuntime {
         'Expression download key=${ref.contentKey} '
         'candidates=${candidates.length}',
       );
-      final MeshContentDownloadOutcome outcome = await service.download(
-        messageEventId: ref.meshMessageEventId,
-        attachmentId: ref.meshAttachmentId,
-        candidates: candidates,
+      final MeshContentDownloadOutcome outcome = await _runLiveDownload(
+        key: ref.contentKey,
+        authorUserId: null,
+        run: (void Function(int bytes) onBytesReceived) => service.download(
+          messageEventId: ref.meshMessageEventId,
+          attachmentId: ref.meshAttachmentId,
+          candidates: candidates,
+          onBytesReceived: onBytesReceived,
+        ),
       );
       if (outcome == MeshContentDownloadOutcome.complete) {
         final File? file = await store.completeDataFile(ref);
@@ -446,11 +454,13 @@ class MeshRuntime {
           }
           await _announceExpressionDescriptor(ref, store);
           final int size = await file.length();
-          _recordContentDownloaded(size, null);
+          _finishLiveDownload(ref.contentKey, size, null);
           _expressionNegativeUntil.remove(ref.contentKey);
           _info(
             'Expression download complete key=${ref.contentKey} bytes=$size',
           );
+        } else {
+          _clearLiveDownload(ref.contentKey);
         }
         return file;
       }
@@ -463,6 +473,7 @@ class MeshRuntime {
       );
       return null;
     } on Object catch (error) {
+      _clearLiveDownload(ref.contentKey);
       _expressionNegativeUntil[ref.contentKey] = DateTime.now().add(
         const Duration(seconds: 15),
       );
@@ -1046,12 +1057,17 @@ class MeshRuntime {
       _info(
         'Chat download key=${ref.contentKey} candidates=${candidates.length}',
       );
-      final MeshContentDownloadOutcome outcome = await service.download(
-        messageEventId: ref.meshMessageEventId,
-        attachmentId: ref.meshAttachmentId,
-        candidates: candidates,
-        availableChunks: availableChunks,
-        onProgress: onProgress,
+      final MeshContentDownloadOutcome outcome = await _runLiveDownload(
+        key: ref.contentKey,
+        authorUserId: authorUserId,
+        run: (void Function(int bytes) onBytesReceived) => service.download(
+          messageEventId: ref.meshMessageEventId,
+          attachmentId: ref.meshAttachmentId,
+          candidates: candidates,
+          availableChunks: availableChunks,
+          onProgress: onProgress,
+          onBytesReceived: onBytesReceived,
+        ),
       );
       if (outcome == MeshContentDownloadOutcome.complete) {
         final Uint8List? data = await store.readCompleteData(ref);
@@ -1062,7 +1078,9 @@ class MeshRuntime {
             _warn('Seeder mark failed: ${_describeError(error)}');
           }
           await _announceChatDescriptor(ref, store);
-          _recordContentDownloaded(data.length, authorUserId);
+          _finishLiveDownload(ref.contentKey, data.length, authorUserId);
+        } else {
+          _clearLiveDownload(ref.contentKey);
         }
         _notifyChatAttachmentStateChanged();
         _info(
@@ -1105,6 +1123,7 @@ class MeshRuntime {
       );
       return MeshChatDownloadResult(outcome: outcome);
     } on Object catch (error) {
+      _clearLiveDownload(ref.contentKey);
       _warn('Chat attachment download failed: ${_describeError(error)}');
       final MeshChatDownloadResult? fallback = await _tryChatFallbackDownload(
         ref: ref,
@@ -2300,6 +2319,7 @@ class MeshRuntime {
     _generation++;
     _seederPresenceCache.clear();
     _seederPresenceInFlight.clear();
+    _liveTransfers.clear();
     _chatDownloadInFlight.clear();
     _chatBackgroundRetryKeys.clear();
     _cancelBackgroundTimer();
@@ -2803,6 +2823,21 @@ class MeshRuntime {
             int receivedEvents,
           })
         >{};
+    void addBytes(String userId, {int sent = 0, int received = 0}) {
+      if (sent <= 0 && received <= 0) {
+        return;
+      }
+      final current =
+          merged[userId] ??
+          (sentBytes: 0, receivedBytes: 0, sentEvents: 0, receivedEvents: 0);
+      merged[userId] = (
+        sentBytes: current.sentBytes + sent,
+        receivedBytes: current.receivedBytes + received,
+        sentEvents: current.sentEvents,
+        receivedEvents: current.receivedEvents,
+      );
+    }
+
     for (final MeshUserTransferStats user in native.users) {
       merged[user.userId] = (
         sentBytes: user.sentBytes,
@@ -2818,16 +2853,29 @@ class MeshRuntime {
       if (traffic.sentBytes <= 0 && traffic.receivedBytes <= 0) {
         continue;
       }
-      final current =
-          merged[entry.key] ??
-          (sentBytes: 0, receivedBytes: 0, sentEvents: 0, receivedEvents: 0);
-      merged[entry.key] = (
-        sentBytes: current.sentBytes + traffic.sentBytes,
-        receivedBytes: current.receivedBytes + traffic.receivedBytes,
-        sentEvents: current.sentEvents,
-        receivedEvents: current.receivedEvents,
+      addBytes(
+        entry.key,
+        sent: traffic.sentBytes,
+        received: traffic.receivedBytes,
       );
       contentTotal += traffic.sentBytes + traffic.receivedBytes;
+    }
+    var liveTotal = 0;
+    final String? selfUserId = _activeUserId;
+    for (final _MeshLiveTransfer live in _liveTransfers.values) {
+      final int received = live.receivedBytes;
+      if (received <= 0) {
+        continue;
+      }
+      if (selfUserId != null) {
+        addBytes(selfUserId, received: received);
+        liveTotal += received;
+      }
+      final String? author = live.authorUserId?.trim();
+      if (author != null && author.isNotEmpty && author != selfUserId) {
+        addBytes(author, sent: received);
+        liveTotal += received;
+      }
     }
     final List<MeshUserTransferStats> users =
         merged.entries
@@ -2871,7 +2919,7 @@ class MeshRuntime {
     return MeshTransferStats(
       spaces: native.spaces,
       users: users,
-      totalBytes: native.totalBytes + contentTotal,
+      totalBytes: native.totalBytes + contentTotal + liveTotal,
       totalEvents: native.totalEvents,
       hiddenUserIds: hidden.toList(growable: false)..sort(),
     );
@@ -2975,6 +3023,64 @@ class MeshRuntime {
     }
   }
 
+  void _resetLiveDownload(String key) {
+    if (_liveTransfers.remove(key) != null && !_disposed) {
+      transfers.value = _mergeContentTraffic(_nativeTransfers);
+    }
+  }
+
+  void _recordLiveDownload(String key, int bytes, String? authorUserId) {
+    if (_disposed || bytes <= 0 || _activeUserId == null) {
+      return;
+    }
+    final _MeshLiveTransfer? current = _liveTransfers[key];
+    final String? author = authorUserId?.trim();
+    _liveTransfers[key] = _MeshLiveTransfer(
+      authorUserId: author == null || author.isEmpty ? null : author,
+      receivedBytes: (current?.receivedBytes ?? 0) + bytes,
+    );
+    transfers.value = _mergeContentTraffic(_nativeTransfers);
+  }
+
+  Future<MeshContentDownloadOutcome> _runLiveDownload({
+    required String key,
+    required String? authorUserId,
+    required Future<MeshContentDownloadOutcome> Function(
+      void Function(int bytes) onBytesReceived,
+    )
+    run,
+  }) async {
+    _resetLiveDownload(key);
+    MeshContentDownloadOutcome? outcome;
+    try {
+      outcome = await run(
+        (int bytes) => _recordLiveDownload(key, bytes, authorUserId),
+      );
+      return outcome;
+    } finally {
+      if (outcome != MeshContentDownloadOutcome.complete) {
+        _clearLiveDownload(key);
+      }
+    }
+  }
+
+  void _finishLiveDownload(String key, int bytes, String? authorUserId) {
+    final bool hadLive = _liveTransfers.remove(key) != null;
+    if (bytes <= 0 || _activeUserId == null) {
+      if (hadLive && !_disposed) {
+        transfers.value = _mergeContentTraffic(_nativeTransfers);
+      }
+      return;
+    }
+    _recordContentDownloaded(bytes, authorUserId);
+  }
+
+  void _clearLiveDownload(String key) {
+    if (_liveTransfers.remove(key) != null && !_disposed) {
+      transfers.value = _mergeContentTraffic(_nativeTransfers);
+    }
+  }
+
   void _addContentTraffic(
     String userId, {
     int sent = 0,
@@ -3072,5 +3178,12 @@ class _MeshContentTraffic {
   const _MeshContentTraffic({this.sentBytes = 0, this.receivedBytes = 0});
 
   final int sentBytes;
+  final int receivedBytes;
+}
+
+class _MeshLiveTransfer {
+  const _MeshLiveTransfer({this.authorUserId, this.receivedBytes = 0});
+
+  final String? authorUserId;
   final int receivedBytes;
 }
