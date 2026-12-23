@@ -105,6 +105,9 @@ class MeshRuntime {
   final Map<String, ({int count, DateTime at})> _seederCountCache =
       <String, ({int count, DateTime at})>{};
   final Map<String, Future<int>> _seederCountInFlight = <String, Future<int>>{};
+  final Map<String, Future<MeshChatDownloadResult>> _chatDownloadInFlight =
+      <String, Future<MeshChatDownloadResult>>{};
+  final Set<String> _chatBackgroundRetryKeys = <String>{};
   final Map<String, Future<File?>> _expressionResolutions =
       <String, Future<File?>>{};
   MeshTransferStats _nativeTransfers = MeshTransferStats.empty;
@@ -136,6 +139,8 @@ class MeshRuntime {
       _expressionStore = null;
       _expressionNegativeUntil.clear();
       _expressionResolutions.clear();
+      _chatDownloadInFlight.clear();
+      _chatBackgroundRetryKeys.clear();
     }
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
       if (isFluxerMeshSupported) {
@@ -715,6 +720,36 @@ class MeshRuntime {
       messageId: messageId,
       attachmentId: attachmentId,
     );
+    final Future<MeshChatDownloadResult>? inFlight =
+        _chatDownloadInFlight[ref.contentKey];
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final Future<MeshChatDownloadResult> future =
+        _downloadChatAttachmentInternal(
+          ref: ref,
+          store: store,
+          authorUserId: authorUserId,
+          guildId: guildId,
+          onProgress: onProgress,
+        );
+    _chatDownloadInFlight[ref.contentKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_chatDownloadInFlight[ref.contentKey], future)) {
+        _chatDownloadInFlight.remove(ref.contentKey);
+      }
+    }
+  }
+
+  Future<MeshChatDownloadResult> _downloadChatAttachmentInternal({
+    required MeshChatAttachmentRef ref,
+    required MeshChatAttachmentStore store,
+    required String? authorUserId,
+    required String? guildId,
+    required void Function(int received, int total)? onProgress,
+  }) async {
     unawaited(store.rememberSpace(ref, guildId: guildId));
     final Uint8List? existing = await store.readCompleteData(ref);
     if (existing != null) {
@@ -768,6 +803,11 @@ class MeshRuntime {
           'Chat download no seeders key=${ref.contentKey} '
           'entries=${entries.length}',
         );
+        _scheduleChatAttachmentRetry(
+          ref,
+          authorUserId: authorUserId,
+          guildId: guildId,
+        );
         return const MeshChatDownloadResult(
           outcome: MeshContentDownloadOutcome.noSeeders,
         );
@@ -810,15 +850,87 @@ class MeshRuntime {
         );
         return MeshChatDownloadResult(outcome: outcome, bytes: data);
       }
+      if (outcome == MeshContentDownloadOutcome.interrupted) {
+        _scheduleChatAttachmentRetry(
+          ref,
+          authorUserId: authorUserId,
+          guildId: guildId,
+        );
+      }
       _info(
         'Chat download ended key=${ref.contentKey} outcome=${outcome.name}',
       );
       return MeshChatDownloadResult(outcome: outcome);
     } on Object catch (error) {
       _warn('Chat attachment download failed: ${_describeError(error)}');
+      _scheduleChatAttachmentRetry(
+        ref,
+        authorUserId: authorUserId,
+        guildId: guildId,
+      );
       return const MeshChatDownloadResult(
         outcome: MeshContentDownloadOutcome.interrupted,
       );
+    }
+  }
+
+  void _scheduleChatAttachmentRetry(
+    MeshChatAttachmentRef ref, {
+    String? authorUserId,
+    String? guildId,
+  }) {
+    if (_disposed ||
+        !_meshActive ||
+        !_chatBackgroundRetryKeys.add(ref.contentKey)) {
+      return;
+    }
+    unawaited(
+      _runChatAttachmentRetry(
+        ref,
+        authorUserId: authorUserId,
+        guildId: guildId,
+      ),
+    );
+  }
+
+  Future<void> _runChatAttachmentRetry(
+    MeshChatAttachmentRef ref, {
+    String? authorUserId,
+    String? guildId,
+  }) async {
+    const List<Duration> delays = <Duration>[
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+      Duration(seconds: 16),
+    ];
+    try {
+      for (final Duration delay in delays) {
+        await Future<void>.delayed(delay);
+        if (_disposed || !_meshActive) {
+          return;
+        }
+        final MeshChatAttachmentStore? store = _chatStore;
+        if (store == null || await store.hasCompleteData(ref)) {
+          return;
+        }
+        final MeshChatDownloadResult result = await downloadChatAttachment(
+          channelId: ref.channelId,
+          messageId: ref.messageId,
+          attachmentId: ref.attachmentId,
+          authorUserId: authorUserId,
+          guildId: guildId,
+        );
+        if (result.outcome == MeshContentDownloadOutcome.complete) {
+          return;
+        }
+        if (result.outcome != MeshContentDownloadOutcome.noSeeders &&
+            result.outcome != MeshContentDownloadOutcome.interrupted) {
+          return;
+        }
+      }
+    } finally {
+      _chatBackgroundRetryKeys.remove(ref.contentKey);
     }
   }
 
@@ -1002,6 +1114,8 @@ class MeshRuntime {
     _generation++;
     _seederCountCache.clear();
     _seederCountInFlight.clear();
+    _chatDownloadInFlight.clear();
+    _chatBackgroundRetryKeys.clear();
     _cancelBackgroundTimer();
     unawaited(_disposeContentPlane());
     status.dispose();
