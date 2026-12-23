@@ -26,7 +26,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         ensureMeshCryptoProvider()
         controller = MeshNodeController(binding.applicationContext)
         executor = Executors.newSingleThreadExecutor()
-        signalExecutor = Executors.newSingleThreadExecutor()
+        signalExecutor = Executors.newFixedThreadPool(4)
         channel =
             MethodChannel(binding.binaryMessenger, CHANNEL_NAME).also {
                 it.setMethodCallHandler(this)

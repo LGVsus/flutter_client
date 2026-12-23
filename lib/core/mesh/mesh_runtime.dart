@@ -599,6 +599,7 @@ class MeshRuntime {
     required String channelId,
     required String messageId,
     required String attachmentId,
+    bool includeRemoteSeeders = true,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
     if (store == null) {
@@ -611,13 +612,14 @@ class MeshRuntime {
     );
     final bool downloaded = await store.hasCompleteData(ref);
     final bool seeding = downloaded && await store.isSeedingForRef(ref);
-    final int remoteSeeders = _meshActive
-        ? await countChatAttachmentSeeders(
-            channelId: channelId,
-            messageId: messageId,
-            attachmentId: attachmentId,
-          )
-        : 0;
+    final int remoteSeeders =
+        includeRemoteSeeders && _meshActive
+            ? await countChatAttachmentSeeders(
+                channelId: channelId,
+                messageId: messageId,
+                attachmentId: attachmentId,
+              )
+            : 0;
     return MeshChatAttachmentState(
       downloaded: downloaded,
       seeding: seeding,
@@ -850,7 +852,8 @@ class MeshRuntime {
         );
         return MeshChatDownloadResult(outcome: outcome, bytes: data);
       }
-      if (outcome == MeshContentDownloadOutcome.interrupted) {
+      if (outcome == MeshContentDownloadOutcome.interrupted ||
+          outcome == MeshContentDownloadOutcome.noSeeders) {
         _scheduleChatAttachmentRetry(
           ref,
           authorUserId: authorUserId,

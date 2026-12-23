@@ -119,9 +119,10 @@ class NativeMeshContentStore implements MeshContentStore {
 }
 
 class _HaveQuery {
-  _HaveQuery(this.expected);
+  _HaveQuery(this.expected, {this.stopOnFirstAnswer = false});
 
   final Set<String> expected;
+  final bool stopOnFirstAnswer;
   final Set<String> seeders = <String>{};
   final Completer<void> _done = Completer<void>();
 
@@ -132,7 +133,10 @@ class _HaveQuery {
       return;
     }
     seeders.add(from);
-    if (seeders.length == expected.length && !_done.isCompleted) {
+    final bool done = stopOnFirstAnswer
+        ? seeders.isNotEmpty
+        : seeders.length == expected.length;
+    if (done && !_done.isCompleted) {
       _done.complete();
     }
   }
@@ -317,13 +321,17 @@ class MeshContentService {
     required String attachmentId,
     required Iterable<String> candidates,
     Duration timeout = kMeshContentSeederQueryTimeout,
+    bool stopOnFirstAnswer = false,
   }) async {
     final Set<String> nodes = candidates.toSet();
     if (nodes.isEmpty) {
       return <String>{};
     }
     final String queryId = _randomId();
-    final _HaveQuery query = _HaveQuery(nodes);
+    final _HaveQuery query = _HaveQuery(
+      nodes,
+      stopOnFirstAnswer: stopOnFirstAnswer,
+    );
     _queries[queryId] = query;
     try {
       final MeshContentHaveQuery signal = MeshContentHaveQuery(
@@ -426,6 +434,7 @@ class MeshContentService {
         messageEventId: messageEventId,
         attachmentId: attachmentId,
         candidates: candidates,
+        stopOnFirstAnswer: true,
       );
       if (seeders.isNotEmpty) {
         break;

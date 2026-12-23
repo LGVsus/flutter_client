@@ -70,7 +70,7 @@ class _MeshAttachmentControlsState
       }
     });
     if (runtime.contentPlaneReady) {
-      unawaited(_refresh());
+      unawaited(_refreshInitial());
     }
   }
 
@@ -82,7 +82,7 @@ class _MeshAttachmentControlsState
         oldWidget.attachmentId != widget.attachmentId) {
       setState(() => _state = null);
       if (_enabled) {
-        unawaited(_refresh());
+        unawaited(_refreshInitial());
       }
     }
   }
@@ -110,12 +110,19 @@ class _MeshAttachmentControlsState
     if (ready != _lastContentPlaneReady) {
       _lastContentPlaneReady = ready;
       if (mounted) {
-        unawaited(_refresh());
+        unawaited(_refreshInitial());
       }
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refreshInitial() async {
+    await _refresh(includeRemoteSeeders: false);
+    if (mounted) {
+      await _refresh();
+    }
+  }
+
+  Future<void> _refresh({bool includeRemoteSeeders = true}) async {
     if (!_enabled) {
       return;
     }
@@ -127,6 +134,7 @@ class _MeshAttachmentControlsState
             channelId: widget.channelId,
             messageId: widget.messageId,
             attachmentId: widget.attachmentId,
+            includeRemoteSeeders: includeRemoteSeeders,
           );
       if (!mounted || token != _refreshToken) {
         return;
@@ -361,7 +369,7 @@ class _MeshImageDownloadOverlayState
     runtime.chatAttachmentStateRevision.addListener(_onRuntimeChanged);
     runtime.status.addListener(_onRuntimeStatusChanged);
     if (runtime.contentPlaneReady) {
-      unawaited(_refresh());
+      unawaited(_refreshInitial());
     }
   }
 
@@ -374,7 +382,7 @@ class _MeshImageDownloadOverlayState
       _autoTriggered = false;
       _state = null;
       if (_enabled) {
-        unawaited(_refresh());
+        unawaited(_refreshInitial());
       }
     }
   }
@@ -401,12 +409,19 @@ class _MeshImageDownloadOverlayState
     if (ready != _lastContentPlaneReady) {
       _lastContentPlaneReady = ready;
       if (mounted) {
-        unawaited(_refresh());
+        unawaited(_refreshInitial());
       }
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refreshInitial() async {
+    await _refresh(includeRemoteSeeders: false);
+    if (mounted) {
+      await _refresh();
+    }
+  }
+
+  Future<void> _refresh({bool includeRemoteSeeders = true}) async {
     final MeshChatDownloadLocator? mesh = widget.mesh;
     if (!_enabled || mesh == null) {
       return;
@@ -419,6 +434,7 @@ class _MeshImageDownloadOverlayState
             channelId: mesh.channelId,
             messageId: mesh.messageId,
             attachmentId: mesh.attachmentId,
+            includeRemoteSeeders: includeRemoteSeeders,
           );
       if (!mounted || token != _refreshToken) {
         return;
