@@ -38,19 +38,21 @@ class EmbedYouTube extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final EmbedMedia video = embed.video!;
+    final EmbedMedia? video = embed.video;
     final EmbedMedia thumbnail = embed.thumbnail!;
     final FluxerMediaDimensions dimensions = mediaDimensionsForSize(
       dimensionSize,
     );
+    final int? videoWidth = video?.width ?? thumbnail.width;
+    final int? videoHeight = video?.height ?? thumbnail.height;
     final Size? displaySize = constrainMediaSize(
       dimensions: dimensions,
-      width: video.width,
-      height: video.height,
+      width: videoWidth,
+      height: videoHeight,
     );
     final double aspectRatio = resolveChatVideoAspectRatio(
-      width: video.width,
-      height: video.height,
+      width: videoWidth,
+      height: videoHeight,
     );
     final double width = displaySize?.width ?? dimensions.maxWidth;
 
@@ -101,7 +103,10 @@ class _YouTubeThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-    final String posterUrl = thumbnail.proxyUrl!;
+    final String posterUrl =
+        thumbnail.proxyUrl != null && thumbnail.proxyUrl!.isNotEmpty
+        ? thumbnail.proxyUrl!
+        : thumbnail.url;
     final Widget placeholder = MediaThumbHashPlaceholder(
       thumbHash: thumbnail.placeholder,
       fallback: const ColoredBox(color: Colors.black),

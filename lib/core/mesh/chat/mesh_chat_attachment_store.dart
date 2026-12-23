@@ -363,6 +363,23 @@ class MeshChatAttachmentStore implements MeshContentStore {
     );
   }
 
+  Future<String?> guildIdForContentKey(String contentKey) async {
+    if (!isMeshContentKey(contentKey)) {
+      return null;
+    }
+    final Directory dir = Directory(p.join((await _root()).path, contentKey));
+    if (!await dir.exists()) {
+      return null;
+    }
+    try {
+      final MeshSpaceMetadata metadata = await readMeshSpaceMetadata(dir);
+      final String? guildId = metadata.guildId?.trim();
+      return guildId == null || guildId.isEmpty ? null : guildId;
+    } on Object {
+      return null;
+    }
+  }
+
   Future<List<MeshStoredContent>> scanStoredEntries() async {
     final List<MeshStoredContent> entries = <MeshStoredContent>[];
     final Directory root = await _root();

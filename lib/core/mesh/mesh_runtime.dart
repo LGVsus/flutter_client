@@ -125,6 +125,9 @@ class MeshRuntime {
   final Set<String> _knownOrigins = <String>{};
   final Map<String, _MeshContentTraffic> _contentTraffic =
       <String, _MeshContentTraffic>{};
+  final Map<String, _MeshContentTraffic> _spaceContentTraffic =
+      <String, _MeshContentTraffic>{};
+  final Map<String, String> _contentSpaceIds = <String, String>{};
   final Map<String, _MeshLiveTransfer> _liveTransfers =
       <String, _MeshLiveTransfer>{};
   final Map<String, DateTime> _expressionNegativeUntil = <String, DateTime>{};
@@ -165,6 +168,8 @@ class MeshRuntime {
       _seederRefreshTimer = null;
       _knownOrigins.clear();
       _contentTraffic.clear();
+      _spaceContentTraffic.clear();
+      _contentSpaceIds.clear();
       _liveTransfers.clear();
       _contentTrafficLoadedFor = null;
       _setTransfers(generation, MeshTransferStats.empty);
@@ -579,6 +584,10 @@ class MeshRuntime {
       data: bytes,
       guildId: guildId,
     );
+    final String? spaceId = _normalizeSpaceId(guildId);
+    if (spaceId != null) {
+      _contentSpaceIds[ref.contentKey] = spaceId;
+    }
     _notifyChatAttachmentStateChanged();
     bool announced = false;
     if (_meshActive) {
@@ -609,6 +618,16 @@ class MeshRuntime {
       messageId: messageId,
       attachmentId: attachmentId,
     );
+    try {
+      final String? spaceId = await store.guildIdForContentKey(
+        ref.contentKey,
+      );
+      if (spaceId != null) {
+        _contentSpaceIds[ref.contentKey] = spaceId;
+      }
+    } on Object {
+      // Space metadata is best-effort.
+    }
     if (!await store.hasCompleteData(ref)) {
       return false;
     }
@@ -930,6 +949,10 @@ class MeshRuntime {
     String? fallbackContentType,
   }) async {
     unawaited(store.rememberSpace(ref, guildId: guildId));
+    final String? spaceId = _normalizeSpaceId(guildId);
+    if (spaceId != null) {
+      _contentSpaceIds[ref.contentKey] = spaceId;
+    }
     final Uint8List? existing = await store.readCompleteData(ref);
     if (existing != null) {
       if (_meshActive && await store.isSeedingForRef(ref)) {
@@ -1060,6 +1083,7 @@ class MeshRuntime {
       final MeshContentDownloadOutcome outcome = await _runLiveDownload(
         key: ref.contentKey,
         authorUserId: authorUserId,
+        spaceId: spaceId,
         run: (void Function(int bytes) onBytesReceived) => service.download(
           messageEventId: ref.meshMessageEventId,
           attachmentId: ref.meshAttachmentId,
@@ -1078,7 +1102,12 @@ class MeshRuntime {
             _warn('Seeder mark failed: ${_describeError(error)}');
           }
           await _announceChatDescriptor(ref, store);
-          _finishLiveDownload(ref.contentKey, data.length, authorUserId);
+          _finishLiveDownload(
+            ref.contentKey,
+            data.length,
+            authorUserId,
+            spaceId: spaceId,
+          );
         } else {
           _clearLiveDownload(ref.contentKey);
         }
@@ -1350,7 +1379,11 @@ class MeshRuntime {
         _warn('Chat range fallback announce failed: ${_describeError(error)}');
       }
     }
-    _recordContentDownloaded(data.length, authorUserId);
+    _recordContentDownloaded(
+      data.length,
+      authorUserId,
+      spaceId: _normalizeSpaceId(guildId),
+    );
     _notifyChatAttachmentStateChanged();
     _info(
       'Chat download via HTTP range fallback key=${ref.contentKey} '
@@ -1451,7 +1484,11 @@ class MeshRuntime {
         _warn('Chat fallback announce failed: ${_describeError(error)}');
       }
     }
-    _recordContentDownloaded(data.length, authorUserId);
+    _recordContentDownloaded(
+      data.length,
+      authorUserId,
+      spaceId: _normalizeSpaceId(guildId),
+    );
     _notifyChatAttachmentStateChanged();
     _info(
       'Chat download via HTTP fallback key=${ref.contentKey} '
@@ -2319,6 +2356,8 @@ class MeshRuntime {
     _generation++;
     _seederPresenceCache.clear();
     _seederPresenceInFlight.clear();
+    _spaceContentTraffic.clear();
+    _contentSpaceIds.clear();
     _liveTransfers.clear();
     _chatDownloadInFlight.clear();
     _chatBackgroundRetryKeys.clear();
@@ -2679,7 +2718,8 @@ class MeshRuntime {
                 expressions: expressionStore,
                 native: const NativeMeshContentStore(),
               ),
-        onChunkServed: (_, _, int bytes) => _recordContentServed(bytes),
+        onChunkServed: (String messageEventId, String _, int bytes) =>
+            unawaited(_recordContentServedFor(messageEventId, bytes)),
       );
       _contentSignaling = signaling;
       _content = service;
@@ -2838,6 +2878,30 @@ class MeshRuntime {
       );
     }
 
+    final Map<String, ({int sentBytes, int receivedBytes})> spaceMerged =
+        <String, ({int sentBytes, int receivedBytes})>{};
+    void addSpaceBytes(String? spaceId, {int sent = 0, int received = 0}) {
+      final String? normalized = _normalizeSpaceId(spaceId);
+      if (normalized == null || (sent <= 0 && received <= 0)) {
+        return;
+      }
+      final current =
+          spaceMerged[normalized] ?? (sentBytes: 0, receivedBytes: 0);
+      spaceMerged[normalized] = (
+        sentBytes: current.sentBytes + sent,
+        receivedBytes: current.receivedBytes + received,
+      );
+    }
+
+    for (final MapEntry<String, _MeshContentTraffic> entry
+        in _spaceContentTraffic.entries) {
+      addSpaceBytes(
+        entry.key,
+        sent: entry.value.sentBytes,
+        received: entry.value.receivedBytes,
+      );
+    }
+
     for (final MeshUserTransferStats user in native.users) {
       merged[user.userId] = (
         sentBytes: user.sentBytes,
@@ -2869,6 +2933,7 @@ class MeshRuntime {
       }
       if (selfUserId != null) {
         addBytes(selfUserId, received: received);
+        addSpaceBytes(live.spaceId, received: received);
         liveTotal += received;
       }
       final String? author = live.authorUserId?.trim();
@@ -2916,8 +2981,97 @@ class MeshRuntime {
     if (!_shareOwnTraffic && _activeUserId != null) {
       hidden.add(_activeUserId!);
     }
+    final Map<String, MeshSpaceTransferStats> spacesById =
+        <String, MeshSpaceTransferStats>{
+          for (final MeshSpaceTransferStats space in native.spaces)
+            space.spaceId: space,
+        };
+    if (selfUserId != null) {
+      for (final MapEntry<String, ({int sentBytes, int receivedBytes})> entry
+          in spaceMerged.entries) {
+        final int sent = entry.value.sentBytes;
+        final int received = entry.value.receivedBytes;
+        if (sent <= 0 && received <= 0) {
+          continue;
+        }
+        final MeshSpaceTransferStats? existing = spacesById[entry.key];
+        if (existing == null) {
+          spacesById[entry.key] = MeshSpaceTransferStats(
+            spaceId: entry.key,
+            kind: '',
+            name: entry.key,
+            totalBytes: sent + received,
+            totalEvents: 0,
+            users: <MeshUserTransferStats>[
+              MeshUserTransferStats(
+                userId: selfUserId,
+                sentBytes: sent,
+                receivedBytes: received,
+                sentEvents: 0,
+                receivedEvents: 0,
+              ),
+            ],
+          );
+          continue;
+        }
+        final List<MeshUserTransferStats> spaceUsers =
+            List<MeshUserTransferStats>.of(existing.users);
+        final int userIndex = spaceUsers.indexWhere(
+          (MeshUserTransferStats user) => user.userId == selfUserId,
+        );
+        if (userIndex >= 0) {
+          final MeshUserTransferStats current = spaceUsers[userIndex];
+          spaceUsers[userIndex] = MeshUserTransferStats(
+            userId: current.userId,
+            sentBytes: current.sentBytes + sent,
+            receivedBytes: current.receivedBytes + received,
+            sentEvents: current.sentEvents,
+            receivedEvents: current.receivedEvents,
+          );
+        } else {
+          spaceUsers.add(
+            MeshUserTransferStats(
+              userId: selfUserId,
+              sentBytes: sent,
+              receivedBytes: received,
+              sentEvents: 0,
+              receivedEvents: 0,
+            ),
+          );
+        }
+        spaceUsers.sort((MeshUserTransferStats a, MeshUserTransferStats b) {
+          final int totalA = a.sentBytes + a.receivedBytes;
+          final int totalB = b.sentBytes + b.receivedBytes;
+          if (totalA != totalB) {
+            return totalB.compareTo(totalA);
+          }
+          final int sentOrder = b.sentBytes.compareTo(a.sentBytes);
+          if (sentOrder != 0) {
+            return sentOrder;
+          }
+          return a.userId.compareTo(b.userId);
+        });
+        spacesById[entry.key] = MeshSpaceTransferStats(
+          spaceId: existing.spaceId,
+          kind: existing.kind,
+          name: existing.name,
+          totalBytes: existing.totalBytes + sent + received,
+          totalEvents: existing.totalEvents,
+          users: spaceUsers,
+        );
+      }
+    }
+    final List<MeshSpaceTransferStats> spaces = spacesById.values.toList(
+      growable: false,
+    )..sort((MeshSpaceTransferStats a, MeshSpaceTransferStats b) {
+        final int totalOrder = b.totalBytes.compareTo(a.totalBytes);
+        if (totalOrder != 0) {
+          return totalOrder;
+        }
+        return a.spaceId.compareTo(b.spaceId);
+      });
     return MeshTransferStats(
-      spaces: native.spaces,
+      spaces: spaces,
       users: users,
       totalBytes: native.totalBytes + contentTotal + liveTotal,
       totalEvents: native.totalEvents,
@@ -2927,6 +3081,14 @@ class MeshRuntime {
 
   String _contentTrafficKey(String userId) =>
       'fluxer_mesh_content_traffic_v1_$userId';
+
+  String _contentSpaceTrafficKey(String userId) =>
+      'fluxer_mesh_content_space_traffic_v1_$userId';
+
+  String? _normalizeSpaceId(String? spaceId) {
+    final String? trimmed = spaceId?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
 
   Future<void> _loadContentTraffic(String userId) async {
     if (_contentTrafficLoadedFor == userId || _disposed) {
@@ -2965,6 +3127,39 @@ class MeshRuntime {
         );
         changed = true;
       }
+      final String? rawSpaces = prefs.getString(
+        _contentSpaceTrafficKey(userId),
+      );
+      if (rawSpaces != null &&
+          rawSpaces.isNotEmpty &&
+          !_disposed &&
+          _activeUserId == userId) {
+        final Object? decodedSpaces = jsonDecode(rawSpaces);
+        if (decodedSpaces is Map<Object?, Object?>) {
+          for (final MapEntry<Object?, Object?> entry
+              in decodedSpaces.entries) {
+            final Object? key = entry.key;
+            final Object? value = entry.value;
+            if (key is! String || value is! Map<Object?, Object?>) {
+              continue;
+            }
+            final Object? rawSent = value['s'];
+            final Object? rawReceived = value['r'];
+            final int sent = rawSent is int ? rawSent : 0;
+            final int received = rawReceived is int ? rawReceived : 0;
+            if (sent <= 0 && received <= 0) {
+              continue;
+            }
+            final _MeshContentTraffic current =
+                _spaceContentTraffic[key] ?? const _MeshContentTraffic();
+            _spaceContentTraffic[key] = _MeshContentTraffic(
+              sentBytes: current.sentBytes + sent,
+              receivedBytes: current.receivedBytes + received,
+            );
+            changed = true;
+          }
+        }
+      }
       if (changed && !_disposed && _activeUserId == userId) {
         transfers.value = _mergeContentTraffic(_nativeTransfers);
       }
@@ -2987,7 +3182,17 @@ class MeshRuntime {
             'r': entry.value.receivedBytes,
           },
     };
+    final Map<String, Object?> spacePayload = <String, Object?>{
+      for (final MapEntry<String, _MeshContentTraffic> entry
+          in _spaceContentTraffic.entries)
+        if (entry.value.sentBytes > 0 || entry.value.receivedBytes > 0)
+          entry.key: <String, int>{
+            's': entry.value.sentBytes,
+            'r': entry.value.receivedBytes,
+          },
+    };
     unawaited(_writeContentTraffic(userId, payload));
+    unawaited(_writeContentSpaceTraffic(userId, spacePayload));
   }
 
   Future<void> _writeContentTraffic(
@@ -3002,17 +3207,83 @@ class MeshRuntime {
     }
   }
 
-  void _recordContentServed(int bytes) {
-    if (bytes <= 0 || _activeUserId == null) {
-      return;
+  Future<void> _writeContentSpaceTraffic(
+    String userId,
+    Map<String, Object?> payload,
+  ) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _contentSpaceTrafficKey(userId),
+        jsonEncode(payload),
+      );
+    } on Object catch (error) {
+      _warn('Content space traffic persist failed: ${_describeError(error)}');
     }
-    _addContentTraffic(_activeUserId!, sent: bytes);
   }
 
-  void _recordContentDownloaded(int bytes, String? authorUserId) {
+  Future<void> _recordContentServedFor(
+    String messageEventId,
+    int bytes,
+  ) async {
+    final String? userId = _activeUserId;
+    if (_disposed || bytes <= 0 || userId == null) {
+      return;
+    }
+    final String? contentKey =
+        MeshChatAttachmentRef.isChatMeshMessageId(messageEventId)
+        ? messageEventId.substring('chatm_'.length)
+        : null;
+    String? spaceId;
+    if (contentKey != null) {
+      spaceId = _contentSpaceIds[contentKey];
+      if (spaceId == null) {
+        final MeshChatAttachmentStore? store = _ensureChatStore();
+        if (store != null) {
+          try {
+            spaceId = await store.guildIdForContentKey(contentKey);
+          } on Object catch (error) {
+            _warn('Content space lookup failed: ${_describeError(error)}');
+          }
+          if (_disposed || _activeUserId != userId) {
+            return;
+          }
+          if (spaceId != null) {
+            _contentSpaceIds[contentKey] = spaceId;
+          }
+        }
+      }
+    }
+    if (_disposed || _activeUserId != userId) {
+      return;
+    }
+    _recordContentServed(bytes, spaceId: spaceId);
+  }
+
+  void _recordContentServed(int bytes, {String? spaceId}) {
     final String? userId = _activeUserId;
     if (bytes <= 0 || userId == null) {
       return;
+    }
+    final String? normalizedSpace = _normalizeSpaceId(spaceId);
+    if (normalizedSpace != null) {
+      _addSpaceContentTraffic(normalizedSpace, sent: bytes, notify: false);
+    }
+    _addContentTraffic(userId, sent: bytes);
+  }
+
+  void _recordContentDownloaded(
+    int bytes,
+    String? authorUserId, {
+    String? spaceId,
+  }) {
+    final String? userId = _activeUserId;
+    if (bytes <= 0 || userId == null) {
+      return;
+    }
+    final String? normalizedSpace = _normalizeSpaceId(spaceId);
+    if (normalizedSpace != null) {
+      _addSpaceContentTraffic(normalizedSpace, received: bytes, notify: false);
     }
     _addContentTraffic(userId, received: bytes, persist: false);
     final String? author = authorUserId?.trim();
@@ -3029,7 +3300,12 @@ class MeshRuntime {
     }
   }
 
-  void _recordLiveDownload(String key, int bytes, String? authorUserId) {
+  void _recordLiveDownload(
+    String key,
+    int bytes,
+    String? authorUserId, {
+    String? spaceId,
+  }) {
     if (_disposed || bytes <= 0 || _activeUserId == null) {
       return;
     }
@@ -3038,6 +3314,7 @@ class MeshRuntime {
     _liveTransfers[key] = _MeshLiveTransfer(
       authorUserId: author == null || author.isEmpty ? null : author,
       receivedBytes: (current?.receivedBytes ?? 0) + bytes,
+      spaceId: _normalizeSpaceId(spaceId) ?? current?.spaceId,
     );
     transfers.value = _mergeContentTraffic(_nativeTransfers);
   }
@@ -3045,6 +3322,7 @@ class MeshRuntime {
   Future<MeshContentDownloadOutcome> _runLiveDownload({
     required String key,
     required String? authorUserId,
+    String? spaceId,
     required Future<MeshContentDownloadOutcome> Function(
       void Function(int bytes) onBytesReceived,
     )
@@ -3054,7 +3332,8 @@ class MeshRuntime {
     MeshContentDownloadOutcome? outcome;
     try {
       outcome = await run(
-        (int bytes) => _recordLiveDownload(key, bytes, authorUserId),
+        (int bytes) =>
+            _recordLiveDownload(key, bytes, authorUserId, spaceId: spaceId),
       );
       return outcome;
     } finally {
@@ -3064,7 +3343,12 @@ class MeshRuntime {
     }
   }
 
-  void _finishLiveDownload(String key, int bytes, String? authorUserId) {
+  void _finishLiveDownload(
+    String key,
+    int bytes,
+    String? authorUserId, {
+    String? spaceId,
+  }) {
     final bool hadLive = _liveTransfers.remove(key) != null;
     if (bytes <= 0 || _activeUserId == null) {
       if (hadLive && !_disposed) {
@@ -3072,11 +3356,31 @@ class MeshRuntime {
       }
       return;
     }
-    _recordContentDownloaded(bytes, authorUserId);
+    _recordContentDownloaded(bytes, authorUserId, spaceId: spaceId);
   }
 
   void _clearLiveDownload(String key) {
     if (_liveTransfers.remove(key) != null && !_disposed) {
+      transfers.value = _mergeContentTraffic(_nativeTransfers);
+    }
+  }
+
+  void _addSpaceContentTraffic(
+    String spaceId, {
+    int sent = 0,
+    int received = 0,
+    bool notify = true,
+  }) {
+    if (_disposed || spaceId.isEmpty || (sent <= 0 && received <= 0)) {
+      return;
+    }
+    final _MeshContentTraffic current =
+        _spaceContentTraffic[spaceId] ?? const _MeshContentTraffic();
+    _spaceContentTraffic[spaceId] = _MeshContentTraffic(
+      sentBytes: current.sentBytes + sent,
+      receivedBytes: current.receivedBytes + received,
+    );
+    if (notify) {
       transfers.value = _mergeContentTraffic(_nativeTransfers);
     }
   }
@@ -3182,8 +3486,13 @@ class _MeshContentTraffic {
 }
 
 class _MeshLiveTransfer {
-  const _MeshLiveTransfer({this.authorUserId, this.receivedBytes = 0});
+  const _MeshLiveTransfer({
+    this.authorUserId,
+    this.receivedBytes = 0,
+    this.spaceId,
+  });
 
   final String? authorUserId;
   final int receivedBytes;
+  final String? spaceId;
 }

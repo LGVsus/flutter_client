@@ -45,46 +45,83 @@ class EmbedGalleryDisplay {
 
 class _EmbedListRenderMetadata {
   const _EmbedListRenderMetadata({
-    required this.normalizedUrls,
-    required this.firstIndexByNormalizedUrl,
-    required this.galleryImagesByFirstIndex,
+    required this.primaryIndexByEmbedIndex,
+    required this.galleryImagesByPrimaryIndex,
   });
 
-  final List<String?> normalizedUrls;
-  final Map<String, int> firstIndexByNormalizedUrl;
-  final Map<int, List<EmbedMedia>> galleryImagesByFirstIndex;
+  final List<int> primaryIndexByEmbedIndex;
+  final Map<int, List<EmbedMedia>> galleryImagesByPrimaryIndex;
+}
+
+String? _embedDedupeKey(Embed embed) {
+  for (final String? url in <String?>[embed.url, embed.video?.url]) {
+    final String? videoId = youtubeVideoIdFromUrl(url);
+    if (videoId != null) {
+      return 'youtube:$videoId';
+    }
+  }
+  final String? normalized = normalizeEmbedUrl(embed.url);
+  if (normalized != null) {
+    return normalized;
+  }
+  return normalizeEmbedUrl(embed.video?.url);
+}
+
+int _embedRenderPriority(Embed embed) {
+  if (canRenderYouTubeEmbed(embed)) {
+    return 2;
+  }
+  if (isValidEmbedMedia(embed.video)) {
+    return 1;
+  }
+  return 0;
 }
 
 _EmbedListRenderMetadata _buildEmbedListRenderMetadata(List<Embed> embedList) {
-  final List<String?> normalizedUrls = List<String?>.filled(
-    embedList.length,
-    null,
-  );
-  final Map<String, int> firstIndexByNormalizedUrl = <String, int>{};
-  for (int index = 0; index < embedList.length; index++) {
-    final String? normalizedUrl = normalizeEmbedUrl(embedList[index].url);
-    normalizedUrls[index] = normalizedUrl;
-    if (normalizedUrl != null &&
-        !firstIndexByNormalizedUrl.containsKey(normalizedUrl)) {
-      firstIndexByNormalizedUrl[normalizedUrl] = index;
+  final int embedCount = embedList.length;
+  final List<String?> keys = List<String?>.filled(embedCount, null);
+  final Map<String, int> preferredIndexByKey = <String, int>{};
+  for (int index = 0; index < embedCount; index++) {
+    final Embed embed = embedList[index];
+    final String? key = _embedDedupeKey(embed);
+    keys[index] = key;
+    if (key == null) {
+      continue;
+    }
+    final int? existing = preferredIndexByKey[key];
+    if (existing == null ||
+        _embedRenderPriority(embed) >
+            _embedRenderPriority(embedList[existing])) {
+      preferredIndexByKey[key] = index;
     }
   }
-  final Map<int, List<EmbedMedia>> galleryImagesByFirstIndex =
+  final List<int> primaryIndexByEmbedIndex = List<int>.generate(
+    embedCount,
+    (int index) {
+      final String? key = keys[index];
+      if (key == null) {
+        return index;
+      }
+      return preferredIndexByKey[key] ?? index;
+    },
+    growable: false,
+  );
+  final Map<int, List<EmbedMedia>> galleryImagesByPrimaryIndex =
       <int, List<EmbedMedia>>{};
-  final Map<int, Set<String>> seenMediaKeysByFirstIndex = <int, Set<String>>{};
-  void tryAddGalleryMedia(int firstIndex, EmbedMedia? media) {
+  final Map<int, Set<String>> seenMediaKeysByPrimaryIndex = <int, Set<String>>{};
+  void tryAddGalleryMedia(int primaryIndex, EmbedMedia? media) {
     if (!isValidEmbedMedia(media)) {
       return;
     }
-    final List<EmbedMedia> images = galleryImagesByFirstIndex.putIfAbsent(
-      firstIndex,
+    final List<EmbedMedia> images = galleryImagesByPrimaryIndex.putIfAbsent(
+      primaryIndex,
       () => <EmbedMedia>[],
     );
     if (images.length >= kMaxEmbedGalleryMedia) {
       return;
     }
-    final Set<String> seenMediaKeys = seenMediaKeysByFirstIndex.putIfAbsent(
-      firstIndex,
+    final Set<String> seenMediaKeys = seenMediaKeysByPrimaryIndex.putIfAbsent(
+      primaryIndex,
       () => <String>{},
     );
     final String mediaKey = embedMediaEffectiveUrl(media!);
@@ -95,21 +132,18 @@ _EmbedListRenderMetadata _buildEmbedListRenderMetadata(List<Embed> embedList) {
     images.add(media);
   }
 
-  for (int index = 0; index < embedList.length; index++) {
-    final String? normalizedUrl = normalizedUrls[index];
-    if (normalizedUrl == null) {
+  for (int index = 0; index < embedCount; index++) {
+    if (keys[index] == null) {
       continue;
     }
-    final int? firstIndex = firstIndexByNormalizedUrl[normalizedUrl];
-    if (firstIndex == null) {
-      continue;
-    }
-    tryAddGalleryMedia(firstIndex, galleryMediaForEmbed(embedList[index]));
+    tryAddGalleryMedia(
+      primaryIndexByEmbedIndex[index],
+      galleryMediaForEmbed(embedList[index]),
+    );
   }
   return _EmbedListRenderMetadata(
-    normalizedUrls: normalizedUrls,
-    firstIndexByNormalizedUrl: firstIndexByNormalizedUrl,
-    galleryImagesByFirstIndex: galleryImagesByFirstIndex,
+    primaryIndexByEmbedIndex: primaryIndexByEmbedIndex,
+    galleryImagesByPrimaryIndex: galleryImagesByPrimaryIndex,
   );
 }
 
@@ -120,23 +154,21 @@ class EmbedGalleryIndex {
   final _EmbedListRenderMetadata _metadata;
 
   bool isDuplicateAt(int embedIndex) {
-    if (embedIndex < 0 || embedIndex >= _metadata.normalizedUrls.length) {
+    if (embedIndex < 0 ||
+        embedIndex >= _metadata.primaryIndexByEmbedIndex.length) {
       return false;
     }
-    final String? normalizedUrl = _metadata.normalizedUrls[embedIndex];
-    if (normalizedUrl == null) {
-      return false;
-    }
-    final int? firstIndex = _metadata.firstIndexByNormalizedUrl[normalizedUrl];
-    return firstIndex != null && firstIndex < embedIndex;
+    return _metadata.primaryIndexByEmbedIndex[embedIndex] < embedIndex;
   }
 
   List<EmbedMedia> galleryImagesAt(int embedIndex) {
-    if (embedIndex < 0 || embedIndex >= _metadata.normalizedUrls.length) {
+    if (embedIndex < 0 ||
+        embedIndex >= _metadata.primaryIndexByEmbedIndex.length) {
       return const <EmbedMedia>[];
     }
     return List<EmbedMedia>.unmodifiable(
-      _metadata.galleryImagesByFirstIndex[embedIndex] ?? const <EmbedMedia>[],
+      _metadata.galleryImagesByPrimaryIndex[embedIndex] ??
+          const <EmbedMedia>[],
     );
   }
 

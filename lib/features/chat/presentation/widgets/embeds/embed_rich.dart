@@ -57,7 +57,7 @@ class EmbedRich extends StatelessWidget {
         final ChatVideoSource? videoSource = embed.video != null
             ? ChatVideoSource.fromEmbed(embed)
             : null;
-        final bool isYouTube = isYouTubeEmbed(embed);
+        final bool isYouTube = isYouTubeEmbedContent(embed);
         final ChatFullscreenVideoLaunchContext? youtubeLaunchContext =
             canRenderYouTubeEmbed(embed)
             ? ChatFullscreenVideoLaunchContext.fromYouTubeEmbed(
