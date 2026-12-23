@@ -115,6 +115,16 @@ Future<void> downloadChatAttachmentFile({
       await handleExternalLinkTap(context, Uri.file(filePath).toString());
       return;
     }
+    if (await meshAttachmentHttpFallbackBlocked(context, mesh)) {
+      final ProviderContainer container = ProviderScope.containerOf(
+        context,
+        listen: false,
+      );
+      final Toast toast = container.read(toastProvider.notifier);
+      final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+      _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
+      return;
+    }
   }
   await handleExternalLinkTap(context, url);
 }
@@ -161,6 +171,33 @@ Future<void> _putLocalFileInGallery({
   }
 }
 
+Future<bool> meshAttachmentHttpFallbackBlocked(
+  BuildContext context,
+  MeshChatDownloadLocator? mesh,
+) async {
+  if (mesh == null) {
+    return false;
+  }
+  try {
+    final ProviderContainer container = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
+    final MeshRuntime runtime = container.read(meshRuntimeProvider);
+    if (!runtime.meshContentActive) {
+      return false;
+    }
+    final bool allowed = await runtime.canUseChatHttpFallback(
+      channelId: mesh.channelId,
+      messageId: mesh.messageId,
+      attachmentId: mesh.attachmentId,
+    );
+    return !allowed;
+  } on Object {
+    return false;
+  }
+}
+
 Future<void> _downloadToGallery({
   required BuildContext context,
   required WidgetRef ref,
@@ -195,6 +232,10 @@ Future<void> _downloadToGallery({
     }
     if (meshBytes != null) {
       await File(filePath).writeAsBytes(meshBytes, flush: true);
+    } else if (mesh != null &&
+        await meshAttachmentHttpFallbackBlocked(context, mesh)) {
+      _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
+      return;
     } else {
       await _attachmentDownloadDio.download(url, filePath);
     }
@@ -259,6 +300,11 @@ Future<void> _downloadToFilePicker({
       }
       return;
     }
+  }
+  if (mesh != null &&
+      await meshAttachmentHttpFallbackBlocked(context, mesh)) {
+    _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
+    return;
   }
   final DesktopDownloadOutcome outcome = await downloads.start(
     filePath: filePath,

@@ -37924,11 +37924,29 @@ abstract class FluxerLocalizations {
   /// **'{count} seeders'**
   String meshAttachmentSeederCount(int count);
 
+  /// Label showing how many mesh seeders are active out of registered peers for a chat attachment.
+  ///
+  /// In en, this message translates to:
+  /// **'{active}/{registered} seeders'**
+  String meshAttachmentSeederPresence(int active, int registered);
+
+  /// Label showing how many mesh leechers are downloading a chat attachment.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} leechers'**
+  String meshAttachmentLeecherCount(int count);
+
   /// Action that stops sharing a downloaded chat attachment with mesh peers.
   ///
   /// In en, this message translates to:
   /// **'Stop sharing'**
   String get meshAttachmentStopSharing;
+
+  /// Action that resumes sharing a downloaded chat attachment with mesh peers.
+  ///
+  /// In en, this message translates to:
+  /// **'Share again'**
+  String get meshAttachmentResumeSharing;
 
   String get meshStorageTitle => 'Mesh storage';
   String get meshStorageDescription => 'Files from this space kept on this device to preserve history and share over mesh. Deleting a file only affects this device.';

@@ -29210,9 +29210,34 @@
       }
     }
   },
+  "meshAttachmentSeederPresence": "{active}/{registered} seeders",
+  "@meshAttachmentSeederPresence": {
+    "description": "Label showing how many mesh seeders are active out of registered peers for a chat attachment.",
+    "placeholders": {
+      "active": {
+        "type": "int"
+      },
+      "registered": {
+        "type": "int"
+      }
+    }
+  },
+  "meshAttachmentLeecherCount": "{count} leechers",
+  "@meshAttachmentLeecherCount": {
+    "description": "Label showing how many mesh leechers are downloading a chat attachment.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "meshAttachmentStopSharing": "Stop sharing",
   "@meshAttachmentStopSharing": {
     "description": "Action that stops sharing a downloaded chat attachment with mesh peers."
+  },
+  "meshAttachmentResumeSharing": "Share again",
+  "@meshAttachmentResumeSharing": {
+    "description": "Action that resumes sharing a downloaded chat attachment with mesh peers."
   },
   "meshStorageTitle": "Mesh storage",
   "@meshStorageTitle": {

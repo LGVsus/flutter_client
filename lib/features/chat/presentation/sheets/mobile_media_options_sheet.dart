@@ -8,6 +8,7 @@ import 'package:fluxer_app/features/chat/domain/media_options_launch_context.dar
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/sheets/attachment_alt_text_sheet.dart';
 import 'package:fluxer_app/features/chat/presentation/sheets/delete_message_confirm_sheet.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/message_actions/message_bottom_sheet.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
@@ -176,7 +177,28 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
         ),
     ];
     final VoidCallback? onViewPost = launchContext.onViewPost;
+    final Widget? meshControls =
+        attachment != null &&
+            actionScope != null &&
+            attachment.id.isNotEmpty
+        ? Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.layout.s4,
+              vertical: context.layout.s2,
+            ),
+            child: MeshAttachmentControls(
+              channelId: actionScope.message.channelId,
+              messageId: actionScope.message.id,
+              attachmentId: attachment.id,
+              authorId: actionScope.message.authorId,
+              fallbackFilename: attachment.filename,
+              showDownloadButton: false,
+            ),
+          )
+        : null;
     final List<Widget> groups = <Widget>[
+      if (meshControls != null)
+        FluxerMenuGroup(children: <Widget>[meshControls]),
       if (onViewPost != null)
         FluxerMenuGroup(
           children: <Widget>[

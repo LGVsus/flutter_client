@@ -24116,7 +24116,20 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
   }
 
   @override
+  String meshAttachmentSeederPresence(int active, int registered) {
+    return '$active/$registered seeders';
+  }
+
+  @override
+  String meshAttachmentLeecherCount(int count) {
+    return '$count leechers';
+  }
+
+  @override
   String get meshAttachmentStopSharing => 'Dejar de compartir';
+
+  @override
+  String get meshAttachmentResumeSharing => 'Volver a compartir';
 
   @override
   String get meshStorageTitle => 'Almacenamiento de malla';

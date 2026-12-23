@@ -50,13 +50,23 @@ class MeshChatAttachmentState {
     this.downloaded = false,
     this.seeding = false,
     this.remoteSeeders = 0,
+    this.registeredRemoteSeeders = 0,
+    this.remoteLeechers = 0,
   });
 
   final bool downloaded;
   final bool seeding;
   final int remoteSeeders;
+  final int registeredRemoteSeeders;
+  final int remoteLeechers;
 
-  int get totalSeeders => remoteSeeders + (seeding ? 1 : 0);
+  int get activeSeeders => remoteSeeders + (seeding ? 1 : 0);
+
+  int get registeredSeeders => registeredRemoteSeeders + (seeding ? 1 : 0);
+
+  int get totalSeeders => registeredSeeders;
+
+  int get leechers => remoteLeechers;
 }
 
 @immutable
@@ -92,7 +102,7 @@ class MeshRuntime {
   final ValueNotifier<int> chatAttachmentStateRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
-  static const Duration _seederCountCacheTtl = Duration(seconds: 5);
+  static const Duration _seederCountCacheTtl = Duration(seconds: 2);
   static const Duration _pexCacheTtl = Duration(minutes: 5);
   static const Duration _pexPublishCooldown = Duration(seconds: 20);
 
@@ -116,9 +126,11 @@ class MeshRuntime {
   final Map<String, _MeshContentTraffic> _contentTraffic =
       <String, _MeshContentTraffic>{};
   final Map<String, DateTime> _expressionNegativeUntil = <String, DateTime>{};
-  final Map<String, ({int count, DateTime at})> _seederCountCache =
-      <String, ({int count, DateTime at})>{};
-  final Map<String, Future<int>> _seederCountInFlight = <String, Future<int>>{};
+  final Map<String, ({_MeshChatSeederPresence presence, DateTime at})>
+  _seederPresenceCache =
+      <String, ({_MeshChatSeederPresence presence, DateTime at})>{};
+  final Map<String, Future<_MeshChatSeederPresence>> _seederPresenceInFlight =
+      <String, Future<_MeshChatSeederPresence>>{};
   final Map<String, Map<String, _MeshPexCacheEntry>> _pexCache =
       <String, Map<String, _MeshPexCacheEntry>>{};
   final Map<String, DateTime> _pexOutboundCooldown = <String, DateTime>{};
@@ -221,6 +233,8 @@ class MeshRuntime {
   }
 
   bool get contentPlaneReady => _content != null;
+
+  bool get meshContentActive => _meshActive;
 
   bool get expressionMeshConfigured => _meshConfigured;
 
@@ -570,6 +584,45 @@ class MeshRuntime {
     return descriptor;
   }
 
+  Future<bool> startSeedingChatAttachment({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    if (!await store.hasCompleteData(ref)) {
+      return false;
+    }
+    await store.setSeedingForRef(ref, true);
+    _notifyChatAttachmentStateChanged();
+    bool announced = false;
+    if (_meshActive) {
+      try {
+        final MeshChatAttachmentDescriptor? descriptor = await store
+            .currentDescriptor(ref);
+        if (descriptor != null) {
+          announced = await _announceChatDescriptorSwarm(
+            contentKey: ref.contentKey,
+            descriptor: descriptor,
+          );
+          unawaited(_publishChatPex(ref, store));
+        }
+      } on Object catch (error) {
+        _warn('Seeder announce failed: ${_describeError(error)}');
+      }
+    }
+    _info('Chat seed resumed key=${ref.contentKey} announced=$announced');
+    return true;
+  }
+
   Future<bool> stopSeedingChatAttachment({
     required String channelId,
     required String messageId,
@@ -631,19 +684,46 @@ class MeshRuntime {
     );
     final bool downloaded = await store.hasCompleteData(ref);
     final bool seeding = downloaded && await store.isSeedingForRef(ref);
-    final int remoteSeeders =
+    final _MeshChatSeederPresence presence =
         includeRemoteSeeders && _meshActive
-            ? await countChatAttachmentSeeders(
-                channelId: channelId,
-                messageId: messageId,
-                attachmentId: attachmentId,
-              )
-            : 0;
+            ? await _chatAttachmentSeederPresenceCached(ref, store)
+            : const _MeshChatSeederPresence.empty();
     return MeshChatAttachmentState(
       downloaded: downloaded,
       seeding: seeding,
-      remoteSeeders: remoteSeeders,
+      remoteSeeders: presence.activeSeeders,
+      registeredRemoteSeeders: presence.registeredSeeders,
+      remoteLeechers: presence.leechers,
     );
+  }
+
+  Future<bool> canUseChatHttpFallback({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    if (!_meshActive) {
+      return true;
+    }
+    final MeshChatAttachmentStore? store = _chatStore;
+    if (store == null) {
+      return true;
+    }
+    try {
+      final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+        channelId: channelId,
+        messageId: messageId,
+        attachmentId: attachmentId,
+      );
+      final _MeshChatSeederPresence presence =
+          await _chatAttachmentSeederPresenceCached(ref, store);
+      return presence.activeSeeders > 0;
+    } on Object catch (error) {
+      _warn(
+        'HTTP fallback availability check failed: ${_describeError(error)}',
+      );
+      return false;
+    }
   }
 
   Future<int> countChatAttachmentSeeders({
@@ -661,45 +741,86 @@ class MeshRuntime {
       attachmentId: attachmentId,
     );
     try {
-      return await _countChatAttachmentSeedersCached(ref, store);
+      final _MeshChatSeederPresence presence =
+          await _chatAttachmentSeederPresenceCached(ref, store);
+      return presence.activeSeeders;
     } on Object catch (error) {
       _warn('Seeder query failed: ${_describeError(error)}');
       return 0;
     }
   }
 
-  Future<int> _countChatAttachmentSeedersCached(
+  Future<_MeshChatSeederPresence> _chatAttachmentSeederPresenceCached(
     MeshChatAttachmentRef ref,
     MeshChatAttachmentStore store,
   ) {
     final String key = ref.contentKey;
-    final ({int count, DateTime at})? cached = _seederCountCache[key];
+    final ({_MeshChatSeederPresence presence, DateTime at})? cached =
+        _seederPresenceCache[key];
     if (cached != null &&
         DateTime.now().difference(cached.at) < _seederCountCacheTtl) {
-      return Future<int>.value(cached.count);
+      return Future<_MeshChatSeederPresence>.value(cached.presence);
     }
-    final Future<int>? existing = _seederCountInFlight[key];
+    final Future<_MeshChatSeederPresence>? existing =
+        _seederPresenceInFlight[key];
     if (existing != null) {
       return existing;
     }
-    final Future<int> future = _queryChatAttachmentSeederCount(ref, store);
-    _seederCountInFlight[key] = future;
-    return future.then((int count) {
-      _seederCountCache[key] = (count: count, at: DateTime.now());
-      return count;
+    final Future<_MeshChatSeederPresence> future =
+        _queryChatAttachmentSeederPresence(ref, store);
+    _seederPresenceInFlight[key] = future;
+    return future.then((_MeshChatSeederPresence presence) {
+      _seederPresenceCache[key] = (presence: presence, at: DateTime.now());
+      return presence;
     }).whenComplete(() {
-      if (identical(_seederCountInFlight[key], future)) {
-        _seederCountInFlight.remove(key);
+      if (identical(_seederPresenceInFlight[key], future)) {
+        _seederPresenceInFlight.remove(key);
       }
     });
   }
 
-  Future<int> _queryChatAttachmentSeederCount(
+  Future<_MeshChatSeederPresence> _queryChatAttachmentSeederPresence(
     MeshChatAttachmentRef ref,
     MeshChatAttachmentStore store,
   ) async {
-    final List<MeshSwarmEntry> entries = await _queryChatSwarm(ref.contentKey);
+    List<MeshSwarmEntry> entries;
+    try {
+      entries = await queryMeshSwarm(contentKey: ref.contentKey);
+    } on Object {
+      List<MeshSwarmEntry> fallback = const <MeshSwarmEntry>[];
+      try {
+        final List<MeshSeederEntry> legacy = await queryMeshSeeders(
+          contentKey: ref.contentKey,
+        );
+        fallback = <MeshSwarmEntry>[
+          for (final MeshSeederEntry entry in legacy)
+            MeshSwarmEntry(
+              nodeId: entry.nodeId,
+              role: 'seed',
+              bitfield: null,
+              descriptor: entry.descriptor,
+            ),
+        ];
+      } on Object {
+        // The PEX cache can still provide peers while the relay is down.
+      }
+      entries = _mergeSwarmEntries(
+        fallback,
+        _pexSwarmEntries(ref.contentKey),
+      );
+    }
+    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+    final Set<String> seedNodeIds = <String>{};
+    final Set<String> leechNodeIds = <String>{};
     for (final MeshSwarmEntry entry in entries) {
+      if (entry.nodeId.isEmpty || entry.nodeId == selfNodeId) {
+        continue;
+      }
+      if (entry.role == 'seed') {
+        seedNodeIds.add(entry.nodeId);
+      } else if (entry.role == 'leech') {
+        leechNodeIds.add(entry.nodeId);
+      }
       try {
         await store.rememberDescriptor(
           MeshChatAttachmentDescriptor.decode(entry.descriptor),
@@ -709,18 +830,31 @@ class MeshRuntime {
         // Ignore malformed descriptors from other nodes.
       }
     }
-    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
-    final int remoteCount = entries
-        .where(
-          (MeshSwarmEntry entry) =>
-              entry.nodeId != selfNodeId && entry.role == 'seed',
-        )
-        .length;
-    _info(
-      'Chat seeders key=${ref.contentKey} total=${entries.length} '
-      'remote=$remoteCount',
+    Set<String> activeSeeders = <String>{};
+    final MeshContentService? service = _content;
+    if (service != null && seedNodeIds.isNotEmpty) {
+      try {
+        activeSeeders = await service.findSeeders(
+          messageEventId: ref.meshMessageEventId,
+          attachmentId: ref.meshAttachmentId,
+          candidates: seedNodeIds,
+        );
+      } on Object catch (error) {
+        _warn('Active seeder query failed: ${_describeError(error)}');
+      }
+    }
+    final _MeshChatSeederPresence presence = _MeshChatSeederPresence(
+      activeSeeders: activeSeeders.where(seedNodeIds.contains).length,
+      registeredSeeders: seedNodeIds.length,
+      leechers: leechNodeIds.length,
     );
-    return remoteCount;
+    _info(
+      'Chat seeders key=${ref.contentKey} '
+      'active=${presence.activeSeeders} '
+      'registered=${presence.registeredSeeders} '
+      'leechers=${presence.leechers}',
+    );
+    return presence;
   }
 
   Future<MeshChatDownloadResult> downloadChatAttachment({
@@ -1220,6 +1354,23 @@ class MeshRuntime {
     required String? guildId,
     required void Function(int received, int total)? onProgress,
   }) async {
+    if (_meshActive) {
+      bool activeSeeders = false;
+      try {
+        final _MeshChatSeederPresence presence =
+            await _chatAttachmentSeederPresenceCached(ref, store);
+        activeSeeders = presence.activeSeeders > 0;
+      } on Object {
+        activeSeeders = false;
+      }
+      if (!activeSeeders) {
+        _info(
+          'Chat HTTP fallback skipped key=${ref.contentKey} '
+          'active_seeders=0',
+        );
+        return null;
+      }
+    }
     if (fallbackRangeDownload != null) {
       final MeshChatDownloadResult? ranged =
           await _tryChatRangeFallbackDownload(
@@ -2147,8 +2298,8 @@ class MeshRuntime {
     }
     _disposed = true;
     _generation++;
-    _seederCountCache.clear();
-    _seederCountInFlight.clear();
+    _seederPresenceCache.clear();
+    _seederPresenceInFlight.clear();
     _chatDownloadInFlight.clear();
     _chatBackgroundRetryKeys.clear();
     _cancelBackgroundTimer();
@@ -2886,6 +3037,23 @@ class MeshRuntime {
     debugPrint(line);
     talker.warning(line);
   }
+}
+
+class _MeshChatSeederPresence {
+  const _MeshChatSeederPresence({
+    required this.activeSeeders,
+    required this.registeredSeeders,
+    required this.leechers,
+  });
+
+  const _MeshChatSeederPresence.empty()
+    : activeSeeders = 0,
+      registeredSeeders = 0,
+      leechers = 0;
+
+  final int activeSeeders;
+  final int registeredSeeders;
+  final int leechers;
 }
 
 class _MeshPexCacheEntry {

@@ -46,7 +46,7 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
 
 class _MeshAttachmentControlsState
     extends ConsumerState<MeshAttachmentControls> {
-  static const Duration _refreshInterval = Duration(seconds: 45);
+  static const Duration _refreshInterval = Duration(seconds: 10);
 
   MeshChatAttachmentState? _state;
   Timer? _refreshTimer;
@@ -233,6 +233,27 @@ class _MeshAttachmentControlsState
     }
   }
 
+  Future<void> _startSharing() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(meshRuntimeProvider)
+          .startSeedingChatAttachment(
+            channelId: widget.channelId,
+            messageId: widget.messageId,
+            attachmentId: widget.attachmentId,
+          );
+      await _refresh();
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_enabled) {
@@ -253,13 +274,27 @@ class _MeshAttachmentControlsState
     if (!state.downloaded && widget.showDownloadButton) {
       children.add(Text(l10n.meshAttachmentNotDownloaded, style: statusStyle));
     }
-    if (state.totalSeeders > 0) {
+    if (state.registeredSeeders > 0) {
       if (children.isNotEmpty) {
         children.add(Text('·', style: statusStyle));
       }
       children.add(
         Text(
-          l10n.meshAttachmentSeederCount(state.totalSeeders),
+          l10n.meshAttachmentSeederPresence(
+            state.activeSeeders,
+            state.registeredSeeders,
+          ),
+          style: statusStyle,
+        ),
+      );
+    }
+    if (state.leechers > 0) {
+      if (children.isNotEmpty) {
+        children.add(Text('·', style: statusStyle));
+      }
+      children.add(
+        Text(
+          l10n.meshAttachmentLeecherCount(state.leechers),
           style: statusStyle,
         ),
       );
@@ -279,6 +314,13 @@ class _MeshAttachmentControlsState
         _MeshAttachmentActionButton(
           label: l10n.meshAttachmentStopSharing,
           onPressed: _busy ? null : () => unawaited(_stopSharing()),
+        ),
+      );
+    } else if (state.downloaded) {
+      children.add(
+        _MeshAttachmentActionButton(
+          label: l10n.meshAttachmentResumeSharing,
+          onPressed: _busy ? null : () => unawaited(_startSharing()),
         ),
       );
     }
