@@ -37945,11 +37945,12 @@ abstract class FluxerLocalizations {
   String get meshStorageSharingBadge => 'Sharing';
   String get meshStoragePrejoin => 'Nothing is stored locally for this community yet. Local mesh files appear here after you join and download or share content.';
   String get meshStorageEstimateTitle => 'Estimated local storage';
-  String meshStorageEstimateApprox(String size);
+  String meshStorageEstimateApprox(String size) => '~$size';
   String get meshStorageEstimateExpressions => 'Emojis and stickers';
   String get meshStorageEstimateHistory => 'Message history';
   String get meshStorageEstimateNote => 'Approximate. Counts the first 50 messages per channel; expressions are cached when used and attachments only when opened.';
-  String embedInviteStorageEstimate(String size);
+  String embedInviteStorageEstimate(String size) =>
+      'Storage after joining: ~$size';
   String get meshStorageLoadFailed => 'Couldn\'t load local mesh storage.';
   String get guildSettingsCategoryDevice => 'This device';
 }
