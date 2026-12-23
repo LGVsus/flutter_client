@@ -218,6 +218,8 @@ class MeshContentService {
         if (peer != null) {
           unawaited(_handlePeerSignal(peer, signal));
         }
+      case MeshContentPex():
+        return;
     }
   }
 

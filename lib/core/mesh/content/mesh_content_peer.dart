@@ -298,7 +298,8 @@ class MeshContentPeer {
         await pc.addCandidate(ice);
       case MeshContentOffer() ||
           MeshContentHaveQuery() ||
-          MeshContentHaveAnswer():
+          MeshContentHaveAnswer() ||
+          MeshContentPex():
         return;
     }
   }
