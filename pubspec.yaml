@@ -185,6 +185,10 @@ dependency_overrides:
     git:
       url: https://github.com/fluxerapp/flutter-webrtc
   hooks: ^2.2.0
+  # Copy of livekit_ffi 0.16.0 with retrying native-library downloads in the
+  # build hook (the upstream 60s timeout intermittently fails CI builds).
+  livekit_ffi:
+    path: packages/livekit_ffi
   # Temp: fluxerapp/media-kit fork (revert with the dependencies above).
   media_kit:
     git:
