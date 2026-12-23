@@ -156,6 +156,8 @@ class MeshSyncEngine(
 		store.putKnownNode(nodeId, publicKey)
 	}
 
+	fun signContentBytes(bytes: ByteArray): String = signMeshBytes(bytes, identity.privateKey)
+
 	fun register(registrationSecret: String): MeshRelayResult<MeshRegistration> =
 		relay.register(registrationSecret)
 

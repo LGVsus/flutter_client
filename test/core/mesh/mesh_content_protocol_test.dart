@@ -212,6 +212,86 @@ void main() {
       expect(parseMeshContentSignal(<String, Object?>{'t': 'bogus'}), isNull);
     });
 
+    test('pex peer records round trip with canonical signing text', () {
+      final String contentKey = 'a' * 64;
+      final MeshContentPexPeer peer = MeshContentPexPeer(
+        nodeId: 'node_${'b' * 32}',
+        signingPublicKey: 'A' * 43,
+        role: 'seed',
+        bitfield: 'AQ',
+        descriptor: '{"x":1}',
+        signature: 'ed25519:${'C' * 86}',
+      );
+      final MeshContentSignal? signal = roundTrip(
+        MeshContentPex(
+          contentKey: contentKey,
+          peers: <MeshContentPexPeer>[peer],
+        ),
+      );
+      expect(signal, isA<MeshContentPex>());
+      final MeshContentPex pex = signal! as MeshContentPex;
+      expect(pex.contentKey, contentKey);
+      expect(pex.peers.single.nodeId, peer.nodeId);
+      expect(pex.peers.single.signature, peer.signature);
+      expect(
+        meshContentPexSigningText(
+          contentKey: contentKey,
+          nodeId: peer.nodeId,
+          signingPublicKey: peer.signingPublicKey,
+          role: peer.role,
+          bitfield: peer.bitfield,
+          descriptor: peer.descriptor,
+        ),
+        'fluxer-pex-v1\n$contentKey\n${peer.nodeId}\n'
+        '${peer.signingPublicKey}\nseed\nAQ\n{"x":1}',
+      );
+    });
+
+    test('invalid pex signals are rejected', () {
+      final String contentKey = 'a' * 64;
+      final Map<String, Object?> peer = <String, Object?>{
+        'n': 'node_${'b' * 32}',
+        'k': 'A' * 43,
+        'r': 'seed',
+        'b': 'AQ',
+        'd': '{"x":1}',
+        'g': 'ed25519:${'C' * 86}',
+      };
+      expect(
+        parseMeshContentSignal(<String, Object?>{
+          't': 'pex',
+          'c': 'not-a-hash',
+          'p': <Object?>[peer],
+        }),
+        isNull,
+      );
+      expect(
+        parseMeshContentSignal(<String, Object?>{
+          't': 'pex',
+          'c': contentKey,
+          'p': <Object?>[],
+        }),
+        isNull,
+      );
+      expect(
+        parseMeshContentSignal(<String, Object?>{
+          't': 'pex',
+          'c': contentKey,
+          'p': <Object?>[peer, peer],
+        }),
+        isNull,
+      );
+      final Map<String, Object?> badRole = <String, Object?>{...peer, 'r': 'x'};
+      expect(
+        parseMeshContentSignal(<String, Object?>{
+          't': 'pex',
+          'c': contentKey,
+          'p': <Object?>[badRole],
+        }),
+        isNull,
+      );
+    });
+
     test('ids longer than the limit are rejected', () {
       expect(
         parseMeshContentSignal(<String, Object?>{

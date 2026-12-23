@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_manifest.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_protocol.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_relay_signaling.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_signaling.dart';
 import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
@@ -90,6 +93,8 @@ class MeshRuntime {
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
   static const Duration _seederCountCacheTtl = Duration(seconds: 5);
+  static const Duration _pexCacheTtl = Duration(minutes: 5);
+  static const Duration _pexPublishCooldown = Duration(seconds: 20);
 
   Future<void> _queue = Future<void>.value();
   Timer? _backgroundTimer;
@@ -99,11 +104,13 @@ class MeshRuntime {
   bool _nodeInitialized = false;
   String? _activeUserId;
   String? _activeNodeId;
+  String? _activeSigningPublicKey;
   bool _shareOwnTraffic = true;
   MeshContentService? _content;
   MeshChatAttachmentStore? _chatStore;
   MeshExpressionStore? _expressionStore;
   RelayMeshContentSignaling? _contentSignaling;
+  StreamSubscription<MeshContentSignalEnvelope>? _contentSignalSubscription;
   Future<void>? _contentDisposeFuture;
   final Set<String> _knownOrigins = <String>{};
   final Map<String, _MeshContentTraffic> _contentTraffic =
@@ -112,6 +119,10 @@ class MeshRuntime {
   final Map<String, ({int count, DateTime at})> _seederCountCache =
       <String, ({int count, DateTime at})>{};
   final Map<String, Future<int>> _seederCountInFlight = <String, Future<int>>{};
+  final Map<String, Map<String, _MeshPexCacheEntry>> _pexCache =
+      <String, Map<String, _MeshPexCacheEntry>>{};
+  final Map<String, DateTime> _pexOutboundCooldown = <String, DateTime>{};
+  final Set<String> _pexGossipReplied = <String>{};
   final Map<String, Future<MeshChatDownloadResult>> _chatDownloadInFlight =
       <String, Future<MeshChatDownloadResult>>{};
   final Set<String> _chatBackgroundRetryKeys = <String>{};
@@ -134,6 +145,7 @@ class MeshRuntime {
     if (userChanged) {
       _nodeInitialized = false;
       _activeNodeId = null;
+      _activeSigningPublicKey = null;
       _cancelBackgroundTimer();
       _seederRefreshTimer?.cancel();
       _seederRefreshTimer = null;
@@ -146,6 +158,9 @@ class MeshRuntime {
       _expressionStore = null;
       _expressionNegativeUntil.clear();
       _expressionResolutions.clear();
+      _pexCache.clear();
+      _pexOutboundCooldown.clear();
+      _pexGossipReplied.clear();
       _chatDownloadInFlight.clear();
       _chatBackgroundRetryKeys.clear();
     }
@@ -365,8 +380,8 @@ class MeshRuntime {
       return null;
     }
     try {
-      final List<MeshSeederEntry> entries = await queryMeshSeeders(
-        contentKey: ref.contentKey,
+      final List<MeshSeederEntry> entries = await _queryExpressionSeeders(
+        ref.contentKey,
       );
       final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
       final List<String> candidates = <String>[];
@@ -470,6 +485,7 @@ class MeshRuntime {
         contentKey: ref.contentKey,
         descriptor: descriptor.encode(),
       );
+      unawaited(_publishExpressionPex(ref, store));
     } on Object catch (error) {
       _warn('Expression seeder announce failed: ${_describeError(error)}');
     }
@@ -545,6 +561,7 @@ class MeshRuntime {
         contentKey: ref.contentKey,
         descriptor: descriptor,
       );
+      unawaited(_publishChatPex(ref, store));
     }
     _info(
       'Chat seed ready key=${ref.contentKey} attachment=${ref.attachmentId} '
@@ -1284,23 +1301,618 @@ class MeshRuntime {
     }
   }
 
-  Future<List<MeshSwarmEntry>> _queryChatSwarm(String contentKey) async {
-    try {
-      return await queryMeshSwarm(contentKey: contentKey);
-    } on Object {
-      final List<MeshSeederEntry> entries = await queryMeshSeeders(
-        contentKey: contentKey,
-      );
-      return <MeshSwarmEntry>[
-        for (final MeshSeederEntry entry in entries)
-          MeshSwarmEntry(
-            nodeId: entry.nodeId,
-            role: 'seed',
-            bitfield: null,
-            descriptor: entry.descriptor,
-          ),
-      ];
+  void _handleContentSignal(MeshContentSignalEnvelope envelope) {
+    if (_disposed || !_meshActive) {
+      return;
     }
+    final MeshContentSignal signal = envelope.signal;
+    if (signal is MeshContentPex) {
+      unawaited(_handleMeshContentPex(envelope.from, signal));
+    }
+  }
+
+  Future<void> _handleMeshContentPex(
+    String from,
+    MeshContentPex pex,
+  ) async {
+    if (_disposed || !_meshActive) {
+      return;
+    }
+    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+    int accepted = 0;
+    for (final MeshContentPexPeer peer in pex.peers) {
+      if (peer.nodeId == selfNodeId) {
+        continue;
+      }
+      if (!await _verifyPexPeer(pex.contentKey, peer)) {
+        continue;
+      }
+      final MeshSwarmEntry? entry = _validatePexPeer(pex.contentKey, peer);
+      if (entry == null) {
+        continue;
+      }
+      _rememberPexEntry(pex.contentKey, entry, peer);
+      accepted++;
+    }
+    if (accepted > 0) {
+      _info(
+        'PEX accepted key=${pex.contentKey} from=$from peers=$accepted',
+      );
+      unawaited(_replyToPex(pex.contentKey, from));
+    }
+  }
+
+  Future<void> _replyToPex(String contentKey, String from) async {
+    if (_disposed || !_meshActive) {
+      return;
+    }
+    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+    if (from.isEmpty || from == selfNodeId) {
+      return;
+    }
+    final String key = '$contentKey|$from';
+    if (_pexGossipReplied.contains(key)) {
+      return;
+    }
+    final List<MeshContentPexPeer> peers = <MeshContentPexPeer>[
+      for (final MeshContentPexPeer peer in _pexPeerRecords(contentKey))
+        if (peer.nodeId != from && peer.nodeId != selfNodeId) peer,
+    ];
+    if (peers.isEmpty) {
+      return;
+    }
+    _pexGossipReplied.add(key);
+    if (_pexGossipReplied.length > 512) {
+      _pexGossipReplied.clear();
+      _pexGossipReplied.add(key);
+    }
+    await _publishPex(
+      contentKey: contentKey,
+      peers: peers,
+      recipients: <String>[from],
+    );
+  }
+
+  Future<bool> _verifyPexPeer(
+    String contentKey,
+    MeshContentPexPeer peer,
+  ) async {
+    try {
+      final Uint8List publicKeyBytes = _decodeBase64Url(
+        peer.signingPublicKey,
+      );
+      if (publicKeyBytes.length != 32) {
+        return false;
+      }
+      final String expectedNodeId =
+          'node_${(await meshContentSha256Hex(publicKeyBytes)).substring(0, 32)}';
+      if (expectedNodeId != peer.nodeId) {
+        return false;
+      }
+      const String signaturePrefix = 'ed25519:';
+      if (!peer.signature.startsWith(signaturePrefix)) {
+        return false;
+      }
+      final Uint8List signatureBytes = _decodeBase64Url(
+        peer.signature.substring(signaturePrefix.length),
+      );
+      if (signatureBytes.length != 64) {
+        return false;
+      }
+      final List<int> message = utf8.encode(
+        meshContentPexSigningText(
+          contentKey: contentKey,
+          nodeId: peer.nodeId,
+          signingPublicKey: peer.signingPublicKey,
+          role: peer.role,
+          bitfield: peer.bitfield,
+          descriptor: peer.descriptor,
+        ),
+      );
+      final SimplePublicKey publicKey = SimplePublicKey(
+        publicKeyBytes,
+        type: KeyPairType.ed25519,
+      );
+      return await Ed25519().verify(
+        message,
+        signature: Signature(signatureBytes, publicKey: publicKey),
+      );
+    } on Object {
+      return false;
+    }
+  }
+
+  MeshSwarmEntry? _validatePexPeer(
+    String contentKey,
+    MeshContentPexPeer peer,
+  ) {
+    int? chunkCount;
+    try {
+      final MeshChatAttachmentDescriptor descriptor =
+          MeshChatAttachmentDescriptor.decode(peer.descriptor);
+      if (_chatDescriptorMatchesContentKey(descriptor, contentKey)) {
+        chunkCount = descriptor.chunkCount;
+      }
+    } on Object {
+      // Not a chat attachment descriptor.
+    }
+    if (chunkCount == null) {
+      try {
+        final MeshExpressionDescriptor descriptor =
+            MeshExpressionDescriptor.decode(peer.descriptor);
+        if (_expressionDescriptorMatchesContentKey(descriptor, contentKey)) {
+          chunkCount = descriptor.chunkCount;
+        }
+      } on Object {
+        return null;
+      }
+    }
+    if (chunkCount == null || chunkCount <= 0) {
+      return null;
+    }
+    if (peer.role == 'leech') {
+      if (peer.bitfield == null || peer.bitfield!.isEmpty) {
+        return null;
+      }
+      try {
+        final Set<int> chunks = decodeMeshContentBitfield(
+          peer.bitfield!,
+          chunkCount,
+        );
+        if (chunks.isEmpty) {
+          return null;
+        }
+      } on Object {
+        return null;
+      }
+    } else if (peer.bitfield != null && peer.bitfield!.isNotEmpty) {
+      try {
+        decodeMeshContentBitfield(peer.bitfield!, chunkCount);
+      } on Object {
+        return null;
+      }
+    }
+    return MeshSwarmEntry(
+      nodeId: peer.nodeId,
+      role: peer.role,
+      bitfield: peer.bitfield,
+      descriptor: peer.descriptor,
+    );
+  }
+
+  bool _chatDescriptorMatchesContentKey(
+    MeshChatAttachmentDescriptor descriptor,
+    String contentKey,
+  ) {
+    return descriptor.messageEventId == 'chatm_$contentKey' &&
+        descriptor.attachmentId == 'att_${contentKey.substring(0, 32)}';
+  }
+
+  bool _expressionDescriptorMatchesContentKey(
+    MeshExpressionDescriptor descriptor,
+    String contentKey,
+  ) {
+    return descriptor.messageEventId == 'expx_$contentKey' &&
+        descriptor.attachmentId == 'expr_${contentKey.substring(0, 32)}';
+  }
+
+  void _rememberPexEntry(
+    String contentKey,
+    MeshSwarmEntry entry,
+    MeshContentPexPeer peer,
+  ) {
+    final DateTime now = DateTime.now();
+    final Map<String, _MeshPexCacheEntry> cache = _pexCache.putIfAbsent(
+      contentKey,
+      () => <String, _MeshPexCacheEntry>{},
+    );
+    cache.removeWhere(
+      (String _, _MeshPexCacheEntry value) => !value.expiresAt.isAfter(now),
+    );
+    if (!cache.containsKey(entry.nodeId) && cache.length >= 64) {
+      String? oldestKey;
+      DateTime? oldestAt;
+      for (final MapEntry<String, _MeshPexCacheEntry> item
+          in cache.entries) {
+        if (oldestAt == null || item.value.expiresAt.isBefore(oldestAt!)) {
+          oldestKey = item.key;
+          oldestAt = item.value.expiresAt;
+        }
+      }
+      if (oldestKey != null) {
+        cache.remove(oldestKey);
+      }
+    }
+    cache[entry.nodeId] = _MeshPexCacheEntry(
+      entry: entry,
+      peer: peer,
+      expiresAt: now.add(_pexCacheTtl),
+    );
+  }
+
+  List<MeshSwarmEntry> _pexSwarmEntries(String contentKey) {
+    final Map<String, _MeshPexCacheEntry>? cache = _pexCache[contentKey];
+    if (cache == null) {
+      return const <MeshSwarmEntry>[];
+    }
+    final DateTime now = DateTime.now();
+    cache.removeWhere(
+      (String _, _MeshPexCacheEntry value) => !value.expiresAt.isAfter(now),
+    );
+    if (cache.isEmpty) {
+      _pexCache.remove(contentKey);
+      return const <MeshSwarmEntry>[];
+    }
+    return <MeshSwarmEntry>[
+      for (final _MeshPexCacheEntry value in cache.values) value.entry,
+    ];
+  }
+
+  List<MeshContentPexPeer> _pexPeerRecords(String contentKey) {
+    final Map<String, _MeshPexCacheEntry>? cache = _pexCache[contentKey];
+    if (cache == null) {
+      return const <MeshContentPexPeer>[];
+    }
+    final DateTime now = DateTime.now();
+    cache.removeWhere(
+      (String _, _MeshPexCacheEntry value) => !value.expiresAt.isAfter(now),
+    );
+    if (cache.isEmpty) {
+      _pexCache.remove(contentKey);
+      return const <MeshContentPexPeer>[];
+    }
+    return <MeshContentPexPeer>[
+      for (final _MeshPexCacheEntry value in cache.values) value.peer,
+    ];
+  }
+
+  List<MeshSwarmEntry> _mergeSwarmEntries(
+    Iterable<MeshSwarmEntry> primary,
+    Iterable<MeshSwarmEntry> secondary,
+  ) {
+    final Map<String, MeshSwarmEntry> byNode = <String, MeshSwarmEntry>{};
+    for (final MeshSwarmEntry entry in primary) {
+      if (entry.nodeId.isNotEmpty) {
+        byNode[entry.nodeId] = entry;
+      }
+    }
+    for (final MeshSwarmEntry entry in secondary) {
+      if (entry.nodeId.isNotEmpty && !byNode.containsKey(entry.nodeId)) {
+        byNode[entry.nodeId] = entry;
+      }
+    }
+    return byNode.values.toList(growable: false);
+  }
+
+  Future<MeshContentPexPeer?> _buildSelfPexPeer({
+    required String contentKey,
+    required String role,
+    required String? bitfield,
+    required String descriptor,
+  }) async {
+    final String? nodeId = _activeNodeId ?? status.value.nodeId;
+    final String? signingPublicKey = _activeSigningPublicKey;
+    if (nodeId == null ||
+        nodeId.isEmpty ||
+        signingPublicKey == null ||
+        signingPublicKey.isEmpty) {
+      return null;
+    }
+    final String signingText = meshContentPexSigningText(
+      contentKey: contentKey,
+      nodeId: nodeId,
+      signingPublicKey: signingPublicKey,
+      role: role,
+      bitfield: bitfield,
+      descriptor: descriptor,
+    );
+    final String signature = await signMeshContentBytes(
+      Uint8List.fromList(utf8.encode(signingText)),
+    );
+    return MeshContentPexPeer(
+      nodeId: nodeId,
+      signingPublicKey: signingPublicKey,
+      role: role,
+      bitfield: bitfield,
+      descriptor: descriptor,
+      signature: signature,
+    );
+  }
+
+  Future<void> _publishChatPex(
+    MeshChatAttachmentRef ref,
+    MeshChatAttachmentStore store,
+  ) async {
+    if (!_meshActive || _disposed) {
+      return;
+    }
+    try {
+      final MeshChatAttachmentDescriptor? descriptor = await store
+          .currentDescriptor(ref);
+      if (descriptor == null || descriptor.chunkCount <= 0) {
+        return;
+      }
+      final bool complete = await store.hasCompleteData(ref);
+      Set<int> indices;
+      if (complete) {
+        indices = <int>{
+          for (int index = 0; index < descriptor.chunkCount; index++) index,
+        };
+      } else {
+        indices = (await store.storedChunkIndices(ref))
+            .where((int index) => index >= 0 && index < descriptor.chunkCount)
+            .toSet();
+        if (indices.isEmpty) {
+          return;
+        }
+      }
+      final String role = complete ? 'seed' : 'leech';
+      final String bitfield = encodeMeshContentBitfield(
+        indices,
+        descriptor.chunkCount,
+      );
+      final MeshContentPexPeer? self = await _buildSelfPexPeer(
+        contentKey: ref.contentKey,
+        role: role,
+        bitfield: bitfield,
+        descriptor: descriptor.encode(),
+      );
+      if (self == null) {
+        return;
+      }
+      final List<MeshContentPexPeer> peers = <MeshContentPexPeer>[self];
+      for (final MeshContentPexPeer peer in _pexPeerRecords(ref.contentKey)) {
+        if (peer.nodeId == self.nodeId ||
+            peers.length >= kMeshContentPexMaxPeers) {
+          continue;
+        }
+        peers.add(peer);
+      }
+      await _publishPex(contentKey: ref.contentKey, peers: peers);
+    } on Object catch (error) {
+      _warn('Chat PEX publish failed: ${_describeError(error)}');
+    }
+  }
+
+  Future<void> _publishExpressionPex(
+    MeshExpressionRef ref,
+    MeshExpressionStore store,
+  ) async {
+    if (!_meshActive || _disposed) {
+      return;
+    }
+    try {
+      final MeshExpressionDescriptor? descriptor = await store
+          .currentDescriptor(ref);
+      if (descriptor == null || descriptor.chunkCount <= 0) {
+        return;
+      }
+      if (await store.completeDataFile(ref) == null) {
+        return;
+      }
+      final String bitfield = encodeMeshContentBitfield(
+        <int>{for (int index = 0; index < descriptor.chunkCount; index++) index},
+        descriptor.chunkCount,
+      );
+      final MeshContentPexPeer? self = await _buildSelfPexPeer(
+        contentKey: ref.contentKey,
+        role: 'seed',
+        bitfield: bitfield,
+        descriptor: descriptor.encode(),
+      );
+      if (self == null) {
+        return;
+      }
+      final List<MeshContentPexPeer> peers = <MeshContentPexPeer>[self];
+      for (final MeshContentPexPeer peer in _pexPeerRecords(ref.contentKey)) {
+        if (peer.nodeId == self.nodeId ||
+            peers.length >= kMeshContentPexMaxPeers) {
+          continue;
+        }
+        peers.add(peer);
+      }
+      final List<String> recipients = <String>[];
+      for (final MeshSeederEntry entry
+          in await _queryExpressionSeeders(ref.contentKey)) {
+        if (entry.nodeId.isNotEmpty &&
+            entry.nodeId != self.nodeId &&
+            !recipients.contains(entry.nodeId)) {
+          recipients.add(entry.nodeId);
+        }
+      }
+      await _publishPex(
+        contentKey: ref.contentKey,
+        peers: peers,
+        recipients: recipients,
+      );
+    } on Object catch (error) {
+      _warn('Expression PEX publish failed: ${_describeError(error)}');
+    }
+  }
+
+  Future<void> _publishPex({
+    required String contentKey,
+    required List<MeshContentPexPeer> peers,
+    Iterable<String>? recipients,
+  }) async {
+    if (!_meshActive || _disposed) {
+      return;
+    }
+    final RelayMeshContentSignaling? signaling = _contentSignaling;
+    if (signaling == null) {
+      return;
+    }
+    final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
+    final Iterable<String> rawRecipients =
+        recipients ?? await _pexRecipientsFor(contentKey);
+    final List<String> targets = <String>[];
+    for (final String target in rawRecipients) {
+      if (target.isEmpty ||
+          target == selfNodeId ||
+          targets.contains(target)) {
+        continue;
+      }
+      targets.add(target);
+      if (targets.length >= 8) {
+        break;
+      }
+    }
+    if (targets.isEmpty) {
+      return;
+    }
+    final Map<String, MeshContentPexPeer> unique =
+        <String, MeshContentPexPeer>{};
+    for (final MeshContentPexPeer peer in peers) {
+      if (unique.length >= kMeshContentPexMaxPeers) {
+        break;
+      }
+      unique.putIfAbsent(peer.nodeId, () => peer);
+    }
+    final List<MeshContentPexPeer> trimmed = _trimPexPeers(
+      contentKey,
+      unique.values.toList(growable: false),
+    );
+    if (trimmed.isEmpty) {
+      return;
+    }
+    final MeshContentPex signal = MeshContentPex(
+      contentKey: contentKey,
+      peers: trimmed,
+    );
+    final DateTime now = DateTime.now();
+    for (final String target in targets) {
+      final String key = '$contentKey|$target';
+      final DateTime? last = _pexOutboundCooldown[key];
+      if (last != null &&
+          now.difference(last) < _pexPublishCooldown) {
+        continue;
+      }
+      _pexOutboundCooldown[key] = now;
+      final bool sent = await signaling.send(target, signal);
+      if (!sent) {
+        _pexOutboundCooldown.remove(key);
+      }
+    }
+    if (_pexOutboundCooldown.length > 256) {
+      _pexOutboundCooldown.removeWhere(
+        (String _, DateTime at) =>
+            now.difference(at) > _pexPublishCooldown,
+      );
+    }
+  }
+
+  Future<List<String>> _pexRecipientsFor(String contentKey) async {
+    try {
+      final List<MeshSwarmEntry> entries = await _queryChatSwarm(contentKey);
+      return <String>[
+        for (final MeshSwarmEntry entry in entries) entry.nodeId,
+      ];
+    } on Object {
+      return const <String>[];
+    }
+  }
+
+  List<MeshContentPexPeer> _trimPexPeers(
+    String contentKey,
+    List<MeshContentPexPeer> peers,
+  ) {
+    final List<MeshContentPexPeer> out = <MeshContentPexPeer>[];
+    for (final MeshContentPexPeer peer in peers) {
+      if (out.length >= kMeshContentPexMaxPeers) {
+        break;
+      }
+      final List<MeshContentPexPeer> candidate = <MeshContentPexPeer>[
+        ...out,
+        peer,
+      ];
+      final int bytes = utf8.encode(
+        jsonEncode(
+          MeshContentPex(contentKey: contentKey, peers: candidate).toJson(),
+        ),
+      ).length;
+      if (bytes > kMeshContentMaxSignalBytes) {
+        break;
+      }
+      out.add(peer);
+    }
+    return out;
+  }
+
+  Uint8List _decodeBase64Url(String value) {
+    final int remainder = value.length % 4;
+    final String padded = remainder == 0
+        ? value
+        : value.padRight(value.length + (4 - remainder), '=');
+    return Uint8List.fromList(base64Url.decode(padded));
+  }
+
+  Future<List<MeshSwarmEntry>> _queryChatSwarm(String contentKey) async {
+    List<MeshSwarmEntry> relayEntries = const <MeshSwarmEntry>[];
+    Object? relayError;
+    try {
+      relayEntries = await queryMeshSwarm(contentKey: contentKey);
+    } on Object catch (error) {
+      relayError = error;
+      try {
+        final List<MeshSeederEntry> entries = await queryMeshSeeders(
+          contentKey: contentKey,
+        );
+        relayEntries = <MeshSwarmEntry>[
+          for (final MeshSeederEntry entry in entries)
+            MeshSwarmEntry(
+              nodeId: entry.nodeId,
+              role: 'seed',
+              bitfield: null,
+              descriptor: entry.descriptor,
+            ),
+        ];
+        relayError = null;
+      } on Object {
+        // The PEX cache can still provide peers while the relay is down.
+      }
+    }
+    final List<MeshSwarmEntry> merged = _mergeSwarmEntries(
+      relayEntries,
+      _pexSwarmEntries(contentKey),
+    );
+    if (merged.isEmpty && relayError != null) {
+      throw relayError;
+    }
+    return merged;
+  }
+
+  Future<List<MeshSeederEntry>> _queryExpressionSeeders(
+    String contentKey,
+  ) async {
+    List<MeshSeederEntry> relayEntries = const <MeshSeederEntry>[];
+    Object? relayError;
+    try {
+      relayEntries = await queryMeshSeeders(contentKey: contentKey);
+    } on Object catch (error) {
+      relayError = error;
+    }
+    final List<MeshSeederEntry> out = <MeshSeederEntry>[];
+    final Set<String> seen = <String>{};
+    for (final MeshSeederEntry entry in relayEntries) {
+      if (entry.nodeId.isEmpty || !seen.add(entry.nodeId)) {
+        continue;
+      }
+      out.add(entry);
+    }
+    for (final MeshSwarmEntry entry in _pexSwarmEntries(contentKey)) {
+      if (entry.role != 'seed' ||
+          entry.nodeId.isEmpty ||
+          !seen.add(entry.nodeId)) {
+        continue;
+      }
+      out.add(
+        MeshSeederEntry(nodeId: entry.nodeId, descriptor: entry.descriptor),
+      );
+    }
+    if (out.isEmpty && relayError != null) {
+      throw relayError;
+    }
+    return out;
   }
 
   Future<bool> _announceChatDescriptorSwarm({
@@ -1349,6 +1961,7 @@ class MeshRuntime {
       contentKey: ref.contentKey,
       descriptor: descriptor,
     );
+    unawaited(_publishChatPex(ref, store));
   }
 
   Future<void> _announceChatLeech(
@@ -1376,6 +1989,7 @@ class MeshRuntime {
         descriptor: descriptor.encode(),
         bitfield: encodeMeshContentBitfield(indices, descriptor.chunkCount),
       );
+      unawaited(_publishChatPex(ref, store));
     } on Object catch (error) {
       _warn('Leecher announce failed: ${_describeError(error)}');
     }
@@ -1736,6 +2350,7 @@ class MeshRuntime {
       }
       _nodeInitialized = true;
       _activeNodeId = identity.nodeId;
+      _activeSigningPublicKey = identity.signingPublicKey;
       debugPrint('[FluxerMesh] Initialized node=${identity.nodeId}');
       try {
         final MeshNodeStatus initialStatus = await getMeshNodeStatus();
@@ -1898,6 +2513,14 @@ class MeshRuntime {
       _contentSignaling = signaling;
       _content = service;
       service.start();
+      final StreamSubscription<MeshContentSignalEnvelope>? oldSubscription =
+          _contentSignalSubscription;
+      if (oldSubscription != null) {
+        unawaited(oldSubscription.cancel());
+      }
+      _contentSignalSubscription = signaling.incoming.listen(
+        _handleContentSignal,
+      );
       _seederRefreshTimer?.cancel();
       _seederRefreshTimer = Timer.periodic(
         const Duration(minutes: 2),
@@ -1920,8 +2543,14 @@ class MeshRuntime {
   Future<void> _disposeContentPlane() {
     final MeshContentService? service = _content;
     final RelayMeshContentSignaling? signaling = _contentSignaling;
+    final StreamSubscription<MeshContentSignalEnvelope>? subscription =
+        _contentSignalSubscription;
     _content = null;
     _contentSignaling = null;
+    _contentSignalSubscription = null;
+    if (subscription != null) {
+      unawaited(subscription.cancel());
+    }
     _seederRefreshTimer?.cancel();
     _seederRefreshTimer = null;
     final Future<void>? previous = _contentDisposeFuture;
@@ -2257,6 +2886,18 @@ class MeshRuntime {
     debugPrint(line);
     talker.warning(line);
   }
+}
+
+class _MeshPexCacheEntry {
+  const _MeshPexCacheEntry({
+    required this.entry,
+    required this.peer,
+    required this.expiresAt,
+  });
+
+  final MeshSwarmEntry entry;
+  final MeshContentPexPeer peer;
+  final DateTime expiresAt;
 }
 
 class _MeshContentTraffic {

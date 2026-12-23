@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fluxer_app/core/mesh/content/mesh_content_manifest.dart';
+
 /// Wire protocol of the mesh content plane.
 ///
 /// Attachment bytes never travel through the relay. Peers find each other with
@@ -20,6 +22,14 @@ const int kMeshContentMaxChunkBytes = 256 * 1024;
 const int kMeshContentMaxSignalBytes = 16000;
 
 const int kMeshContentMaxIdLength = 128;
+
+/// Maximum number of peer records carried by one PEX signal.
+const int kMeshContentPexMaxPeers = 8;
+
+const int kMeshContentPexMaxDescriptorLength = 8192;
+
+final RegExp _kPexNodeIdPattern = RegExp(r'^node_[0-9a-f]{32}$');
+final RegExp _kPexBase64UrlPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 
 const int _kFrameTypeData = 1;
 const int _kFrameHeaderBytes = 6;
@@ -133,6 +143,134 @@ final class MeshContentIce extends MeshContentSignal {
   }
 }
 
+/// Peer record exchanged through PEX. It is signed by [signingPublicKey] over
+/// [meshContentPexSigningText] and only valid for [contentKey].
+final class MeshContentPexPeer {
+  const MeshContentPexPeer({
+    required this.nodeId,
+    required this.signingPublicKey,
+    required this.role,
+    required this.bitfield,
+    required this.descriptor,
+    required this.signature,
+  });
+
+  final String nodeId;
+  final String signingPublicKey;
+  final String role;
+  final String? bitfield;
+  final String descriptor;
+  final String signature;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'n': nodeId,
+      'k': signingPublicKey,
+      'r': role,
+      'b': bitfield,
+      'd': descriptor,
+      'g': signature,
+    };
+  }
+
+  static MeshContentPexPeer? fromJson(Map<Object?, Object?> value) {
+    final Object? nodeId = value['n'];
+    final Object? signingPublicKey = value['k'];
+    final Object? role = value['r'];
+    final Object? bitfield = value['b'];
+    final Object? descriptor = value['d'];
+    final Object? signature = value['g'];
+    if (nodeId is! String ||
+        !_kPexNodeIdPattern.hasMatch(nodeId) ||
+        signingPublicKey is! String ||
+        signingPublicKey.length != 43 ||
+        !_kPexBase64UrlPattern.hasMatch(signingPublicKey) ||
+        (role != 'seed' && role != 'leech') ||
+        (bitfield != null && !_isValidPexBitfield(bitfield)) ||
+        descriptor is! String ||
+        descriptor.isEmpty ||
+        descriptor.length > kMeshContentPexMaxDescriptorLength ||
+        signature is! String ||
+        !_isValidPexSignature(signature)) {
+      return null;
+    }
+    return MeshContentPexPeer(
+      nodeId: nodeId,
+      signingPublicKey: signingPublicKey,
+      role: role as String,
+      bitfield: bitfield as String?,
+      descriptor: descriptor,
+      signature: signature,
+    );
+  }
+}
+
+bool _isValidPexBitfield(Object? value) {
+  return value is String &&
+      (value.isEmpty ||
+          (value.length <= 5500 && _kPexBase64UrlPattern.hasMatch(value)));
+}
+
+bool _isValidPexSignature(String value) {
+  const String prefix = 'ed25519:';
+  if (!value.startsWith(prefix)) {
+    return false;
+  }
+  final String raw = value.substring(prefix.length);
+  return raw.length == 86 && _kPexBase64UrlPattern.hasMatch(raw);
+}
+
+/// Canonical bytes signed by a peer when exchanging PEX records.
+String meshContentPexSigningText({
+  required String contentKey,
+  required String nodeId,
+  required String signingPublicKey,
+  required String role,
+  required String? bitfield,
+  required String descriptor,
+}) {
+  return 'fluxer-pex-v1\n'
+      '$contentKey\n'
+      '$nodeId\n'
+      '$signingPublicKey\n'
+      '$role\n'
+      '${bitfield ?? ''}\n'
+      '$descriptor';
+}
+
+/// Signed list of peers known to hold chunks of [contentKey].
+final class MeshContentPex extends MeshContentSignal {
+  const MeshContentPex({required this.contentKey, required this.peers});
+
+  final String contentKey;
+  final List<MeshContentPexPeer> peers;
+
+  @override
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      't': 'pex',
+      'c': contentKey,
+      'p': <Map<String, Object?>>[
+        for (final MeshContentPexPeer peer in peers) peer.toJson(),
+      ],
+    };
+  }
+}
+
+Map<String, Object?>? _stringKeyedMap(Object? value) {
+  if (value is! Map) {
+    return null;
+  }
+  final Map<String, Object?> out = <String, Object?>{};
+  for (final MapEntry<Object?, Object?> entry in value.entries) {
+    final Object? key = entry.key;
+    if (key is String) {
+      out[key] = entry.value;
+    }
+  }
+  return out;
+}
+
 bool _isOptionalString(Object? value) => value == null || value is String;
 
 MeshContentSignal? parseMeshContentSignal(Map<String, Object?> value) {
@@ -167,6 +305,31 @@ MeshContentSignal? parseMeshContentSignal(Map<String, Object?> value) {
       return value['t'] == 'offer'
           ? MeshContentOffer(sessionId: s! as String, sdp: sdp)
           : MeshContentAnswer(sessionId: s! as String, sdp: sdp);
+    case 'pex':
+      final Object? contentKey = value['c'];
+      final Object? rawPeers = value['p'];
+      if (!isValidMeshContentHashHex(contentKey) ||
+          rawPeers is! List ||
+          rawPeers.isEmpty ||
+          rawPeers.length > kMeshContentPexMaxPeers) {
+        return null;
+      }
+      final List<MeshContentPexPeer> peers = <MeshContentPexPeer>[];
+      final Set<String> seen = <String>{};
+      for (final Object? rawPeer in rawPeers) {
+        final Map<String, Object?>? map = _stringKeyedMap(rawPeer);
+        final MeshContentPexPeer? peer = map == null
+            ? null
+            : MeshContentPexPeer.fromJson(map);
+        if (peer == null || !seen.add(peer.nodeId)) {
+          return null;
+        }
+        peers.add(peer);
+      }
+      return MeshContentPex(
+        contentKey: contentKey as String,
+        peers: peers,
+      );
     case 'ice':
       final Object? s = value['s'];
       if (!isValidMeshContentId(s)) {

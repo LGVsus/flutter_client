@@ -12,6 +12,7 @@ import dev.fluxer.mesh.importMeshEncryptionPrivateKey
 import dev.fluxer.mesh.importMeshEncryptionPublicKey
 import dev.fluxer.mesh.importMeshSigningPrivateKey
 import dev.fluxer.mesh.importMeshSigningPublicKey
+import dev.fluxer.mesh.signMeshBytes
 import dev.fluxer.mesh.json.MeshJson
 import dev.fluxer.mesh.relay.MeshRelayClient
 import dev.fluxer.mesh.relay.MeshRelayError
@@ -52,6 +53,9 @@ class MeshNodeController(
     private var store: MeshLocalStore? = null
     @Volatile
     private var engine: MeshSyncEngine? = null
+
+    fun signContentBytes(bytes: ByteArray): String =
+        signMeshBytes(bytes, requireIdentity().privateKey)
 
     fun initialize(
         requestedUserId: String,

@@ -725,6 +725,18 @@ Future<List<MeshRelaySignal>> pollMeshSignals({int? limit, int? waitMs}) async {
       .toList(growable: false);
 }
 
+/// Signs opaque content-plane bytes with this node's Ed25519 identity.
+Future<String> signMeshContentBytes(Uint8List data) async {
+  final String? signature = await _invoke<String>(
+    'signContentBytes',
+    <String, Object?>{'data': data},
+  );
+  if (signature == null || signature.isEmpty) {
+    throw const FormatException('Native mesh signature was empty');
+  }
+  return signature;
+}
+
 Future<void> trustMeshNode({
   required String nodeId,
   required String signingPublicKey,

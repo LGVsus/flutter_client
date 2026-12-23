@@ -93,6 +93,8 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                 limit = args.optionalInt("limit"),
                                 waitMs = args.optionalLong("wait_ms"),
                             )
+                        "signContentBytes" ->
+                            controller.signContentBytes(args.requireBytes("data"))
                         "trustNode" -> {
                             controller.trustNode(
                                 nodeId = args.requireString("node_id"),
@@ -328,6 +330,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "register",
                 "sendSignal",
                 "pollSignals",
+                "signContentBytes",
                 "trustNode",
                 "createGroup",
                 "listGroups",
