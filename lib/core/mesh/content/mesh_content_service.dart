@@ -414,6 +414,7 @@ class MeshContentService {
     required String messageEventId,
     required String attachmentId,
     required Iterable<String> candidates,
+    Map<String, Set<int>>? availableChunks,
     void Function(int received, int total)? onProgress,
     int maxPeers = kMeshContentMaxDownloadPeers,
   }) async {
@@ -428,16 +429,28 @@ class MeshContentService {
         await _store.finishDownload(messageEventId, attachmentId),
       );
     }
-    Set<String> seeders = <String>{};
-    for (int attempt = 0; attempt < _kSeederQueryAttempts; attempt++) {
-      seeders = await findSeeders(
-        messageEventId: messageEventId,
-        attachmentId: attachmentId,
-        candidates: candidates,
-        stopOnFirstAnswer: true,
-      );
-      if (seeders.isNotEmpty) {
-        break;
+    final Map<String, Set<int>>? knownChunks = availableChunks == null
+        ? null
+        : <String, Set<int>>{
+            for (final MapEntry<String, Set<int>> entry
+                in availableChunks.entries)
+              if (entry.key.isNotEmpty) entry.key: entry.value,
+          };
+    Set<String> seeders;
+    if (knownChunks != null) {
+      seeders = knownChunks.keys.toSet();
+    } else {
+      seeders = <String>{};
+      for (int attempt = 0; attempt < _kSeederQueryAttempts; attempt++) {
+        seeders = await findSeeders(
+          messageEventId: messageEventId,
+          attachmentId: attachmentId,
+          candidates: candidates,
+          stopOnFirstAnswer: true,
+        );
+        if (seeders.isNotEmpty) {
+          break;
+        }
       }
     }
     if (seeders.isEmpty) {
@@ -464,12 +477,21 @@ class MeshContentService {
       bool failed = false;
       int cursor = 0;
 
-      MeshContentPeer? nextPeer() {
-        for (int i = 0; i < peers.length; i++) {
-          final MeshContentPeer peer = peers[(cursor + i) % peers.length];
-          if (peer.isOpen) {
-            cursor = (cursor + i + 1) % peers.length;
-            return peer;
+      bool peerHasChunk(MeshContentPeer peer, int index) {
+        final Set<int>? chunks = knownChunks?[peer.remoteNodeId];
+        return chunks == null || chunks.contains(index);
+      }
+
+      ({MeshContentPeer peer, int index})? nextRequest() {
+        for (int offset = 0; offset < todo.length; offset++) {
+          final int index = todo.elementAt(offset);
+          for (int i = 0; i < peers.length; i++) {
+            final MeshContentPeer peer = peers[(cursor + i) % peers.length];
+            if (peer.isOpen && peerHasChunk(peer, index)) {
+              todo.removeAt(offset);
+              cursor = (cursor + i + 1) % peers.length;
+              return (peer: peer, index: index);
+            }
           }
         }
         return null;
@@ -477,12 +499,13 @@ class MeshContentService {
 
       Future<void> worker() async {
         while (!failed && todo.isNotEmpty) {
-          final MeshContentPeer? peer = nextPeer();
-          if (peer == null) {
+          final ({MeshContentPeer peer, int index})? request = nextRequest();
+          if (request == null) {
             failed = true;
             return;
           }
-          final int index = todo.removeFirst();
+          final MeshContentPeer peer = request.peer;
+          final int index = request.index;
           final Uint8List? data = await peer.requestChunk(
             messageEventId: messageEventId,
             attachmentId: attachmentId,

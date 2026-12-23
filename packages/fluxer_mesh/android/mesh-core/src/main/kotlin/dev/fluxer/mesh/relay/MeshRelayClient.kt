@@ -66,6 +66,13 @@ data class MeshSeederEntry(
 	val descriptor: String,
 )
 
+data class MeshSwarmEntry(
+	val nodeId: String,
+	val role: String,
+	val bitfield: String?,
+	val descriptor: String,
+)
+
 class MeshRelayClient(
 	private val identity: MeshSigningIdentity,
 	private val transport: MeshRelayTransport,
@@ -248,6 +255,57 @@ class MeshRelayClient(
 				MeshSeederEntry(
 					nodeId = requiredString(seeder, "node_id"),
 					descriptor = requiredString(seeder, "descriptor"),
+				)
+			}
+		}
+	}
+
+	fun announceSwarm(
+		contentKey: String,
+		role: String,
+		descriptor: String,
+		bitfield: String? = null,
+	): MeshRelayResult<Unit> {
+		require(contentKey.isNotBlank()) { "contentKey must not be blank" }
+		require(descriptor.isNotEmpty()) { "descriptor must not be empty" }
+		require(role == "seed" || role == "leech") { "role must be seed or leech" }
+		val fields = mutableListOf<Pair<String, JsonValue>>(
+			"content_key" to MeshJson.str(contentKey),
+			"role" to MeshJson.str(role),
+			"descriptor" to MeshJson.str(descriptor),
+		)
+		if (bitfield != null) fields += "bitfield" to MeshJson.str(bitfield)
+		val body = MeshJson.canonical(MeshJson.obj(*fields.toTypedArray()))
+		val response = signedPost("/relay/v2/swarms/announce", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay swarm announce failed")
+		}
+	}
+
+	fun withdrawSwarm(contentKey: String): MeshRelayResult<Unit> {
+		require(contentKey.isNotBlank()) { "contentKey must not be blank" }
+		val body = MeshJson.canonical(MeshJson.obj("content_key" to MeshJson.str(contentKey)))
+		val response = signedPost("/relay/v2/swarms/withdraw", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay swarm withdraw failed")
+		}
+	}
+
+	fun querySwarm(contentKey: String): MeshRelayResult<List<MeshSwarmEntry>> {
+		require(contentKey.isNotBlank()) { "contentKey must not be blank" }
+		val body = MeshJson.canonical(MeshJson.obj("content_key" to MeshJson.str(contentKey)))
+		val response = signedPost("/relay/v2/swarms/query", body)
+		return execute(response) { payload ->
+			if (!requiredBool(payload, "ok")) throw JsonParseException("Relay swarm query failed")
+			val raw = requiredArray(payload, "peers")
+			raw.values.map { value ->
+				val peer = value as? JsonValue.Obj
+					?: throw JsonParseException("Relay swarm peer must be a JSON object")
+				MeshSwarmEntry(
+					nodeId = requiredString(peer, "node_id"),
+					role = requiredString(peer, "role"),
+					bitfield = optionalString(peer, "bitfield"),
+					descriptor = requiredString(peer, "descriptor"),
 				)
 			}
 		}

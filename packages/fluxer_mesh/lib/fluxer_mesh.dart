@@ -64,6 +64,29 @@ class MeshSeederEntry {
   final String descriptor;
 }
 
+class MeshSwarmEntry {
+  const MeshSwarmEntry({
+    required this.nodeId,
+    required this.role,
+    required this.bitfield,
+    required this.descriptor,
+  });
+
+  factory MeshSwarmEntry.fromMap(Map<Object?, Object?> map) {
+    return MeshSwarmEntry(
+      nodeId: _asString(map['node_id']),
+      role: _asString(map['role']),
+      bitfield: _asStringOrNull(map['bitfield']),
+      descriptor: _asString(map['descriptor']),
+    );
+  }
+
+  final String nodeId;
+  final String role;
+  final String? bitfield;
+  final String descriptor;
+}
+
 class MeshRelaySignal {
   const MeshRelaySignal({
     required this.id,
@@ -650,6 +673,38 @@ Future<List<MeshSeederEntry>> queryMeshSeeders({
   );
   return _asList(result)
       .map((Object? seeder) => MeshSeederEntry.fromMap(_asMap(seeder)))
+      .toList(growable: false);
+}
+
+Future<void> announceMeshSwarm({
+  required String contentKey,
+  required String role,
+  required String descriptor,
+  String? bitfield,
+}) async {
+  await _invoke<void>('announceSwarm', <String, Object?>{
+    'content_key': contentKey,
+    'role': role,
+    'descriptor': descriptor,
+    if (bitfield != null) 'bitfield': bitfield,
+  });
+}
+
+Future<void> withdrawMeshSwarm({required String contentKey}) async {
+  await _invoke<void>('withdrawSwarm', <String, Object?>{
+    'content_key': contentKey,
+  });
+}
+
+Future<List<MeshSwarmEntry>> queryMeshSwarm({
+  required String contentKey,
+}) async {
+  final Object? result = await _invoke<Object?>(
+    'querySwarm',
+    <String, Object?>{'content_key': contentKey},
+  );
+  return _asList(result)
+      .map((Object? peer) => MeshSwarmEntry.fromMap(_asMap(peer)))
       .toList(growable: false);
 }
 

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_manifest.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_relay_signaling.dart';
 import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
@@ -534,15 +535,10 @@ class MeshRuntime {
     _notifyChatAttachmentStateChanged();
     bool announced = false;
     if (_meshActive) {
-      try {
-        await announceMeshSeeder(
-          contentKey: ref.contentKey,
-          descriptor: descriptor.encode(),
-        );
-        announced = true;
-      } on Object catch (error) {
-        _warn('Seeder announce failed: ${_describeError(error)}');
-      }
+      announced = await _announceChatDescriptorSwarm(
+        contentKey: ref.contentKey,
+        descriptor: descriptor,
+      );
     }
     _info(
       'Chat seed ready key=${ref.contentKey} attachment=${ref.attachmentId} '
@@ -569,7 +565,7 @@ class MeshRuntime {
     _notifyChatAttachmentStateChanged();
     if (_meshActive) {
       try {
-        await withdrawMeshSeeder(contentKey: ref.contentKey);
+        await _withdrawChatSwarm(ref.contentKey);
         _info('Chat seed withdrawn key=${ref.contentKey}');
       } on Object catch (error) {
         _warn('Seeder withdraw failed: ${_describeError(error)}');
@@ -679,10 +675,8 @@ class MeshRuntime {
     MeshChatAttachmentRef ref,
     MeshChatAttachmentStore store,
   ) async {
-    final List<MeshSeederEntry> entries = await queryMeshSeeders(
-      contentKey: ref.contentKey,
-    );
-    for (final MeshSeederEntry entry in entries) {
+    final List<MeshSwarmEntry> entries = await _queryChatSwarm(ref.contentKey);
+    for (final MeshSwarmEntry entry in entries) {
       try {
         await store.rememberDescriptor(
           MeshChatAttachmentDescriptor.decode(entry.descriptor),
@@ -694,7 +688,10 @@ class MeshRuntime {
     }
     final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
     final int remoteCount = entries
-        .where((MeshSeederEntry entry) => entry.nodeId != selfNodeId)
+        .where(
+          (MeshSwarmEntry entry) =>
+              entry.nodeId != selfNodeId && entry.role == 'seed',
+        )
         .length;
     _info(
       'Chat seeders key=${ref.contentKey} total=${entries.length} '
@@ -778,26 +775,46 @@ class MeshRuntime {
       );
     }
     try {
-      final List<MeshSeederEntry> entries = await queryMeshSeeders(
-        contentKey: ref.contentKey,
+      final List<MeshSwarmEntry> entries = await _queryChatSwarm(
+        ref.contentKey,
       );
       final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
       final List<String> candidates = <String>[];
-      for (final MeshSeederEntry entry in entries) {
+      final Map<String, Set<int>> availableChunks = <String, Set<int>>{};
+      for (final MeshSwarmEntry entry in entries) {
         if (entry.nodeId == selfNodeId || entry.nodeId.isEmpty) {
           continue;
         }
         try {
+          final MeshChatAttachmentDescriptor remoteDescriptor =
+              MeshChatAttachmentDescriptor.decode(entry.descriptor);
           await store.rememberDescriptor(
-            MeshChatAttachmentDescriptor.decode(entry.descriptor),
+            remoteDescriptor,
             channelId: ref.channelId,
             guildId: guildId,
           );
+          final Set<int> chunks;
+          if (entry.role == 'seed') {
+            chunks = <int>{
+              for (int i = 0; i < remoteDescriptor.chunkCount; i++) i,
+            };
+          } else if (entry.role == 'leech' && entry.bitfield != null) {
+            chunks = decodeMeshContentBitfield(
+              entry.bitfield!,
+              remoteDescriptor.chunkCount,
+            );
+            if (chunks.isEmpty) {
+              continue;
+            }
+          } else {
+            continue;
+          }
           if (!candidates.contains(entry.nodeId)) {
             candidates.add(entry.nodeId);
           }
+          availableChunks[entry.nodeId] = chunks;
         } on Object {
-          // Ignore malformed descriptors from other nodes.
+          // Ignore malformed descriptors or bitfields from other nodes.
         }
       }
       if (candidates.isEmpty) {
@@ -821,6 +838,7 @@ class MeshRuntime {
         messageEventId: ref.meshMessageEventId,
         attachmentId: ref.meshAttachmentId,
         candidates: candidates,
+        availableChunks: availableChunks,
         onProgress: onProgress,
       );
       if (outcome == MeshContentDownloadOutcome.complete) {
@@ -831,18 +849,7 @@ class MeshRuntime {
           } on Object catch (error) {
             _warn('Seeder mark failed: ${_describeError(error)}');
           }
-          try {
-            final MeshChatAttachmentDescriptor? descriptor = await store
-                .currentDescriptor(ref);
-            if (descriptor != null) {
-              await announceMeshSeeder(
-                contentKey: ref.contentKey,
-                descriptor: descriptor.encode(),
-              );
-            }
-          } on Object catch (error) {
-            _warn('Seeder announce failed: ${_describeError(error)}');
-          }
+          await _announceChatDescriptor(ref, store);
           _recordContentDownloaded(data.length, authorUserId);
         }
         _notifyChatAttachmentStateChanged();
@@ -851,6 +858,9 @@ class MeshRuntime {
           'bytes=${data?.length ?? 0}',
         );
         return MeshChatDownloadResult(outcome: outcome, bytes: data);
+      }
+      if (outcome == MeshContentDownloadOutcome.interrupted) {
+        unawaited(_announceChatLeech(ref, store));
       }
       if (outcome == MeshContentDownloadOutcome.interrupted ||
           outcome == MeshContentDownloadOutcome.noSeeders) {
@@ -937,7 +947,82 @@ class MeshRuntime {
     }
   }
 
+  Future<void> _withdrawChatSwarm(String contentKey) async {
+    try {
+      await withdrawMeshSwarm(contentKey: contentKey);
+    } on Object {
+      await withdrawMeshSeeder(contentKey: contentKey);
+    }
+  }
+
+  Future<List<MeshSwarmEntry>> _queryChatSwarm(String contentKey) async {
+    try {
+      return await queryMeshSwarm(contentKey: contentKey);
+    } on Object {
+      final List<MeshSeederEntry> entries = await queryMeshSeeders(
+        contentKey: contentKey,
+      );
+      return <MeshSwarmEntry>[
+        for (final MeshSeederEntry entry in entries)
+          MeshSwarmEntry(
+            nodeId: entry.nodeId,
+            role: 'seed',
+            bitfield: null,
+            descriptor: entry.descriptor,
+          ),
+      ];
+    }
+  }
+
+  Future<bool> _announceChatDescriptorSwarm({
+    required String contentKey,
+    required MeshChatAttachmentDescriptor descriptor,
+  }) async {
+    try {
+      final String bitfield = encodeMeshContentBitfield(
+        <int>{for (int i = 0; i < descriptor.chunkCount; i++) i},
+        descriptor.chunkCount,
+      );
+      await announceMeshSwarm(
+        contentKey: contentKey,
+        role: 'seed',
+        descriptor: descriptor.encode(),
+        bitfield: bitfield,
+      );
+      return true;
+    } on Object {
+      try {
+        await announceMeshSeeder(
+          contentKey: contentKey,
+          descriptor: descriptor.encode(),
+        );
+        return true;
+      } on Object catch (error) {
+        _warn('Seeder announce failed: ${_describeError(error)}');
+        return false;
+      }
+    }
+  }
+
   Future<void> _announceChatDescriptor(
+    MeshChatAttachmentRef ref,
+    MeshChatAttachmentStore store,
+  ) async {
+    if (!_meshActive) {
+      return;
+    }
+    final MeshChatAttachmentDescriptor? descriptor = await store
+        .currentDescriptor(ref);
+    if (descriptor == null) {
+      return;
+    }
+    await _announceChatDescriptorSwarm(
+      contentKey: ref.contentKey,
+      descriptor: descriptor,
+    );
+  }
+
+  Future<void> _announceChatLeech(
     MeshChatAttachmentRef ref,
     MeshChatAttachmentStore store,
   ) async {
@@ -947,15 +1032,23 @@ class MeshRuntime {
     try {
       final MeshChatAttachmentDescriptor? descriptor = await store
           .currentDescriptor(ref);
-      if (descriptor == null) {
+      if (descriptor == null || descriptor.chunkCount <= 0) {
         return;
       }
-      await announceMeshSeeder(
+      final Set<int> indices = (await store.storedChunkIndices(ref))
+          .where((int index) => index < descriptor.chunkCount)
+          .toSet();
+      if (indices.isEmpty) {
+        return;
+      }
+      await announceMeshSwarm(
         contentKey: ref.contentKey,
+        role: 'leech',
         descriptor: descriptor.encode(),
+        bitfield: encodeMeshContentBitfield(indices, descriptor.chunkCount),
       );
     } on Object catch (error) {
-      _warn('Seeder announce failed: ${_describeError(error)}');
+      _warn('Leecher announce failed: ${_describeError(error)}');
     }
   }
 
@@ -978,14 +1071,10 @@ class MeshRuntime {
         if (key == null) {
           continue;
         }
-        try {
-          await announceMeshSeeder(
-            contentKey: key,
-            descriptor: descriptor.encode(),
-          );
-        } on Object catch (error) {
-          _warn('Seeder refresh failed: ${_describeError(error)}');
-        }
+        await _announceChatDescriptorSwarm(
+          contentKey: key,
+          descriptor: descriptor,
+        );
       }
     } on Object catch (error) {
       _warn('Seeder refresh failed: ${_describeError(error)}');
@@ -1097,7 +1186,7 @@ class MeshRuntime {
       return;
     }
     try {
-      await withdrawMeshSeeder(contentKey: contentKey);
+      await _withdrawChatSwarm(contentKey);
     } on Object catch (error) {
       _warn('Seeder withdraw failed: ${_describeError(error)}');
     }

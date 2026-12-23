@@ -176,6 +176,21 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         }
                         "querySeeders" ->
                             controller.querySeeders(args.requireString("content_key"))
+                        "announceSwarm" -> {
+                            controller.announceSwarm(
+                                contentKey = args.requireString("content_key"),
+                                role = args.requireString("role"),
+                                descriptor = args.requireText("descriptor"),
+                                bitfield = args.optionalString("bitfield"),
+                            )
+                            true
+                        }
+                        "withdrawSwarm" -> {
+                            controller.withdrawSwarm(args.requireString("content_key"))
+                            true
+                        }
+                        "querySwarm" ->
+                            controller.querySwarm(args.requireString("content_key"))
                         "publishPending" -> controller.publishPending()
                         "pullOrigin" -> controller.pullOrigin(args.requireString("origin"))
                         "sync" -> controller.sync(args.optionalStringList("origins"))
@@ -329,6 +344,9 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "announceSeeder",
                 "withdrawSeeder",
                 "querySeeders",
+                "announceSwarm",
+                "withdrawSwarm",
+                "querySwarm",
                 "publishPending",
                 "pullOrigin",
                 "sync",

@@ -359,6 +359,31 @@ class MeshNodeController(
                     "descriptor" to seeder.descriptor,
                 )
             }
+    fun announceSwarm(
+        contentKey: String,
+        role: String,
+        descriptor: String,
+        bitfield: String? = null,
+    ) {
+        requireEngine().announceSwarm(contentKey, role, descriptor, bitfield).requireRelayOk()
+    }
+
+    fun withdrawSwarm(contentKey: String) {
+        requireEngine().withdrawSwarm(contentKey).requireRelayOk()
+    }
+
+    fun querySwarm(contentKey: String): List<Map<String, Any?>> =
+        requireEngine()
+            .querySwarm(contentKey)
+            .requireRelayOk()
+            .map { peer ->
+                mapOf(
+                    "node_id" to peer.nodeId,
+                    "role" to peer.role,
+                    "bitfield" to peer.bitfield,
+                    "descriptor" to peer.descriptor,
+                )
+            }
 
     fun publishPending(): Map<String, Any?> =
         publishSummaryMap(requireEngine().publishPending())

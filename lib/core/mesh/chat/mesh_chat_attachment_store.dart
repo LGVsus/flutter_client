@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:fluxer_app/core/mesh/content/mesh_content_manifest.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
@@ -65,6 +66,8 @@ class MeshChatAttachmentDescriptor {
     required this.sha256,
     required this.chunkSize,
     required this.chunkCount,
+    this.chunkHashes = const <String>[],
+    this.merkleRoot,
   });
 
   final String messageEventId;
@@ -75,6 +78,8 @@ class MeshChatAttachmentDescriptor {
   final String sha256;
   final int chunkSize;
   final int chunkCount;
+  final List<String> chunkHashes;
+  final String? merkleRoot;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'message_event_id': messageEventId,
@@ -85,6 +90,8 @@ class MeshChatAttachmentDescriptor {
     'sha256': sha256,
     'chunk_size': chunkSize,
     'chunk_count': chunkCount,
+    if (chunkHashes.isNotEmpty) 'chunk_hashes': chunkHashes,
+    if (merkleRoot != null) 'merkle_root': merkleRoot,
   };
 
   String encode() => jsonEncode(toJson());
@@ -98,6 +105,8 @@ class MeshChatAttachmentDescriptor {
     final Object? sha256 = json['sha256'];
     final Object? chunkSize = json['chunk_size'];
     final Object? chunkCount = json['chunk_count'];
+    final Object? rawChunkHashes = json['chunk_hashes'];
+    final Object? merkleRoot = json['merkle_root'];
     if (messageEventId is! String ||
         attachmentId is! String ||
         filename is! String ||
@@ -111,6 +120,23 @@ class MeshChatAttachmentDescriptor {
         chunkCount < 0) {
       throw const FormatException('Invalid chat mesh attachment descriptor');
     }
+    final List<String> chunkHashes;
+    if (rawChunkHashes == null) {
+      chunkHashes = const <String>[];
+    } else if (rawChunkHashes is List<Object?> &&
+        rawChunkHashes.every(
+          (Object? value) => isValidMeshContentHashHex(value),
+        )) {
+      chunkHashes = rawChunkHashes.cast<String>().toList(growable: false);
+    } else {
+      throw const FormatException('Invalid chat mesh attachment descriptor');
+    }
+    if (chunkHashes.isNotEmpty && chunkHashes.length != chunkCount) {
+      throw const FormatException('Invalid chat mesh attachment descriptor');
+    }
+    if (merkleRoot != null && !isValidMeshContentHashHex(merkleRoot)) {
+      throw const FormatException('Invalid chat mesh attachment descriptor');
+    }
     return MeshChatAttachmentDescriptor(
       messageEventId: messageEventId,
       attachmentId: attachmentId,
@@ -120,6 +146,8 @@ class MeshChatAttachmentDescriptor {
       sha256: sha256,
       chunkSize: chunkSize,
       chunkCount: chunkCount,
+      chunkHashes: chunkHashes,
+      merkleRoot: merkleRoot as String?,
     );
   }
 
@@ -261,6 +289,11 @@ class MeshChatAttachmentStore implements MeshContentStore {
     final int chunkCount = data.isEmpty
         ? 0
         : (data.length + chunkSize - 1) ~/ chunkSize;
+    final List<String> chunkHashes = await meshContentChunkHashes(
+      data,
+      chunkSize,
+    );
+    final String merkleRoot = await meshContentMerkleRoot(chunkHashes);
     final MeshChatAttachmentDescriptor descriptor =
         MeshChatAttachmentDescriptor(
           messageEventId: ref.meshMessageEventId,
@@ -271,6 +304,8 @@ class MeshChatAttachmentStore implements MeshContentStore {
           sha256: sha256,
           chunkSize: chunkSize,
           chunkCount: chunkCount,
+          chunkHashes: chunkHashes,
+          merkleRoot: merkleRoot,
         );
     final Directory dir = await _ensureRefDir(ref);
     await _writeDescriptor(dir, descriptor);
@@ -436,6 +471,35 @@ class MeshChatAttachmentStore implements MeshContentStore {
     }
   }
 
+  Future<Set<int>> storedChunkIndices(MeshChatAttachmentRef ref) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return <int>{};
+    }
+    final Directory chunks = Directory(p.join(dir.path, 'chunks'));
+    if (!await chunks.exists()) {
+      return <int>{};
+    }
+    final Set<int> indices = <int>{};
+    await for (final FileSystemEntity entity in chunks.list()) {
+      if (entity is! File) {
+        continue;
+      }
+      final String name = p.basename(entity.path);
+      if (!name.startsWith('chunk_')) {
+        continue;
+      }
+      final int? index = int.tryParse(name.substring('chunk_'.length));
+      if (index != null && index >= 0) {
+        indices.add(index);
+      }
+    }
+    return indices;
+  }
+
   Future<bool> hasCompleteData(MeshChatAttachmentRef ref) async {
     final Directory? dir = await _dirFor(
       ref.meshMessageEventId,
@@ -594,6 +658,12 @@ class MeshChatAttachmentStore implements MeshContentStore {
         : descriptor.chunkSize;
     if (data.length != expected) {
       return false;
+    }
+    if (index < descriptor.chunkHashes.length) {
+      final String actual = await meshContentSha256Hex(data);
+      if (actual != descriptor.chunkHashes[index]) {
+        return false;
+      }
     }
     final Directory chunks = Directory(p.join(dir.path, 'chunks'));
     if (!await chunks.exists()) {
