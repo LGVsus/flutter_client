@@ -389,6 +389,12 @@ class AttachmentMediaGrid extends ConsumerWidget {
     return MeshImageDownloadOverlay(
       mesh: mesh,
       sizeBytes: attachment.size,
+      fallbackUrl: attachmentEffectiveDownloadUrl(
+        url: attachment.url,
+        isExpired: attachment.expired ?? false,
+        proxyUrl: attachment.proxyUrl,
+      ),
+      fallbackFilename: attachment.filename,
       onDownloaded: () => unawaited(_openMedia(context, attachment)),
       child: tile,
     );

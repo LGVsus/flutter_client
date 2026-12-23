@@ -99,7 +99,12 @@ Future<void> downloadChatAttachmentFile({
     return;
   }
   if (mesh != null && isFluxerNativeMobileOs) {
-    final Uint8List? bytes = await _downloadMeshAttachmentBytes(context, mesh);
+    final Uint8List? bytes = await _downloadMeshAttachmentBytes(
+      context,
+      mesh,
+      url: url,
+      filename: filename,
+    );
     if (bytes != null) {
       final Directory tempDir = await getTemporaryDirectory();
       final String filePath = p.join(
@@ -181,7 +186,12 @@ Future<void> _downloadToGallery({
     final String filePath = p.join(tempDir.path, resolvedFilename);
     Uint8List? meshBytes;
     if (mesh != null) {
-      meshBytes = await _downloadMeshAttachmentBytes(context, mesh);
+      meshBytes = await _downloadMeshAttachmentBytes(
+        context,
+        mesh,
+        url: url,
+        filename: filename,
+      );
     }
     if (meshBytes != null) {
       await File(filePath).writeAsBytes(meshBytes, flush: true);
@@ -231,7 +241,12 @@ Future<void> _downloadToFilePicker({
   }
   final String filePath = uri.toFilePath();
   if (mesh != null) {
-    final Uint8List? bytes = await _downloadMeshAttachmentBytes(context, mesh);
+    final Uint8List? bytes = await _downloadMeshAttachmentBytes(
+      context,
+      mesh,
+      url: url,
+      filename: filename,
+    );
     if (bytes != null) {
       try {
         await File(filePath).writeAsBytes(bytes, flush: true);
@@ -274,7 +289,12 @@ Future<String?> downloadMeshAttachmentFile({
   required String filename,
   String? url,
 }) async {
-  final Uint8List? bytes = await _downloadMeshAttachmentBytes(context, locator);
+  final Uint8List? bytes = await _downloadMeshAttachmentBytes(
+    context,
+    locator,
+    url: url ?? '',
+    filename: filename,
+  );
   if (bytes == null) {
     return null;
   }
@@ -313,10 +333,84 @@ Future<String?> _guildIdForMeshDownload(
   return guildId == null || guildId.isEmpty ? null : guildId;
 }
 
+Future<Uint8List?> downloadAttachmentBytesForMesh(String url) async {
+  final String trimmedUrl = url.trim();
+  if (trimmedUrl.isEmpty) {
+    return null;
+  }
+  try {
+    final Response<dynamic> response = await _attachmentDownloadDio
+        .get<dynamic>(
+          trimmedUrl,
+          options: Options(responseType: ResponseType.bytes),
+        );
+    final Object? data = response.data;
+    if (data is Uint8List) {
+      return data;
+    }
+    if (data is List<int>) {
+      return Uint8List.fromList(data);
+    }
+    return null;
+  } on Object catch (error) {
+    talker.warning('[FluxerMesh] Attachment HTTP fallback failed: $error');
+    return null;
+  }
+}
+
+Future<Uint8List?> downloadAttachmentRangeBytesForMesh(
+  String url,
+  int offset,
+  int length,
+) async {
+  final String trimmedUrl = url.trim();
+  if (trimmedUrl.isEmpty || offset < 0 || length <= 0) {
+    return null;
+  }
+  try {
+    final int end = offset + length - 1;
+    final Response<dynamic> response = await _attachmentDownloadDio
+        .get<dynamic>(
+          trimmedUrl,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: <String, dynamic>{'Range': 'bytes=$offset-$end'},
+          ),
+        );
+    final Object? raw = response.data;
+    final Uint8List? bytes;
+    if (raw is Uint8List) {
+      bytes = raw;
+    } else if (raw is List<int>) {
+      bytes = Uint8List.fromList(raw);
+    } else {
+      bytes = null;
+    }
+    if (bytes == null) {
+      return null;
+    }
+    final int status = response.statusCode ?? 0;
+    if (status == 206) {
+      return bytes.length == length ? bytes : null;
+    }
+    if (status == 200 && offset + length <= bytes.length) {
+      return Uint8List.fromList(bytes.sublist(offset, offset + length));
+    }
+    return null;
+  } on Object catch (error) {
+    talker.warning(
+      '[FluxerMesh] Attachment HTTP range fallback failed: $error',
+    );
+    return null;
+  }
+}
+
 Future<Uint8List?> _downloadMeshAttachmentBytes(
   BuildContext context,
-  MeshChatDownloadLocator locator,
-) async {
+  MeshChatDownloadLocator locator, {
+  required String url,
+  String? filename,
+}) async {
   try {
     final ProviderContainer container = ProviderScope.containerOf(
       context,
@@ -333,12 +427,25 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
       container,
       locator.channelId,
     );
+    final String trimmedFallbackUrl = url.trim();
     final MeshChatDownloadResult result = await runtime.downloadChatAttachment(
       channelId: locator.channelId,
       messageId: locator.messageId,
       attachmentId: locator.attachmentId,
       authorUserId: locator.authorId,
       guildId: guildId,
+      fallbackDownload: trimmedFallbackUrl.isEmpty
+          ? null
+          : () => downloadAttachmentBytesForMesh(trimmedFallbackUrl),
+      fallbackRangeDownload: trimmedFallbackUrl.isEmpty
+          ? null
+          : (int offset, int length) =>
+                downloadAttachmentRangeBytesForMesh(
+                  trimmedFallbackUrl,
+                  offset,
+                  length,
+                ),
+      fallbackFilename: filename,
     );
     talker.info(
       '[FluxerMesh] Chat download result=${result.outcome.name} '

@@ -191,6 +191,12 @@ class AttachmentImage extends ConsumerWidget {
         : MeshImageDownloadOverlay(
             mesh: mesh,
             sizeBytes: attachment.size,
+            fallbackUrl: attachmentEffectiveDownloadUrl(
+              url: attachment.url,
+              isExpired: attachment.expired ?? false,
+              proxyUrl: attachment.proxyUrl,
+            ),
+            fallbackFilename: attachment.filename,
             onDownloaded: gallery.isEmpty
                 ? null
                 : () => _openGallery(context, gallery),

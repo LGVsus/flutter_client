@@ -25,6 +25,8 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
     required this.messageId,
     required this.attachmentId,
     this.authorId,
+    this.fallbackUrl,
+    this.fallbackFilename,
     this.showDownloadButton = true,
     super.key,
   });
@@ -33,6 +35,8 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
   final String messageId;
   final String attachmentId;
   final String? authorId;
+  final String? fallbackUrl;
+  final String? fallbackFilename;
   final bool showDownloadButton;
 
   @override
@@ -155,6 +159,7 @@ class _MeshAttachmentControlsState
     setState(() => _busy = true);
     try {
       final String? guildId = await _guildIdForChannel(widget.channelId);
+      final String fallbackUrl = widget.fallbackUrl?.trim() ?? '';
       final MeshChatDownloadResult result = await ref
           .read(meshRuntimeProvider)
           .downloadChatAttachment(
@@ -163,6 +168,18 @@ class _MeshAttachmentControlsState
             attachmentId: widget.attachmentId,
             authorUserId: widget.authorId,
             guildId: guildId,
+            fallbackDownload: fallbackUrl.isEmpty
+                ? null
+                : () => downloadAttachmentBytesForMesh(fallbackUrl),
+            fallbackRangeDownload: fallbackUrl.isEmpty
+                ? null
+                : (int offset, int length) =>
+                      downloadAttachmentRangeBytesForMesh(
+                        fallbackUrl,
+                        offset,
+                        length,
+                      ),
+            fallbackFilename: widget.fallbackFilename,
           );
       if (!mounted) {
         return;
@@ -326,12 +343,16 @@ class MeshImageDownloadOverlay extends ConsumerStatefulWidget {
     required this.mesh,
     required this.child,
     this.sizeBytes,
+    this.fallbackUrl,
+    this.fallbackFilename,
     this.onDownloaded,
     super.key,
   });
 
   final MeshChatDownloadLocator? mesh;
   final int? sizeBytes;
+  final String? fallbackUrl;
+  final String? fallbackFilename;
   final VoidCallback? onDownloaded;
   final Widget child;
 
@@ -472,6 +493,7 @@ class _MeshImageDownloadOverlayState
     });
     try {
       final String? guildId = await _guildIdForChannel(mesh.channelId);
+      final String fallbackUrl = widget.fallbackUrl?.trim() ?? '';
       final MeshChatDownloadResult result = await ref
           .read(meshRuntimeProvider)
           .downloadChatAttachment(
@@ -480,6 +502,18 @@ class _MeshImageDownloadOverlayState
             attachmentId: mesh.attachmentId,
             authorUserId: mesh.authorId,
             guildId: guildId,
+            fallbackDownload: fallbackUrl.isEmpty
+                ? null
+                : () => downloadAttachmentBytesForMesh(fallbackUrl),
+            fallbackRangeDownload: fallbackUrl.isEmpty
+                ? null
+                : (int offset, int length) =>
+                      downloadAttachmentRangeBytesForMesh(
+                        fallbackUrl,
+                        offset,
+                        length,
+                      ),
+            fallbackFilename: widget.fallbackFilename,
           );
       if (!mounted) {
         return;

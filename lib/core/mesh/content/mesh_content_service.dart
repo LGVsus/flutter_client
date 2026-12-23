@@ -483,15 +483,35 @@ class MeshContentService {
       }
 
       ({MeshContentPeer peer, int index})? nextRequest() {
-        for (int offset = 0; offset < todo.length; offset++) {
-          final int index = todo.elementAt(offset);
-          for (int i = 0; i < peers.length; i++) {
-            final MeshContentPeer peer = peers[(cursor + i) % peers.length];
+        int? rarestIndex;
+        int rarestAvailable = peers.length + 1;
+        for (final int index in todo) {
+          int available = 0;
+          for (final MeshContentPeer peer in peers) {
             if (peer.isOpen && peerHasChunk(peer, index)) {
-              todo.removeAt(offset);
-              cursor = (cursor + i + 1) % peers.length;
-              return (peer: peer, index: index);
+              available++;
             }
+          }
+          if (available == 0) {
+            continue;
+          }
+          if (available < rarestAvailable) {
+            rarestAvailable = available;
+            rarestIndex = index;
+            if (available == 1) {
+              break;
+            }
+          }
+        }
+        if (rarestIndex == null) {
+          return null;
+        }
+        for (int i = 0; i < peers.length; i++) {
+          final MeshContentPeer peer = peers[(cursor + i) % peers.length];
+          if (peer.isOpen && peerHasChunk(peer, rarestIndex)) {
+            todo.remove(rarestIndex);
+            cursor = (cursor + i + 1) % peers.length;
+            return (peer: peer, index: rarestIndex);
           }
         }
         return null;

@@ -118,6 +118,12 @@ class AttachmentRenderer extends ConsumerWidget {
               messageId: messageId,
               attachmentId: attachment.id,
               authorId: authorId,
+              fallbackUrl: attachmentEffectiveDownloadUrl(
+                url: attachment.url,
+                isExpired: attachment.expired ?? false,
+                proxyUrl: attachment.proxyUrl,
+              ),
+              fallbackFilename: attachment.filename,
               showDownloadButton: renderState.type == AttachmentRenderType.file,
             ),
           if (expiryFootnoteText != null &&

@@ -35,6 +35,12 @@ class MeshChatDownloadResult {
   final Uint8List? bytes;
 }
 
+typedef MeshChatFallbackDownload = Future<Uint8List?> Function();
+typedef MeshChatFallbackRangeDownload = Future<Uint8List?> Function(
+  int offset,
+  int length,
+);
+
 @immutable
 class MeshChatAttachmentState {
   const MeshChatAttachmentState({
@@ -707,6 +713,10 @@ class MeshRuntime {
     String? authorUserId,
     String? guildId,
     void Function(int received, int total)? onProgress,
+    MeshChatFallbackDownload? fallbackDownload,
+    MeshChatFallbackRangeDownload? fallbackRangeDownload,
+    String? fallbackFilename,
+    String? fallbackContentType,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
     if (store == null) {
@@ -731,6 +741,10 @@ class MeshRuntime {
           authorUserId: authorUserId,
           guildId: guildId,
           onProgress: onProgress,
+          fallbackDownload: fallbackDownload,
+          fallbackRangeDownload: fallbackRangeDownload,
+          fallbackFilename: fallbackFilename,
+          fallbackContentType: fallbackContentType,
         );
     _chatDownloadInFlight[ref.contentKey] = future;
     try {
@@ -748,6 +762,10 @@ class MeshRuntime {
     required String? authorUserId,
     required String? guildId,
     required void Function(int received, int total)? onProgress,
+    MeshChatFallbackDownload? fallbackDownload,
+    MeshChatFallbackRangeDownload? fallbackRangeDownload,
+    String? fallbackFilename,
+    String? fallbackContentType,
   }) async {
     unawaited(store.rememberSpace(ref, guildId: guildId));
     final Uint8List? existing = await store.readCompleteData(ref);
@@ -764,12 +782,40 @@ class MeshRuntime {
       );
     }
     if (!_meshActive) {
+      final MeshChatDownloadResult? fallback = await _tryChatFallbackDownload(
+        ref: ref,
+        store: store,
+        fallbackDownload: fallbackDownload,
+        fallbackRangeDownload: fallbackRangeDownload,
+        fallbackFilename: fallbackFilename,
+        fallbackContentType: fallbackContentType,
+        authorUserId: authorUserId,
+        guildId: guildId,
+        onProgress: onProgress,
+      );
+      if (fallback != null) {
+        return fallback;
+      }
       return const MeshChatDownloadResult(
         outcome: MeshContentDownloadOutcome.unavailable,
       );
     }
     final MeshContentService? service = _content;
     if (service == null) {
+      final MeshChatDownloadResult? fallback = await _tryChatFallbackDownload(
+        ref: ref,
+        store: store,
+        fallbackDownload: fallbackDownload,
+        fallbackRangeDownload: fallbackRangeDownload,
+        fallbackFilename: fallbackFilename,
+        fallbackContentType: fallbackContentType,
+        authorUserId: authorUserId,
+        guildId: guildId,
+        onProgress: onProgress,
+      );
+      if (fallback != null) {
+        return fallback;
+      }
       return const MeshChatDownloadResult(
         outcome: MeshContentDownloadOutcome.unavailable,
       );
@@ -818,6 +864,21 @@ class MeshRuntime {
         }
       }
       if (candidates.isEmpty) {
+        final MeshChatDownloadResult? fallback =
+            await _tryChatFallbackDownload(
+              ref: ref,
+              store: store,
+              fallbackDownload: fallbackDownload,
+              fallbackRangeDownload: fallbackRangeDownload,
+              fallbackFilename: fallbackFilename,
+              fallbackContentType: fallbackContentType,
+              authorUserId: authorUserId,
+              guildId: guildId,
+              onProgress: onProgress,
+            );
+        if (fallback != null) {
+          return fallback;
+        }
         _info(
           'Chat download no seeders key=${ref.contentKey} '
           'entries=${entries.length}',
@@ -859,6 +920,24 @@ class MeshRuntime {
         );
         return MeshChatDownloadResult(outcome: outcome, bytes: data);
       }
+      if (outcome == MeshContentDownloadOutcome.noSeeders ||
+          outcome == MeshContentDownloadOutcome.interrupted) {
+        final MeshChatDownloadResult? fallback =
+            await _tryChatFallbackDownload(
+              ref: ref,
+              store: store,
+              fallbackDownload: fallbackDownload,
+              fallbackRangeDownload: fallbackRangeDownload,
+              fallbackFilename: fallbackFilename,
+              fallbackContentType: fallbackContentType,
+              authorUserId: authorUserId,
+              guildId: guildId,
+              onProgress: onProgress,
+            );
+        if (fallback != null) {
+          return fallback;
+        }
+      }
       if (outcome == MeshContentDownloadOutcome.interrupted) {
         unawaited(_announceChatLeech(ref, store));
       }
@@ -876,6 +955,20 @@ class MeshRuntime {
       return MeshChatDownloadResult(outcome: outcome);
     } on Object catch (error) {
       _warn('Chat attachment download failed: ${_describeError(error)}');
+      final MeshChatDownloadResult? fallback = await _tryChatFallbackDownload(
+        ref: ref,
+        store: store,
+        fallbackDownload: fallbackDownload,
+        fallbackRangeDownload: fallbackRangeDownload,
+        fallbackFilename: fallbackFilename,
+        fallbackContentType: fallbackContentType,
+        authorUserId: authorUserId,
+        guildId: guildId,
+        onProgress: onProgress,
+      );
+      if (fallback != null) {
+        return fallback;
+      }
       _scheduleChatAttachmentRetry(
         ref,
         authorUserId: authorUserId,
@@ -945,6 +1038,242 @@ class MeshRuntime {
     } finally {
       _chatBackgroundRetryKeys.remove(ref.contentKey);
     }
+  }
+
+  Future<MeshChatDownloadResult?> _tryChatRangeFallbackDownload({
+    required MeshChatAttachmentRef ref,
+    required MeshChatAttachmentStore store,
+    required MeshChatFallbackRangeDownload fallbackRangeDownload,
+    required String? authorUserId,
+    required String? guildId,
+    required void Function(int received, int total)? onProgress,
+  }) async {
+    final MeshChatAttachmentDescriptor? descriptor = await store
+        .currentDescriptor(ref);
+    if (descriptor == null ||
+        descriptor.chunkCount <= 0 ||
+        descriptor.chunkHashes.length != descriptor.chunkCount) {
+      return null;
+    }
+    Set<int> have = <int>{};
+    try {
+      have = await store.storedChunkIndices(ref);
+    } on Object catch (error) {
+      _warn('Chat range fallback scan failed: ${_describeError(error)}');
+      return null;
+    }
+    int done = 0;
+    for (int index = 0; index < descriptor.chunkCount; index++) {
+      if (have.contains(index)) {
+        done++;
+      }
+    }
+    onProgress?.call(done, descriptor.chunkCount);
+    try {
+      for (int index = 0; index < descriptor.chunkCount; index++) {
+        if (have.contains(index)) {
+          continue;
+        }
+        final int offset = index * descriptor.chunkSize;
+        final int remaining = descriptor.size - offset;
+        if (remaining <= 0) {
+          _warn(
+            'Chat range fallback invalid descriptor key=${ref.contentKey} '
+            'index=$index',
+          );
+          return const MeshChatDownloadResult(
+            outcome: MeshContentDownloadOutcome.corrupt,
+          );
+        }
+        final int length = remaining < descriptor.chunkSize
+            ? remaining
+            : descriptor.chunkSize;
+        final Uint8List? chunk = await fallbackRangeDownload(offset, length);
+        if (chunk == null) {
+          _warn(
+            'Chat range fallback missing chunk key=${ref.contentKey} '
+            'index=$index',
+          );
+          return null;
+        }
+        if (chunk.length != length) {
+          _warn(
+            'Chat range fallback length mismatch key=${ref.contentKey} '
+            'index=$index expected=$length actual=${chunk.length}',
+          );
+          return const MeshChatDownloadResult(
+            outcome: MeshContentDownloadOutcome.corrupt,
+          );
+        }
+        final String actualHash = await meshContentSha256Hex(chunk);
+        if (actualHash != descriptor.chunkHashes[index]) {
+          _warn(
+            'Chat range fallback hash mismatch key=${ref.contentKey} '
+            'index=$index',
+          );
+          return const MeshChatDownloadResult(
+            outcome: MeshContentDownloadOutcome.corrupt,
+          );
+        }
+        final bool stored = await store.storeChunk(
+          ref.meshMessageEventId,
+          ref.meshAttachmentId,
+          index,
+          chunk,
+        );
+        if (!stored) {
+          _warn(
+            'Chat range fallback store failed key=${ref.contentKey} '
+            'index=$index',
+          );
+          return null;
+        }
+        have.add(index);
+        done++;
+        onProgress?.call(done, descriptor.chunkCount);
+      }
+    } on Object catch (error) {
+      _warn('Chat range fallback download failed: ${_describeError(error)}');
+      return null;
+    }
+    MeshAttachmentDownloadResult? result;
+    try {
+      result = await store.finishDownload(
+        ref.meshMessageEventId,
+        ref.meshAttachmentId,
+      );
+    } on Object catch (error) {
+      _warn('Chat range fallback finish failed: ${_describeError(error)}');
+      return null;
+    }
+    if (result == null) {
+      return null;
+    }
+    if (result == MeshAttachmentDownloadResult.corrupt) {
+      _warn(
+        'Chat range fallback verification failed key=${ref.contentKey}',
+      );
+      return const MeshChatDownloadResult(
+        outcome: MeshContentDownloadOutcome.corrupt,
+      );
+    }
+    if (result != MeshAttachmentDownloadResult.complete) {
+      _warn(
+        'Chat range fallback incomplete key=${ref.contentKey} '
+        'result=${result.name}',
+      );
+      return null;
+    }
+    final Uint8List? data = await store.readCompleteData(ref);
+    if (data == null) {
+      return null;
+    }
+    try {
+      await store.setSeedingForRef(ref, true);
+    } on Object catch (error) {
+      _warn('Seeder mark failed: ${_describeError(error)}');
+    }
+    if (_meshActive) {
+      try {
+        await _announceChatDescriptor(ref, store);
+      } on Object catch (error) {
+        _warn('Chat range fallback announce failed: ${_describeError(error)}');
+      }
+    }
+    _recordContentDownloaded(data.length, authorUserId);
+    _notifyChatAttachmentStateChanged();
+    _info(
+      'Chat download via HTTP range fallback key=${ref.contentKey} '
+      'chunks=${descriptor.chunkCount}',
+    );
+    return MeshChatDownloadResult(
+      outcome: MeshContentDownloadOutcome.complete,
+      bytes: data,
+    );
+  }
+
+  Future<MeshChatDownloadResult?> _tryChatFallbackDownload({
+    required MeshChatAttachmentRef ref,
+    required MeshChatAttachmentStore store,
+    required MeshChatFallbackDownload? fallbackDownload,
+    required MeshChatFallbackRangeDownload? fallbackRangeDownload,
+    required String? fallbackFilename,
+    required String? fallbackContentType,
+    required String? authorUserId,
+    required String? guildId,
+    required void Function(int received, int total)? onProgress,
+  }) async {
+    if (fallbackRangeDownload != null) {
+      final MeshChatDownloadResult? ranged =
+          await _tryChatRangeFallbackDownload(
+            ref: ref,
+            store: store,
+            fallbackRangeDownload: fallbackRangeDownload,
+            authorUserId: authorUserId,
+            guildId: guildId,
+            onProgress: onProgress,
+          );
+      if (ranged != null) {
+        return ranged;
+      }
+    }
+    if (fallbackDownload == null) {
+      return null;
+    }
+    Uint8List? data;
+    try {
+      data = await fallbackDownload();
+    } on Object catch (error) {
+      _warn('Chat fallback download failed: ${_describeError(error)}');
+      return null;
+    }
+    if (data == null) {
+      return null;
+    }
+    final MeshChatAttachmentDescriptor? existing = await store
+        .currentDescriptor(ref);
+    if (existing != null) {
+      final String hash = await meshContentSha256Hex(data);
+      if (data.length != existing.size || hash != existing.sha256) {
+        _warn('Chat fallback verification failed key=${ref.contentKey}');
+        return const MeshChatDownloadResult(
+          outcome: MeshContentDownloadOutcome.corrupt,
+        );
+      }
+    }
+    try {
+      await store.importFile(
+        ref: ref,
+        filename: fallbackFilename ?? existing?.filename ?? 'attachment',
+        contentType:
+            fallbackContentType ??
+            existing?.contentType ??
+            'application/octet-stream',
+        data: data,
+        chunkSize: existing?.chunkSize ?? kMeshChatAttachmentChunkBytes,
+        guildId: guildId,
+      );
+    } on Object catch (error) {
+      _warn('Chat fallback store failed: ${_describeError(error)}');
+      return null;
+    }
+    if (_meshActive) {
+      try {
+        await _announceChatDescriptor(ref, store);
+      } on Object catch (error) {
+        _warn('Chat fallback announce failed: ${_describeError(error)}');
+      }
+    }
+    _recordContentDownloaded(data.length, authorUserId);
+    _notifyChatAttachmentStateChanged();
+    _info(
+      'Chat download via HTTP fallback key=${ref.contentKey} '
+      'bytes=${data.length}',
+    );
+    return MeshChatDownloadResult(
+      outcome: MeshContentDownloadOutcome.complete,
+      bytes: data,
+    );
   }
 
   Future<void> _withdrawChatSwarm(String contentKey) async {
