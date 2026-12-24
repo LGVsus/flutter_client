@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/textual_attachment_preview.dart';
@@ -21,17 +19,16 @@ class AttachmentFile extends StatelessWidget {
     if (shouldPreviewAttachment(attachment)) {
       return TextualAttachmentPreview(attachment: attachment, mesh: mesh);
     }
-    return _AttachmentFileChip(attachment: attachment, mesh: mesh);
+    return _AttachmentFileChip(attachment: attachment);
   }
 }
 
 class _AttachmentFileChip extends StatelessWidget {
-  const _AttachmentFileChip({required this.attachment, this.mesh});
+  const _AttachmentFileChip({required this.attachment});
 
   final Attachment attachment;
-  final MeshChatDownloadLocator? mesh;
 
-  static const double _downloadButtonSize = 40;
+  static const double _statusBadgeSize = 40;
   static const double _iconTileSize = 48;
 
   @override
@@ -42,11 +39,6 @@ class _AttachmentFileChip extends StatelessWidget {
         splitAttachmentFilenameStemAndExtension(displayName);
     final String? sizeLabel = formatAttachmentByteSize(attachment.size);
     final bool isExpired = attachment.expired ?? false;
-    final String? downloadUrl = attachmentEffectiveDownloadUrl(
-      url: attachment.url,
-      isExpired: isExpired,
-      proxyUrl: attachment.proxyUrl,
-    );
     final IconData fileIconData = phosphorFillIconForChatAttachmentFilename(
       displayName,
     );
@@ -122,8 +114,8 @@ class _AttachmentFileChip extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          if (isExpired)
+          if (isExpired) ...[
+            const SizedBox(width: 12),
             Tooltip(
               message: l10n.chatAttachmentExpiredTooltip,
               excludeFromSemantics: true,
@@ -132,8 +124,8 @@ class _AttachmentFileChip extends StatelessWidget {
                 child: Semantics(
                   label: l10n.chatAttachmentExpiredTooltip,
                   child: Container(
-                    width: _downloadButtonSize,
-                    height: _downloadButtonSize,
+                    width: _statusBadgeSize,
+                    height: _statusBadgeSize,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: colors.brandPrimary,
@@ -147,50 +139,8 @@ class _AttachmentFileChip extends StatelessWidget {
                   ),
                 ),
               ),
-            )
-          else
-            SizedBox(
-              width: _downloadButtonSize,
-              height: _downloadButtonSize,
-              child: IconButton(
-                tooltip: l10n.chatAttachmentDownload,
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  backgroundColor: colors.brandPrimary,
-                  foregroundColor: colors.textOnBrandPrimary,
-                  disabledForegroundColor: colors.textOnBrandPrimary.withValues(
-                    alpha: 0.4,
-                  ),
-                  disabledBackgroundColor: colors.brandPrimary.withValues(
-                    alpha: 0.4,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                onPressed: downloadUrl == null
-                    ? null
-                    : () {
-                        unawaited(
-                          downloadChatAttachmentFile(
-                            context: context,
-                            url: downloadUrl,
-                            filename: attachment.filename,
-                            contentType: attachment.contentType,
-                            mesh: mesh,
-                          ),
-                        );
-                      },
-                icon: PhosphorIcon(
-                  PhosphorIconsBold.downloadSimple,
-                  size: 20,
-                  color: downloadUrl == null
-                      ? colors.textOnBrandPrimary.withValues(alpha: 0.4)
-                      : colors.textOnBrandPrimary,
-                ),
-              ),
             ),
+          ],
         ],
       ),
     );

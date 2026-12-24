@@ -24,22 +24,12 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
     required this.channelId,
     required this.messageId,
     required this.attachmentId,
-    this.authorId,
-    this.fallbackUrl,
-    this.fallbackFilename,
-    this.fallbackContentType,
-    this.showDownloadButton = true,
     super.key,
   });
 
   final String channelId;
   final String messageId;
   final String attachmentId;
-  final String? authorId;
-  final String? fallbackUrl;
-  final String? fallbackFilename;
-  final String? fallbackContentType;
-  final bool showDownloadButton;
 
   @override
   ConsumerState<MeshAttachmentControls> createState() =>
@@ -154,35 +144,6 @@ class _MeshAttachmentControlsState
     }
   }
 
-  Future<void> _download() async {
-    if (_busy) {
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await downloadChatAttachmentMedia(
-        context: context,
-        ref: ref,
-        url: widget.fallbackUrl?.trim() ?? '',
-        filename: widget.fallbackFilename,
-        contentType: widget.fallbackContentType,
-        mesh: MeshChatDownloadLocator(
-          channelId: widget.channelId,
-          messageId: widget.messageId,
-          attachmentId: widget.attachmentId,
-          authorId: widget.authorId,
-        ),
-      );
-      if (mounted) {
-        await _refresh();
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
-  }
-
   Future<void> _stopSharing() async {
     if (_busy) {
       return;
@@ -197,56 +158,6 @@ class _MeshAttachmentControlsState
             attachmentId: widget.attachmentId,
           );
       await _refresh();
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
-  }
-
-  Future<void> _switchStorage({required bool toPrivate}) async {
-    if (_busy) {
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final MeshRuntime runtime = ref.read(meshRuntimeProvider);
-      final bool moved = toPrivate
-          ? await runtime.moveChatAttachmentToPrivateStorage(
-              channelId: widget.channelId,
-              messageId: widget.messageId,
-              attachmentId: widget.attachmentId,
-            )
-          : await runtime.moveChatAttachmentToUserStorage(
-              channelId: widget.channelId,
-              messageId: widget.messageId,
-              attachmentId: widget.attachmentId,
-            );
-      if (moved) {
-        await _refresh();
-      } else if (mounted) {
-        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-        ref
-            .read(toastProvider.notifier)
-            .show(
-              FluxerToast(
-                message: l10n.meshAttachmentMoveStorageFailed,
-                variant: FluxerToastVariant.danger,
-              ),
-            );
-      }
-    } on Object {
-      if (mounted) {
-        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-        ref
-            .read(toastProvider.notifier)
-            .show(
-              FluxerToast(
-                message: l10n.meshAttachmentMoveStorageFailed,
-                variant: FluxerToastVariant.danger,
-              ),
-            );
-      }
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -292,7 +203,7 @@ class _MeshAttachmentControlsState
       height: 1.2,
     );
     final List<Widget> children = <Widget>[];
-    if (!state.downloaded && widget.showDownloadButton) {
+    if (!state.downloaded) {
       children.add(Text(l10n.meshAttachmentNotDownloaded, style: statusStyle));
     }
     if (state.registeredSeeders > 0) {
@@ -320,14 +231,6 @@ class _MeshAttachmentControlsState
         ),
       );
     }
-    if (widget.showDownloadButton) {
-      children.add(
-        _MeshAttachmentActionButton(
-          label: l10n.chatAttachmentDownload,
-          onPressed: _busy ? null : () => unawaited(_download()),
-        ),
-      );
-    }
     if (state.seeding) {
       children.add(
         _MeshAttachmentActionButton(
@@ -340,20 +243,6 @@ class _MeshAttachmentControlsState
         _MeshAttachmentActionButton(
           label: l10n.meshAttachmentResumeSharing,
           onPressed: _busy ? null : () => unawaited(_startSharing()),
-        ),
-      );
-    }
-    if (state.downloaded) {
-      children.add(
-        _MeshAttachmentActionButton(
-          label: state.storedInPrivateStorage
-              ? l10n.meshAttachmentMoveToUserStorage
-              : l10n.meshAttachmentMoveToPrivateStorage,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _switchStorage(toPrivate: !state.storedInPrivateStorage),
-                ),
         ),
       );
     }

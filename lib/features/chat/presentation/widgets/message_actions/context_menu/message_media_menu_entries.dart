@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/attachment_request_auth.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_media_kind.dart';
 import 'package:fluxer_app/features/chat/domain/message_media_menu_target.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/mesh_attachment_storage.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_state.dart';
 import 'package:fluxer_app/features/chat/utils/media/save_message_media_favorite.dart';
@@ -82,6 +84,18 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
   final String url = target.url.trim();
   final String downloadUrl = target.downloadUrl?.trim() ?? '';
   final Attachment? attachment = target.attachment;
+  final MeshAttachmentStorageTarget? storageTarget =
+      attachment != null && attachment.id.isNotEmpty
+      ? MeshAttachmentStorageTarget(
+          channelId: message.channelId,
+          messageId: message.id,
+          attachmentId: attachment.id,
+        )
+      : null;
+  final MeshChatAttachmentState? storageState =
+      storageTarget != null && isMeshAttachmentStorageActionEnabled
+      ? ref.watch(meshAttachmentStorageStateProvider(storageTarget)).value
+      : null;
 
   final MessageMediaFavoriteTarget? favoriteTarget = matureHidden
       ? null
@@ -176,6 +190,11 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
       state: favoriteState,
     ),
     manage: <MessageMediaMenuEntry>[
+      ..._meshStorageMenuEntries(
+        l10n: l10n,
+        target: storageTarget,
+        state: storageState,
+      ),
       if (attachment != null &&
           callbacks.onEditAttachmentAltText != null &&
           canEditAttachmentAltText(
@@ -219,6 +238,31 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
     reverseImageEngines: reverseImage,
     reverseImageQuery: canReverseSearch ? url : null,
   );
+}
+
+List<MessageMediaMenuEntry> _meshStorageMenuEntries({
+  required FluxerLocalizations l10n,
+  required MeshAttachmentStorageTarget? target,
+  required MeshChatAttachmentState? state,
+}) {
+  if (target == null || state == null || !state.downloaded) {
+    return const <MessageMediaMenuEntry>[];
+  }
+  final bool toPrivate = !state.storedInPrivateStorage;
+  return <MessageMediaMenuEntry>[
+    MessageMediaMenuEntry(
+      label: toPrivate
+          ? l10n.meshAttachmentMoveToPrivateStorage
+          : l10n.meshAttachmentMoveToUserStorage,
+      icon: PhosphorIconsFill.hardDrives,
+      task: (BuildContext host, WidgetRef hostRef) => moveMeshAttachmentStorage(
+        context: host,
+        ref: hostRef,
+        target: target,
+        toPrivate: toPrivate,
+      ),
+    ),
+  ];
 }
 
 List<MessageMediaMenuEntry> _favoriteEntries({

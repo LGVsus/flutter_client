@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/attachment_request_auth.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
 import 'package:fluxer_app/features/chat/domain/media_options_launch_context.dart';
@@ -11,6 +12,7 @@ import 'package:fluxer_app/features/chat/presentation/sheets/delete_message_conf
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/message_actions/message_bottom_sheet.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/mesh_attachment_storage.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_state.dart';
 import 'package:fluxer_app/features/chat/utils/media/save_message_media_favorite.dart';
@@ -135,6 +137,23 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
       target: favoriteTarget,
       l10n: l10n,
     );
+    final MeshAttachmentStorageTarget? storageTarget =
+        attachment != null && attachment.id.isNotEmpty && actionScope != null
+        ? MeshAttachmentStorageTarget(
+            channelId: actionScope.message.channelId,
+            messageId: actionScope.message.id,
+            attachmentId: attachment.id,
+          )
+        : null;
+    final MeshChatAttachmentState? storageState =
+        storageTarget != null && isMeshAttachmentStorageActionEnabled
+        ? ref.watch(meshAttachmentStorageStateProvider(storageTarget)).value
+        : null;
+    final Widget? storageMoveItem = _buildStorageMoveItem(
+      l10n: l10n,
+      target: storageTarget,
+      state: storageState,
+    );
     final List<Widget> mediaItems = <Widget>[
       ...buildMediaFavoriteMenuItems(
         l10n: l10n,
@@ -166,6 +185,7 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
           label: l10n.chatAttachmentDownload,
           onTap: () => unawaited(_download(downloadUrl)),
         ),
+      ?storageMoveItem,
       if (reverseImageSearchUrl.isNotEmpty)
         ...buildSearchProviderSheetItems(
           mode: SearchProviderMode.image,
@@ -190,9 +210,6 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
               channelId: actionScope.message.channelId,
               messageId: actionScope.message.id,
               attachmentId: attachment.id,
-              authorId: actionScope.message.authorId,
-              fallbackFilename: attachment.filename,
-              showDownloadButton: false,
             ),
           )
         : null;
@@ -256,6 +273,37 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
         padding: EdgeInsets.symmetric(horizontal: context.layout.s4),
       ),
       child: FluxerBottomSheetGroupColumn(children: groups),
+    );
+  }
+
+  Widget? _buildStorageMoveItem({
+    required FluxerLocalizations l10n,
+    required MeshAttachmentStorageTarget? target,
+    required MeshChatAttachmentState? state,
+  }) {
+    if (target == null || state == null || !state.downloaded) {
+      return null;
+    }
+    final bool toPrivate = !state.storedInPrivateStorage;
+    return FluxerBottomSheetMenuItem(
+      icon: PhosphorIconsFill.hardDrives,
+      label: toPrivate
+          ? l10n.meshAttachmentMoveToPrivateStorage
+          : l10n.meshAttachmentMoveToUserStorage,
+      onTap: () {
+        onCloseSheet();
+        if (!hostContext.mounted) {
+          return;
+        }
+        unawaited(
+          moveMeshAttachmentStorage(
+            context: hostContext,
+            ref: hostRef,
+            target: target,
+            toPrivate: toPrivate,
+          ),
+        );
+      },
     );
   }
 

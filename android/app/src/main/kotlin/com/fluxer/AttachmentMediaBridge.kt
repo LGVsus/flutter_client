@@ -1,7 +1,9 @@
 package com.fluxer
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -9,6 +11,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.engine.FlutterEngine
@@ -62,7 +65,8 @@ class AttachmentMediaBridge(
         Thread {
             val value = try {
                 action()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.w(TAG, "Attachment media operation failed", error)
                 null
             }
             mainHandler.post { result.success(value) }
@@ -73,58 +77,192 @@ class AttachmentMediaBridge(
         if (id.isEmpty()) {
             return null
         }
-        val projection = arrayOf(MediaStore.MediaColumns.DATA)
+        if (id.startsWith("content://")) {
+            return queryMediaStorePath(Uri.parse(id))
+        }
         val selection = "${MediaStore.MediaColumns._ID} = ?"
         val args = arrayOf(id)
-        for (collection in galleryCollections()) {
+        for (collection in mediaStoreCollections()) {
             try {
-                context.contentResolver
-                    .query(collection, projection, selection, args, null)
-                    ?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val index =
-                                cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
-                            val path = cursor.getString(index)
-                            if (!path.isNullOrBlank()) {
-                                return path
+                val path =
+                    context.contentResolver
+                        .query(collection, pathProjection(), selection, args, null)
+                        ?.use { cursor ->
+                            if (!cursor.moveToFirst()) {
+                                return@use null
                             }
+                            mediaStorePathFromCursor(cursor)
                         }
-                    }
+                if (!path.isNullOrBlank()) {
+                    return path
+                }
             } catch (_: Exception) {
             }
         }
         return null
     }
 
-    private fun mediaStoreIdForPath(path: String): String? {
+    private fun mediaStorePathFromCursor(
+        cursor: Cursor,
+        fallbackRelativePath: String? = null,
+        fallbackDisplayName: String? = null,
+    ): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val displayName =
+                cursor
+                    .stringAt(cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME))
+                    ?.trim()
+                    .orEmpty()
+                    .ifEmpty { fallbackDisplayName?.trim().orEmpty() }
+            val relativePath =
+                cursor
+                    .stringAt(cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH))
+                    ?.trim()
+                    .orEmpty()
+                    .ifEmpty { fallbackRelativePath?.trim().orEmpty() }
+            if (displayName.isEmpty() || relativePath.isEmpty()) {
+                return null
+            }
+            val directory =
+                File(
+                    Environment.getExternalStorageDirectory(),
+                    relativePath.trimStart('/').trimEnd('/'),
+                )
+            return File(directory, displayName).absolutePath
+        }
+        val dataPath =
+            cursor.stringAt(cursor.getColumnIndex(MediaStore.MediaColumns.DATA))?.trim()
+        return dataPath?.ifEmpty { null }
+    }
+
+    private fun Cursor.stringAt(index: Int): String? =
+        if (index >= 0) getString(index) else null
+
+    private fun pathProjection(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            arrayOf(
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+            )
+        } else {
+            arrayOf(MediaStore.MediaColumns.DATA)
+        }
+
+    private fun mediaStoreIdForPath(path: String): String? =
+        findMediaStoreMatch(path)?.id
+
+    private data class MediaStoreMatch(
+        val collection: Uri,
+        val id: String,
+    )
+
+    private data class RelativeMediaPath(
+        val normalizedPath: String,
+        val relativeDirectory: String,
+        val displayName: String,
+    )
+
+    private fun findMediaStoreMatch(path: String): MediaStoreMatch? {
         if (path.isEmpty()) {
             return null
         }
-        val projection = arrayOf(MediaStore.MediaColumns._ID)
-        val selection = "${MediaStore.MediaColumns.DATA} = ?"
-        val args = arrayOf(path)
-        for (collection in galleryCollections()) {
+        val relative = relativeMediaStorePath(path) ?: return null
+        val resolver = context.contentResolver
+        for (collection in mediaStoreCollections()) {
             try {
-                context.contentResolver
-                    .query(collection, projection, selection, args, null)
-                    ?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val index =
-                                cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                            return cursor.getLong(index).toString()
-                        }
-                    }
+                val match = findMediaStoreMatchInCollection(resolver, collection, relative)
+                if (match != null) {
+                    return match
+                }
             } catch (_: Exception) {
             }
         }
         return null
     }
 
-    private fun galleryCollections(): Array<Uri> =
-        arrayOf(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-        )
+    private fun relativeMediaStorePath(path: String): RelativeMediaPath? {
+        val normalized = File(path).absolutePath
+        val root =
+            Environment.getExternalStorageDirectory().absolutePath.trimEnd(File.separatorChar)
+        val prefix = root + File.separator
+        if (!normalized.startsWith(prefix)) {
+            return null
+        }
+        val relative = normalized.substring(prefix.length).replace('\\', '/')
+        val slash = relative.lastIndexOf('/')
+        val relativeDirectory = if (slash >= 0) relative.substring(0, slash + 1) else "/"
+        val displayName = if (slash >= 0) relative.substring(slash + 1) else relative
+        if (displayName.isEmpty()) {
+            return null
+        }
+        return RelativeMediaPath(normalized, relativeDirectory, displayName)
+    }
+
+    private fun findMediaStoreMatchInCollection(
+        resolver: ContentResolver,
+        collection: Uri,
+        relative: RelativeMediaPath,
+    ): MediaStoreMatch? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val selection = "${MediaStore.MediaColumns.DATA} = ?"
+            return resolver
+                .query(
+                    collection,
+                    projection,
+                    selection,
+                    arrayOf(relative.normalizedPath),
+                    null,
+                )
+                ?.use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        return@use null
+                    }
+                    val index = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                    if (index < 0) {
+                        null
+                    } else {
+                        MediaStoreMatch(collection, cursor.getLong(index).toString())
+                    }
+                }
+        }
+        val projection =
+            arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+            )
+        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+        val expectedDirectory = relative.relativeDirectory.trim('/')
+        return resolver
+            .query(
+                collection,
+                projection,
+                selection,
+                arrayOf(relative.displayName),
+                null,
+            )
+            ?.use { cursor ->
+                val idIndex = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                val relativeIndex =
+                    cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                if (idIndex < 0 || relativeIndex < 0) {
+                    return@use null
+                }
+                while (cursor.moveToNext()) {
+                    val actualDirectory =
+                        cursor.getString(relativeIndex)?.trim('/').orEmpty()
+                    if (!actualDirectory.equals(expectedDirectory, ignoreCase = true)) {
+                        continue
+                    }
+                    return@use MediaStoreMatch(
+                        collection,
+                        cursor.getLong(idIndex).toString(),
+                    )
+                }
+                null
+            }
+    }
 
     private fun mediaStoreCollections(): List<Uri> {
         val collections =
@@ -294,7 +432,7 @@ class AttachmentMediaBridge(
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
             resolver.update(uri, completed, null, null)
-            val savedPath = queryMediaStorePath(uri, relativePath)
+            val savedPath = queryMediaStorePath(uri, relativePath, displayName)
             if (savedPath.isNullOrBlank()) {
                 try {
                     resolver.delete(uri, null, null)
@@ -306,7 +444,8 @@ class AttachmentMediaBridge(
                 "path" to savedPath,
                 "assetId" to uri.toString(),
             )
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.w(TAG, "Failed to save attachment to MediaStore", error)
             try {
                 resolver.delete(uri, null, null)
             } catch (_: Exception) {
@@ -315,43 +454,35 @@ class AttachmentMediaBridge(
         }
     }
 
-    private fun queryMediaStorePath(uri: Uri, relativePath: String): String? {
+    private fun queryMediaStorePath(
+        uri: Uri,
+        relativePath: String = "",
+        displayName: String = "",
+    ): String? {
         try {
-            val projection = arrayOf(MediaStore.MediaColumns.DATA)
-            val dataPath =
-                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                    if (!cursor.moveToFirst()) {
-                        return@use null
+            val path =
+                context.contentResolver
+                    .query(uri, pathProjection(), null, null, null)
+                    ?.use { cursor ->
+                        if (!cursor.moveToFirst()) {
+                            return@use null
+                        }
+                        mediaStorePathFromCursor(cursor, relativePath, displayName)
                     }
-                    val index = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                    if (index < 0) null else cursor.getString(index)
-                }
-            if (!dataPath.isNullOrBlank()) {
-                return dataPath
+            if (!path.isNullOrBlank()) {
+                return path
             }
         } catch (_: Exception) {
         }
-        return try {
-            val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
-            val displayName =
-                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                    if (!cursor.moveToFirst()) {
-                        return@use null
-                    }
-                    val index = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                    if (index < 0) null else cursor.getString(index)
-                }
-            if (displayName.isNullOrBlank()) {
-                null
-            } else {
-                File(
-                    Environment.getExternalStorageDirectory(),
-                    relativePath.trimEnd('/') + File.separator + displayName,
-                ).absolutePath
-            }
-        } catch (_: Exception) {
-            null
+        if (relativePath.isBlank() || displayName.isBlank()) {
+            return null
         }
+        val directory =
+            File(
+                Environment.getExternalStorageDirectory(),
+                relativePath.trimStart('/').trimEnd('/'),
+            )
+        return File(directory, displayName).absolutePath
     }
 
     private fun saveLegacyPublicFile(
@@ -415,45 +546,74 @@ class AttachmentMediaBridge(
         if (path.isEmpty()) {
             return false
         }
-        val projection = arrayOf(MediaStore.MediaColumns._ID)
-        val selection = "${MediaStore.MediaColumns.DATA} = ?"
-        val args = arrayOf(path)
-        for (collection in mediaStoreCollections()) {
+        val normalized = File(path).absolutePath
+        if (isAppOwnedPath(normalized)) {
+            return deleteFileDirectly(normalized, scanAfterDelete = false)
+        }
+        val match = findMediaStoreMatch(normalized)
+        if (match != null) {
             try {
-                val id =
-                    context.contentResolver
-                        .query(collection, projection, selection, args, null)
-                        ?.use { cursor ->
-                            if (!cursor.moveToFirst()) {
-                                return@use null
-                            }
-                            val index = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
-                            if (index < 0) null else cursor.getLong(index).toString()
-                        } ?: continue
                 val deleted =
                     context.contentResolver.delete(
-                        collection,
+                        match.collection,
                         "${MediaStore.MediaColumns._ID} = ?",
-                        arrayOf(id),
+                        arrayOf(match.id),
                     )
                 if (deleted > 0) {
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.w(TAG, "MediaStore delete failed for $normalized", error)
             }
         }
-        try {
+        val deleted =
+            deleteFileDirectly(
+                normalized,
+                scanAfterDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q,
+            )
+        if (!deleted) {
+            Log.w(TAG, "Unable to delete user storage file: $normalized")
+        }
+        return deleted
+    }
+
+    private fun deleteFileDirectly(path: String, scanAfterDelete: Boolean): Boolean {
+        return try {
             val file = File(path)
-            if (file.exists() && file.delete()) {
+            if (!file.exists()) {
+                return findMediaStoreMatch(path) == null
+            }
+            if (!file.delete()) {
+                return false
+            }
+            if (scanAfterDelete) {
                 try {
                     MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
                 } catch (_: Exception) {
                 }
-                return true
             }
+            true
         } catch (_: Exception) {
+            false
         }
-        return false
+    }
+
+    private fun isAppOwnedPath(path: String): Boolean {
+        val roots = mutableListOf<String>()
+        roots.add(context.filesDir.absolutePath)
+        roots.add(context.cacheDir.absolutePath)
+        roots.add(context.noBackupFilesDir.absolutePath)
+        roots.add(context.codeCacheDir.absolutePath)
+        val dataDir = context.applicationInfo.dataDir
+        if (!dataDir.isNullOrBlank()) {
+            roots.add(dataDir)
+        }
+        context.getExternalFilesDir(null)?.let { roots.add(it.absolutePath) }
+        context.getExternalCacheDir()?.let { roots.add(it.absolutePath) }
+        return roots.any { root ->
+            val normalizedRoot = root.trimEnd(File.separatorChar)
+            path == normalizedRoot || path.startsWith(normalizedRoot + File.separator)
+        }
     }
 
     private fun deleteMediaStoreUri(uriValue: String): Boolean {
@@ -466,12 +626,14 @@ class AttachmentMediaBridge(
                 return false
             }
             context.contentResolver.delete(uri, null, null) > 0
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.w(TAG, "MediaStore URI delete failed for $uriValue", error)
             false
         }
     }
 
     companion object {
+        private const val TAG = "FluxerAttachmentMedia"
         private const val CHANNEL_NAME = "fluxer_app/attachment_media"
         private const val METHOD_MEDIA_STORE_ID_FOR_PATH = "mediaStoreIdForPath"
         private const val METHOD_MEDIA_STORE_PATH_FOR_ID = "mediaStorePathForId"
