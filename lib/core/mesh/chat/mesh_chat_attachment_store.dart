@@ -415,34 +415,42 @@ class MeshChatAttachmentStore implements MeshContentStore {
     String? guildId,
   }) async {
     final String? source = sourcePath?.trim();
-    final Uint8List bytes;
+    final MeshContentFileManifest manifest;
     if (data != null) {
-      bytes = data;
+      final List<String> chunkHashes = await meshContentChunkHashes(
+        data,
+        chunkSize,
+      );
+      manifest = MeshContentFileManifest(
+        size: data.length,
+        sha256: await meshContentSha256Hex(data),
+        chunkHashes: chunkHashes,
+      );
     } else if (source != null && source.isNotEmpty) {
-      bytes = await File(source).readAsBytes();
+      manifest = await meshContentFileManifest(
+        File(source),
+        chunkSize: chunkSize,
+      );
     } else {
       throw const FormatException('Missing attachment data');
     }
-    final String sha256 = await _sha256Hex(bytes);
-    final int chunkCount = bytes.isEmpty
+    final int chunkCount = manifest.size == 0
         ? 0
-        : (bytes.length + chunkSize - 1) ~/ chunkSize;
-    final List<String> chunkHashes = await meshContentChunkHashes(
-      bytes,
-      chunkSize,
+        : (manifest.size + chunkSize - 1) ~/ chunkSize;
+    final String merkleRoot = await meshContentMerkleRoot(
+      manifest.chunkHashes,
     );
-    final String merkleRoot = await meshContentMerkleRoot(chunkHashes);
     final MeshChatAttachmentDescriptor descriptor =
         MeshChatAttachmentDescriptor(
           messageEventId: ref.meshMessageEventId,
           attachmentId: ref.meshAttachmentId,
           filename: filename,
           contentType: contentType,
-          size: bytes.length,
-          sha256: sha256,
+          size: manifest.size,
+          sha256: manifest.sha256,
           chunkSize: chunkSize,
           chunkCount: chunkCount,
-          chunkHashes: chunkHashes,
+          chunkHashes: manifest.chunkHashes,
           merkleRoot: merkleRoot,
         );
     final Directory dir = await _ensureRefDir(ref);
@@ -485,7 +493,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
         await _clearGalleryAssetId(dir);
       }
     } else {
-      await _writeComplete(dir, bytes);
+      await _writeComplete(dir, data!);
       await _clearDataPath(dir);
       await _clearGalleryAssetId(dir);
     }

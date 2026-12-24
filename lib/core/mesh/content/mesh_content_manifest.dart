@@ -1,9 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:cryptography/dart.dart';
+import 'package:flutter/services.dart';
 
 const int kMeshContentChunkHashHexLength = 64;
+const MethodChannel _meshContentHashChannel = MethodChannel(
+  'fluxer_app/mesh_content_hash',
+);
 const int kMeshContentMaxBitfieldBytes = 4096;
 
 final RegExp _kSha256HexPattern = RegExp(r'^[0-9a-f]{64}$');
@@ -11,6 +17,138 @@ final RegExp _kBitfieldPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 
 bool isValidMeshContentHashHex(Object? value) =>
     value is String && _kSha256HexPattern.hasMatch(value);
+
+class MeshContentFileManifest {
+  const MeshContentFileManifest({
+    required this.size,
+    required this.sha256,
+    required this.chunkHashes,
+  });
+
+  final int size;
+  final String sha256;
+  final List<String> chunkHashes;
+}
+
+Future<MeshContentFileManifest> meshContentFileManifest(
+  File file, {
+  required int chunkSize,
+}) async {
+  if (chunkSize <= 0) {
+    throw ArgumentError.value(chunkSize, 'chunkSize');
+  }
+  if (Platform.isAndroid) {
+    final MeshContentFileManifest? native = await _nativeFileManifest(
+      file.path,
+      chunkSize,
+    );
+    if (native != null) {
+      return native;
+    }
+  }
+  return _streamingFileManifest(file, chunkSize);
+}
+
+Future<MeshContentFileManifest?> _nativeFileManifest(
+  String path,
+  int chunkSize,
+) async {
+  try {
+    final Map<Object?, Object?>? response = await _meshContentHashChannel
+        .invokeMethod<Map<Object?, Object?>>(
+          'manifest',
+          <String, Object?>{'path': path, 'chunkSize': chunkSize},
+        );
+    if (response == null) {
+      return null;
+    }
+    final int? size = (response['size'] as num?)?.toInt();
+    final String? sha256 = response['sha256'] as String?;
+    final List<Object?> rawChunkHashes =
+        response['chunkHashes'] as List<Object?>? ?? const <Object?>[];
+    if (size == null ||
+        size < 0 ||
+        sha256 == null ||
+        !isValidMeshContentHashHex(sha256)) {
+      return null;
+    }
+    final int expectedChunks = size == 0
+        ? 0
+        : (size + chunkSize - 1) ~/ chunkSize;
+    if (rawChunkHashes.length != expectedChunks) {
+      return null;
+    }
+    final List<String> chunkHashes = <String>[];
+    for (final Object? value in rawChunkHashes) {
+      if (value is! String || !isValidMeshContentHashHex(value)) {
+        return null;
+      }
+      chunkHashes.add(value);
+    }
+    return MeshContentFileManifest(
+      size: size,
+      sha256: sha256,
+      chunkHashes: chunkHashes,
+    );
+  } on Object {
+    return null;
+  }
+}
+
+Future<MeshContentFileManifest> _streamingFileManifest(
+  File file,
+  int chunkSize,
+) async {
+  final RandomAccessFile raf = await file.open();
+  try {
+    final DartHashSink whole = const DartSha256().newHashSink();
+    final List<String> chunkHashes = <String>[];
+    final Uint8List buffer = Uint8List(chunkSize);
+    int total = 0;
+    while (true) {
+      int filled = 0;
+      while (filled < chunkSize) {
+        final int read = await raf.readInto(
+          buffer,
+          filled,
+          chunkSize - filled,
+        );
+        if (read <= 0) {
+          break;
+        }
+        filled += read;
+      }
+      if (filled == 0) {
+        break;
+      }
+      final Uint8List chunk = filled == chunkSize
+          ? buffer
+          : Uint8List.sublistView(buffer, 0, filled);
+      whole.add(chunk);
+      chunkHashes.add(_bytesToHex(const DartSha256().hashSync(chunk).bytes));
+      total += filled;
+      if (filled < chunkSize) {
+        break;
+      }
+    }
+    whole.close();
+    return MeshContentFileManifest(
+      size: total,
+      sha256: _bytesToHex(whole.hashSync().bytes),
+      chunkHashes: chunkHashes,
+    );
+  } finally {
+    await raf.close();
+  }
+}
+
+String _bytesToHex(List<int> bytes) {
+  final StringBuffer out = StringBuffer();
+  for (final int byte in bytes) {
+    out.write(byte.toRadixString(16).padLeft(2, '0'));
+  }
+  return out.toString();
+}
 
 Future<String> meshContentSha256Hex(List<int> bytes) async {
   final Hash hash = await Sha256().hash(bytes);
