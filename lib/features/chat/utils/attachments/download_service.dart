@@ -205,6 +205,10 @@ Future<void> _downloadToGallery({
   String? filename,
   MeshChatDownloadLocator? mesh,
 }) async {
+  final ProviderContainer container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
   final FluxerLocalizations l10n = FluxerLocalizations.of(context);
   final Toast toast = ref.read(toastProvider.notifier);
   final String productName = ref
@@ -238,6 +242,11 @@ Future<void> _downloadToGallery({
       return;
     } else {
       await _attachmentDownloadDio.download(url, filePath);
+      await _recordDirectAttachmentDownload(
+        container,
+        mesh,
+        filePath: filePath,
+      );
     }
     await _putLocalFileInGallery(
       filePath: filePath,
@@ -319,6 +328,11 @@ Future<void> _downloadToFilePicker({
   );
   switch (outcome) {
     case DesktopDownloadOutcome.completed:
+      await _recordDirectAttachmentDownload(
+        container,
+        mesh,
+        filePath: filePath,
+      );
       if (desktopUsesNativeTitleBar) {
         _showSuccessToast(toast, l10n.desktopDownloadCompleteToast);
       }
@@ -377,6 +391,32 @@ Future<String?> _guildIdForMeshDownload(
           .getChannelById(channelId))
       ?.guildId;
   return guildId == null || guildId.isEmpty ? null : guildId;
+}
+
+Future<void> _recordDirectAttachmentDownload(
+  ProviderContainer container,
+  MeshChatDownloadLocator? mesh, {
+  required String filePath,
+}) async {
+  try {
+    final int bytes = await File(filePath).length();
+    if (bytes <= 0) {
+      return;
+    }
+    String? guildId;
+    if (mesh != null) {
+      guildId = await _guildIdForMeshDownload(container, mesh.channelId);
+    }
+    container
+        .read(meshRuntimeProvider)
+        .recordAttachmentDownloaded(
+          bytes,
+          authorUserId: mesh?.authorId,
+          guildId: guildId,
+        );
+  } on Object catch (error) {
+    talker.warning('[FluxerMesh] Direct download traffic record failed: $error');
+  }
 }
 
 Future<Uint8List?> downloadAttachmentBytesForMesh(String url) async {

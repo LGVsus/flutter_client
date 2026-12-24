@@ -53,6 +53,7 @@ import 'package:fluxer_dart/constants.dart';
 import 'package:fluxer_dart/export.dart' as sdk;
 
 const _kSearchDebounce = Duration(milliseconds: 400);
+const _kSearchSkeletonDelay = Duration(milliseconds: 800);
 const _kMaxSearchLength = 100;
 const _kMasonryCacheExtent = 700.0;
 const _kGifCategoryPressHold = Duration(milliseconds: 60);
@@ -185,7 +186,10 @@ class GifPickerContent extends ConsumerStatefulWidget {
 class _GifPickerContentState extends ConsumerState<GifPickerContent> {
   final _searchController = TextEditingController();
   Timer? _searchDebounce;
+  Timer? _searchSkeletonTimer;
   String _debouncedQuery = '';
+  List<GifPickerGif>? _lastSearchResults;
+  bool _showSearchSkeleton = false;
   _GifPickerView _view = _GifPickerView.landing;
 
   @override
@@ -197,10 +201,33 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _searchSkeletonTimer?.cancel();
     _searchController
       ..removeListener(_onSearchChanged)
       ..dispose();
     super.dispose();
+  }
+
+  void _clearSearchResults() {
+    _searchSkeletonTimer?.cancel();
+    _searchSkeletonTimer = null;
+    _lastSearchResults = null;
+    _showSearchSkeleton = false;
+  }
+
+  void _scheduleSearchSkeleton(String query) {
+    _searchSkeletonTimer?.cancel();
+    _searchSkeletonTimer = null;
+    if (_lastSearchResults == null) {
+      return;
+    }
+    _searchSkeletonTimer = Timer(_kSearchSkeletonDelay, () {
+      _searchSkeletonTimer = null;
+      if (!mounted || _debouncedQuery != query) {
+        return;
+      }
+      setState(() => _showSearchSkeleton = true);
+    });
   }
 
   Widget? _gifAttributionLabel(
@@ -227,8 +254,11 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
   void _onSearchChanged() {
     final nextQuery = _searchController.text.trim();
     _searchDebounce?.cancel();
+    _searchSkeletonTimer?.cancel();
+    _searchSkeletonTimer = null;
 
     if (nextQuery.isEmpty) {
+      _clearSearchResults();
       if (_debouncedQuery.isEmpty && _view == _GifPickerView.landing) {
         setState(() {});
         return;
@@ -240,12 +270,19 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
       return;
     }
 
-    setState(() => _view = _GifPickerView.landing);
+    setState(() {
+      _view = _GifPickerView.landing;
+      _showSearchSkeleton = false;
+    });
     _searchDebounce = Timer(_kSearchDebounce, () {
       if (!mounted) {
         return;
       }
-      setState(() => _debouncedQuery = nextQuery);
+      setState(() {
+        _debouncedQuery = nextQuery;
+        _showSearchSkeleton = false;
+      });
+      _scheduleSearchSkeleton(nextQuery);
     });
   }
 
@@ -255,14 +292,21 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
       return;
     }
     _searchDebounce?.cancel();
+    if (trimmed == _debouncedQuery) {
+      setState(() => _view = _GifPickerView.landing);
+      return;
+    }
     setState(() {
       _debouncedQuery = trimmed;
+      _showSearchSkeleton = false;
       _view = _GifPickerView.landing;
     });
+    _scheduleSearchSkeleton(trimmed);
   }
 
   void _setSearchTerm(String term) {
     _searchDebounce?.cancel();
+    _clearSearchResults();
     final limited = term.length > _kMaxSearchLength
         ? term.substring(0, _kMaxSearchLength)
         : term;
@@ -279,6 +323,7 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
 
   void _showTrending() {
     _searchDebounce?.cancel();
+    _clearSearchResults();
     _searchController.clear();
     setState(() {
       _debouncedQuery = '';
@@ -289,6 +334,7 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
 
   void _goToLanding() {
     _searchDebounce?.cancel();
+    _clearSearchResults();
     _searchController.clear();
     setState(() {
       _debouncedQuery = '';
@@ -310,6 +356,7 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
       return;
     }
     _searchDebounce?.cancel();
+    _clearSearchResults();
     _searchController.clear();
     setState(() {
       _debouncedQuery = '';
@@ -523,24 +570,44 @@ class _GifPickerContentState extends ConsumerState<GifPickerContent> {
 
     final rawQuery = _searchController.text.trim();
     if (rawQuery.isNotEmpty) {
+      if (_debouncedQuery.isEmpty) {
+        return const _GifLoadingState();
+      }
+      final search = ref.watch(
+        gifSearchProvider((query: _debouncedQuery, locale: locale)),
+      );
+      if (search.hasValue) {
+        _searchSkeletonTimer?.cancel();
+        _searchSkeletonTimer = null;
+        _showSearchSkeleton = false;
+        final results = search.value ?? const <GifPickerGif>[];
+        _lastSearchResults = results.isEmpty ? null : results;
+      }
       final searchIsPending = rawQuery != _debouncedQuery;
-      return searchIsPending || _debouncedQuery.isEmpty
-          ? const _GifLoadingState()
-          : _AsyncGifGrid(
-              scrollController: widget.scrollController,
-              gifs: ref.watch(
-                gifSearchProvider((query: _debouncedQuery, locale: locale)),
-              ),
-              emptyTitle: FluxerLocalizations.of(
-                context,
-              ).gifPickerNoResultsTitle,
-              emptyDescription: FluxerLocalizations.of(
-                context,
-              ).gifPickerNoResultsDescription,
-              onGifTap: (gif) => _selectGif(gif, locale),
-              isGifFavorite: favoriteLookup.isFavorite,
-              onGifLongPress: (gif) => _showGifActions(gif, favoriteLookup),
-            );
+      if (!search.hasError && (searchIsPending || search.isLoading)) {
+        final staleResults = _lastSearchResults;
+        if (staleResults != null && !_showSearchSkeleton) {
+          return _GifGrid(
+            scrollController: widget.scrollController,
+            gifs: staleResults,
+            onGifTap: (gif) => _selectGif(gif, locale),
+            isGifFavorite: favoriteLookup.isFavorite,
+            onGifLongPress: (gif) => _showGifActions(gif, favoriteLookup),
+          );
+        }
+        return const _GifLoadingState();
+      }
+      return _AsyncGifGrid(
+        scrollController: widget.scrollController,
+        gifs: search,
+        emptyTitle: FluxerLocalizations.of(context).gifPickerNoResultsTitle,
+        emptyDescription: FluxerLocalizations.of(
+          context,
+        ).gifPickerNoResultsDescription,
+        onGifTap: (gif) => _selectGif(gif, locale),
+        isGifFavorite: favoriteLookup.isFavorite,
+        onGifLongPress: (gif) => _showGifActions(gif, favoriteLookup),
+      );
     }
 
     final featured = ref.watch(gifFeaturedProvider(locale));

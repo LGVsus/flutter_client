@@ -887,6 +887,18 @@ class MeshRuntime {
     return presence;
   }
 
+  void recordAttachmentUploaded(int bytes, {String? guildId}) {
+    _recordContentServed(bytes, spaceId: guildId);
+  }
+
+  void recordAttachmentDownloaded(
+    int bytes, {
+    String? authorUserId,
+    String? guildId,
+  }) {
+    _recordContentDownloaded(bytes, authorUserId, spaceId: guildId);
+  }
+
   Future<MeshChatDownloadResult> downloadChatAttachment({
     required String channelId,
     required String messageId,

@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
+import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/data/attachment_upload_client.dart';
@@ -495,6 +497,7 @@ class CloudUploadController extends _$CloudUploadController {
           multipartUploadId: null,
         ),
       );
+      unawaited(_recordUploadedTraffic(attachment.size));
     } on Object catch (e, st) {
       if (!live()) {
         return;
@@ -509,6 +512,23 @@ class CloudUploadController extends _$CloudUploadController {
       );
     } finally {
       _progressPatchedAtMs.remove(attachmentId);
+    }
+  }
+
+  Future<void> _recordUploadedTraffic(int bytes) async {
+    if (bytes <= 0) {
+      return;
+    }
+    try {
+      final channel = await ref
+          .read(fluxerDatabaseProvider)
+          .channelDao
+          .getChannelById(_channelId);
+      ref
+          .read(meshRuntimeProvider)
+          .recordAttachmentUploaded(bytes, guildId: channel?.guildId);
+    } on Object catch (error) {
+      talker.warning('[CloudUpload] mesh upload traffic record failed: $error');
     }
   }
 

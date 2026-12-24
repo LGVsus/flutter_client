@@ -33,6 +33,12 @@ class GifRepository {
       BoundedLruCache<String, List<GifPickerGif>>(
         capacity: _kTrendingCacheCapacity,
       );
+  final Map<String, Future<GifPickerFeatured>> _featuredInFlight =
+      <String, Future<GifPickerFeatured>>{};
+  final Map<String, Future<List<GifPickerGif>>> _trendingInFlight =
+      <String, Future<List<GifPickerGif>>>{};
+  final Map<String, Future<List<GifPickerGif>>> _searchInFlight =
+      <String, Future<List<GifPickerGif>>>{};
   GifProviderKind? _activeProvider;
 
   Future<GifProviderKind> getActiveProvider() async {
@@ -59,7 +65,25 @@ class GifRepository {
     if (cached != null) {
       return cached;
     }
+    final pending = _featuredInFlight[key];
+    if (pending != null) {
+      return pending;
+    }
 
+    final future = _loadFeatured(key: key, locale: locale, provider: provider);
+    _featuredInFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _featuredInFlight.remove(key);
+    }
+  }
+
+  Future<GifPickerFeatured> _loadFeatured({
+    required String key,
+    required sdk.Locale locale,
+    required GifProviderKind provider,
+  }) async {
     final featured = await _getFeatured(locale: locale);
     final mapped = GifPickerFeatured(
       gifs: _mapGifs(featured.gifs, provider),
@@ -76,7 +100,25 @@ class GifRepository {
     if (cached != null) {
       return cached;
     }
+    final pending = _trendingInFlight[key];
+    if (pending != null) {
+      return pending;
+    }
 
+    final future = _loadTrending(key: key, locale: locale, provider: provider);
+    _trendingInFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _trendingInFlight.remove(key);
+    }
+  }
+
+  Future<List<GifPickerGif>> _loadTrending({
+    required String key,
+    required sdk.Locale locale,
+    required GifProviderKind provider,
+  }) async {
     final gifs = _mapGifs(await _getGifs(_kGifsTrendingPath, locale), provider);
     _trendingCache.set(key, gifs);
     return gifs;
@@ -97,12 +139,36 @@ class GifRepository {
     if (cached != null) {
       return cached;
     }
+    final pending = _searchInFlight[key];
+    if (pending != null) {
+      return pending;
+    }
 
+    final future = _loadSearch(
+      key: key,
+      query: trimmed,
+      locale: locale,
+      provider: provider,
+    );
+    _searchInFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _searchInFlight.remove(key);
+    }
+  }
+
+  Future<List<GifPickerGif>> _loadSearch({
+    required String key,
+    required String query,
+    required sdk.Locale locale,
+    required GifProviderKind provider,
+  }) async {
     final gifs = _mapGifs(
       await _getGifs(
         _kGifsSearchPath,
         locale,
-        queryParameters: <String, Object?>{'q': trimmed},
+        queryParameters: <String, Object?>{'q': query},
       ),
       provider,
     );

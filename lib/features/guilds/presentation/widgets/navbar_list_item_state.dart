@@ -258,16 +258,6 @@ class _GuildListItemState extends State<_GuildListItem>
                                     ),
                                   ),
                                   if (!widget.isUnavailable &&
-                                      widget.guild != null)
-                                    PositionedDirectional(
-                                      top: 0,
-                                      start: 0,
-                                      child: MeshSpaceTransferBadge(
-                                        spaceId: widget.guild!.id,
-                                        iconOnly: true,
-                                      ),
-                                    ),
-                                  if (!widget.isUnavailable &&
                                       _displayMentionCount > 0)
                                     PositionedDirectional(
                                       bottom: GuildNavbarPill.badgeInset,
