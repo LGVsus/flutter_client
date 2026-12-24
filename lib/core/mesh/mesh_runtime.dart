@@ -17,6 +17,7 @@ import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
+import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:fluxer_app/core/storage/attachment_storage.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
@@ -821,7 +822,7 @@ class MeshRuntime {
       return false;
     }
     final String? explicitTarget = targetPath?.trim();
-    final bool moved;
+    bool moved;
     if (explicitTarget != null && explicitTarget.isNotEmpty) {
       moved = await store.adoptDataPathForRef(
         ref,
@@ -849,11 +850,43 @@ class MeshRuntime {
       }
       final MeshChatAttachmentDescriptor? descriptor = await store
           .currentDescriptor(ref);
-      final File target = await uniqueAttachmentTarget(
-        await userAttachmentStorageRoot(),
-        descriptor?.filename ?? 'attachment.bin',
+      final String filename = descriptor?.filename ?? 'attachment.bin';
+      final SavedAttachmentMedia? saved = await saveAttachmentToUserStorage(
+        sourcePath: currentPath,
+        filename: filename,
+        contentType: descriptor?.contentType,
       );
-      moved = await store.moveDataForRef(ref, targetPath: target.path);
+      if (saved != null) {
+        final bool adopted = await store.adoptDataPathForRef(
+          ref,
+          targetPath: saved.path,
+          galleryAssetId: saved.assetId,
+        );
+        if (!adopted) {
+          await deleteAttachmentGalleryAsset(saved.assetId);
+          moved = false;
+        } else {
+          moved = true;
+          try {
+            final File previous = File(currentPath);
+            if (await previous.exists()) {
+              await previous.delete();
+            }
+            final Directory parent = previous.parent;
+            if (await parent.exists() && await parent.list().isEmpty) {
+              await parent.delete();
+            }
+          } on FileSystemException {
+            // The new reference is already stored; cleanup is best-effort.
+          }
+        }
+      } else {
+        final File target = await uniqueAttachmentTarget(
+          await userAttachmentStorageRoot(),
+          filename,
+        );
+        moved = await store.moveDataForRef(ref, targetPath: target.path);
+      }
     }
     if (moved) {
       _notifyChatAttachmentStateChanged();

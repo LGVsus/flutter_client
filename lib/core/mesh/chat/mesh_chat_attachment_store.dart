@@ -8,6 +8,7 @@ import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_app/core/storage/attachment_gallery.dart';
+import 'package:fluxer_app/core/storage/attachment_storage.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -303,6 +304,18 @@ class MeshChatAttachmentStore implements MeshContentStore {
     try {
       if (await file.exists()) {
         await file.delete();
+      }
+    } on FileSystemException {
+      return;
+    }
+  }
+
+  Future<void> _deleteTargetBestEffort(File target) async {
+    await _deleteFileBestEffort(target);
+    try {
+      final Directory parent = target.parent;
+      if (await parent.exists() && await parent.list().isEmpty) {
+        await parent.delete();
       }
     } on FileSystemException {
       return;
@@ -738,8 +751,29 @@ class MeshChatAttachmentStore implements MeshContentStore {
   Future<bool> adoptDataPathForRef(
     MeshChatAttachmentRef ref, {
     required String targetPath,
-  }) {
-    return _setDataPathForRef(ref, targetPath);
+    String? galleryAssetId,
+  }) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return false;
+    }
+    final bool adopted = await _setDataPathForRef(ref, targetPath);
+    if (!adopted) {
+      return false;
+    }
+    final String providedId = galleryAssetId?.trim() ?? '';
+    final String? resolvedId = providedId.isNotEmpty
+        ? providedId
+        : await resolveAttachmentGalleryAssetId(targetPath);
+    if (resolvedId != null) {
+      await _writeGalleryAssetId(dir, resolvedId);
+    } else {
+      await _clearGalleryAssetId(dir);
+    }
+    return true;
   }
 
   Future<bool> moveDataForRef(
@@ -764,28 +798,36 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (source.absolute.path == normalized) {
       return true;
     }
-    final File target = File(normalized);
-    await target.parent.create(recursive: true);
-    final String? galleryAssetId =
-        await _readGalleryAssetId(dir) ??
-        await resolveAttachmentGalleryAssetId(source.path);
+    final bool sourceIsPrivate = await isPrivateAttachmentPath(source.path);
+    final String? galleryAssetId = sourceIsPrivate
+        ? null
+        : await resolveAttachmentGalleryAssetId(source.path) ??
+              await _readGalleryAssetId(dir);
     if (galleryAssetId != null) {
       await _writeGalleryAssetId(dir, galleryAssetId);
     }
-    try {
-      await source.rename(target.path);
-    } on FileSystemException {
-      await source.copy(target.path);
-    }
+    final File target = File(normalized);
+    await target.parent.create(recursive: true);
+    await source.copy(target.path);
     if (!await target.exists()) {
       return false;
     }
-    if (galleryAssetId != null &&
-        await deleteAttachmentGalleryAsset(galleryAssetId)) {
+    if (galleryAssetId != null) {
+      final bool deleted = await deleteAttachmentGalleryAsset(galleryAssetId);
+      if (!deleted && await source.exists()) {
+        await _deleteTargetBestEffort(target);
+        return false;
+      }
+      await _clearGalleryAssetId(dir);
+    } else if (sourceIsPrivate) {
       await _clearGalleryAssetId(dir);
     }
+    final bool adopted = await _setDataPathForRef(ref, target.path);
+    if (!adopted) {
+      return false;
+    }
     await _deleteFileBestEffort(source);
-    return _setDataPathForRef(ref, target.path);
+    return true;
   }
 
   Future<bool> isSeedingForRef(MeshChatAttachmentRef ref) async {
