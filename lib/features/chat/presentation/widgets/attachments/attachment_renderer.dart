@@ -124,7 +124,8 @@ class AttachmentRenderer extends ConsumerWidget {
                 proxyUrl: attachment.proxyUrl,
               ),
               fallbackFilename: attachment.filename,
-              showDownloadButton: renderState.type == AttachmentRenderType.file,
+              fallbackContentType: attachment.contentType,
+              showDownloadButton: true,
             ),
           if (expiryFootnoteText != null &&
               advanced.showAttachmentExpiryIndicator)

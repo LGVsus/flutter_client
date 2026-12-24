@@ -30,6 +30,20 @@ const Set<String> _kGalleryVideoExtensions = <String>{
   'm4v',
   '3gp',
 };
+const Set<String> _kGalleryAudioExtensions = <String>{
+  'mp3',
+  'wav',
+  'ogg',
+  'oga',
+  'opus',
+  'flac',
+  'm4a',
+  'aac',
+  'wma',
+  'amr',
+  'mid',
+  'midi',
+};
 
 class SavedAttachmentMedia {
   const SavedAttachmentMedia({required this.path, required this.assetId});
@@ -88,6 +102,14 @@ bool _isGalleryImage({required String filename, String? contentType}) {
   return contentType?.toLowerCase().startsWith('image/') ?? false;
 }
 
+bool _isGalleryAudio({required String filename, String? contentType}) {
+  final String ext = p.extension(filename).toLowerCase().replaceFirst('.', '');
+  if (_kGalleryAudioExtensions.contains(ext)) {
+    return true;
+  }
+  return contentType?.toLowerCase().startsWith('audio/') ?? false;
+}
+
 String _galleryFilename(String filename, String sourcePath) {
   String safe = p.basename(filename.trim().replaceAll('\\', '/'));
   if (safe.isEmpty || safe == '.' || safe == '..') {
@@ -100,6 +122,69 @@ String _galleryFilename(String filename, String sourcePath) {
     }
   }
   return safe.isEmpty || safe == '.' || safe == '..' ? 'attachment.bin' : safe;
+}
+
+Future<SavedAttachmentMedia?> _saveVisualAttachmentToGallery({
+  required String sourcePath,
+  required String safeName,
+  required bool video,
+}) async {
+  final File source = File(sourcePath);
+  final AssetEntity saved;
+  if (video) {
+    saved = await PhotoManager.editor.saveVideo(
+      source,
+      title: safeName,
+      relativePath: 'Movies/Fluxer/Attachments/',
+    );
+  } else {
+    saved = await PhotoManager.editor.saveImageWithPath(
+      sourcePath,
+      title: safeName,
+      relativePath: 'Pictures/Fluxer/Attachments/',
+    );
+  }
+  String? savedPath = await resolveAttachmentGalleryAssetPath(saved.id);
+  if (savedPath == null) {
+    final File? origin = await saved.originFile;
+    final String originPath = origin?.path.trim() ?? '';
+    if (originPath.isNotEmpty) {
+      savedPath = originPath;
+    }
+  }
+  if (savedPath == null || savedPath.isEmpty) {
+    await deleteAttachmentGalleryAsset(saved.id);
+    return null;
+  }
+  return SavedAttachmentMedia(path: savedPath, assetId: saved.id);
+}
+
+Future<SavedAttachmentMedia?> _saveViaAndroidBridge({
+  required String sourcePath,
+  required String filename,
+  required String category,
+  String? contentType,
+}) async {
+  try {
+    final Map<Object?, Object?>? result = await _androidAttachmentMediaChannel
+        .invokeMapMethod<Object?, Object?>(
+          'saveToUserStorage',
+          <String, Object>{
+            'sourcePath': sourcePath,
+            'filename': filename,
+            'contentType': contentType ?? '',
+            'category': category,
+          },
+        );
+    final String savedPath = (result?['path'] as String?)?.trim() ?? '';
+    if (savedPath.isEmpty) {
+      return null;
+    }
+    final String assetId = (result?['assetId'] as String?)?.trim() ?? '';
+    return SavedAttachmentMedia(path: savedPath, assetId: assetId);
+  } on Object {
+    return null;
+  }
 }
 
 Future<SavedAttachmentMedia?> saveAttachmentToUserStorage({
@@ -124,41 +209,79 @@ Future<SavedAttachmentMedia?> saveAttachmentToUserStorage({
     filename: safeName,
     contentType: contentType,
   );
-  if (!video && !image) {
-    return null;
-  }
-  final AssetEntity saved;
-  if (video) {
-    saved = await PhotoManager.editor.saveVideo(
-      source,
-      title: safeName,
-      relativePath: 'Movies/Fluxer/Attachments/',
-    );
-  } else {
-    saved = await PhotoManager.editor.saveImageWithPath(
-      normalizedSource,
-      title: safeName,
-      relativePath: 'Pictures/Fluxer/Attachments/',
-    );
-  }
-  String? savedPath = await resolveAttachmentGalleryAssetPath(saved.id);
-  if (savedPath == null) {
-    final File? origin = await saved.originFile;
-    final String originPath = origin?.path.trim() ?? '';
-    if (originPath.isNotEmpty) {
-      savedPath = originPath;
+  if (image || video) {
+    try {
+      final SavedAttachmentMedia? saved =
+          await _saveVisualAttachmentToGallery(
+            sourcePath: normalizedSource,
+            safeName: safeName,
+            video: video,
+          );
+      if (saved != null) {
+        return saved;
+      }
+    } on Object {
+      // Fall back to MediaStore insertion when the gallery helper fails.
     }
   }
-  if (savedPath == null || savedPath.isEmpty) {
-    await deleteAttachmentGalleryAsset(saved.id);
-    return null;
-  }
-  return SavedAttachmentMedia(path: savedPath, assetId: saved.id);
+  final String category = video
+      ? 'video'
+      : image
+      ? 'image'
+      : _isGalleryAudio(filename: safeName, contentType: contentType)
+      ? 'audio'
+      : 'file';
+  return _saveViaAndroidBridge(
+    sourcePath: normalizedSource,
+    filename: safeName,
+    category: category,
+    contentType: contentType,
+  );
 }
 
-Future<bool> deleteAttachmentGalleryAsset(String? assetId) async {
+Future<bool> deleteAttachmentGalleryAsset(
+  String? assetId, {
+  String? path,
+}) async {
   final String id = assetId?.trim() ?? '';
-  if (id.isEmpty || (!Platform.isAndroid && !Platform.isIOS)) {
+  final String normalizedPath = path?.trim() ?? '';
+  if (Platform.isAndroid) {
+    if (normalizedPath.isNotEmpty) {
+      try {
+        final bool deleted =
+            await _androidAttachmentMediaChannel
+                .invokeMethod<bool>(
+                  'deleteUserStorageFile',
+                  <String, Object>{'path': normalizedPath},
+                ) ??
+            false;
+        if (deleted) {
+          return true;
+        }
+      } on Object {
+        // Fall through to URI and gallery deletion.
+      }
+    }
+    if (id.startsWith('content://')) {
+      try {
+        final bool deleted =
+            await _androidAttachmentMediaChannel
+                .invokeMethod<bool>(
+                  'deleteUserStorageUri',
+                  <String, Object>{'uri': id},
+                ) ??
+            false;
+        if (deleted) {
+          return true;
+        }
+      } on Object {
+        // Fall through to gallery deletion when applicable.
+      }
+    }
+  }
+  if (id.isEmpty ||
+      id.startsWith('content://') ||
+      (!Platform.isAndroid && !Platform.isIOS)) {
     return false;
   }
   try {

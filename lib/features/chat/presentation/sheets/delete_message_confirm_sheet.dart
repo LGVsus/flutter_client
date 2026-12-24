@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/confirm_preview.dart';
@@ -20,6 +21,31 @@ BuildContext? _deleteConfirmSheetContext(BuildContext? fallback) {
   return null;
 }
 
+Future<Map<String, MeshChatLocalStorageKind>> _attachmentLocalStorage(
+  WidgetRef ref, {
+  required String channelId,
+  required String messageId,
+  required Iterable<String> attachmentIds,
+}) async {
+  try {
+    return await ref
+        .read(meshRuntimeProvider)
+        .chatAttachmentLocalStorageKinds(
+          channelId: channelId,
+          messageId: messageId,
+          attachmentIds: attachmentIds,
+        );
+  } on Object {
+    return const <String, MeshChatLocalStorageKind>{};
+  }
+}
+
+bool _hasUserStorageFiles(Map<String, MeshChatLocalStorageKind> kinds) =>
+    kinds.values.any(
+      (MeshChatLocalStorageKind kind) =>
+          kind == MeshChatLocalStorageKind.userStorage,
+    );
+
 Future<bool?> showDeleteMessageConfirmSheet(
   BuildContext? context,
   WidgetRef ref, {
@@ -30,10 +56,20 @@ Future<bool?> showDeleteMessageConfirmSheet(
   if (sheetContext == null) {
     return null;
   }
-  final l10n = FluxerLocalizations.of(sheetContext);
   final String messageId = message.id;
+  final Map<String, MeshChatLocalStorageKind> localStorage =
+      await _attachmentLocalStorage(
+        ref,
+        channelId: message.channelId,
+        messageId: message.id,
+        attachmentIds: message.attachments.map((Attachment a) => a.id),
+      );
+  if (!sheetContext.mounted) {
+    return null;
+  }
+  final l10n = FluxerLocalizations.of(sheetContext);
   bool deleteLocalFiles = false;
-  final bool showDeleteLocalFiles = message.attachments.isNotEmpty;
+  final bool showDeleteLocalFiles = _hasUserStorageFiles(localStorage);
   final bool? confirmed = await FluxerConfirmSheet.show(
     sheetContext,
     title: l10n.chatMessageDeleteConfirmTitle,
@@ -91,6 +127,7 @@ Future<bool?> showDeleteMessageConfirmSheet(
 Future<bool?> showDeleteAttachmentConfirmSheet(
   BuildContext? context,
   WidgetRef ref, {
+  required String channelId,
   required String messageId,
   required Attachment attachment,
 }) async {
@@ -98,38 +135,53 @@ Future<bool?> showDeleteAttachmentConfirmSheet(
   if (sheetContext == null) {
     return null;
   }
+  final Map<String, MeshChatLocalStorageKind> localStorage =
+      await _attachmentLocalStorage(
+        ref,
+        channelId: channelId,
+        messageId: messageId,
+        attachmentIds: <String>[attachment.id],
+      );
+  if (!sheetContext.mounted) {
+    return null;
+  }
   final l10n = FluxerLocalizations.of(sheetContext);
   bool deleteLocalFiles = false;
+  final bool showDeleteLocalFiles = _hasUserStorageFiles(localStorage);
   final bool? confirmed = await FluxerConfirmSheet.show(
     sheetContext,
     title: l10n.chatMessageDeleteAttachment,
     description: l10n.chatMessageDeleteAttachmentConfirmDescription,
-    body: StatefulBuilder(
-      builder: (BuildContext context, StateSetter setSheetState) {
-        void toggle() {
-          setSheetState(() => deleteLocalFiles = !deleteLocalFiles);
-        }
+    body: showDeleteLocalFiles
+        ? StatefulBuilder(
+            builder: (BuildContext context, StateSetter setSheetState) {
+              void toggle() {
+                setSheetState(() => deleteLocalFiles = !deleteLocalFiles);
+              }
 
-        return InkWell(
-          onTap: toggle,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Checkbox(
-                  value: deleteLocalFiles,
-                  onChanged: (bool? value) {
-                    setSheetState(() => deleteLocalFiles = value ?? false);
-                  },
+              return InkWell(
+                onTap: toggle,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: deleteLocalFiles,
+                        onChanged: (bool? value) {
+                          setSheetState(
+                            () => deleteLocalFiles = value ?? false,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(l10n.chatDeleteLocalFilesLabel)),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(l10n.chatDeleteLocalFilesLabel)),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
+              );
+            },
+          )
+        : const SizedBox.shrink(),
     confirmLabel: l10n.chatMessageDeleteAttachment,
     isDanger: true,
   );

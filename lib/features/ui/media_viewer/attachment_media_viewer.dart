@@ -469,6 +469,7 @@ class _AttachmentMediaViewerShellState
         ref: ref,
         url: url,
         filename: item.filename,
+        contentType: item.contentType,
         mesh: mesh,
       ),
     );

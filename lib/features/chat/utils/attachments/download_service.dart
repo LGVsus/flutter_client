@@ -14,6 +14,7 @@ import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/platform/fluxer_platform.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
+import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_kind.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_settings.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
@@ -55,18 +56,19 @@ Future<void> downloadChatAttachmentMedia({
   required WidgetRef ref,
   required String url,
   String? filename,
+  String? contentType,
   MeshChatDownloadLocator? mesh,
 }) async {
   final String trimmedUrl = url.trim();
-  if (trimmedUrl.isEmpty || !context.mounted) {
+  if (!context.mounted || (trimmedUrl.isEmpty && mesh == null)) {
     return;
   }
   if (isFluxerNativeMobileOs) {
-    await _downloadToGallery(
+    await _downloadToMobileStorage(
       context: context,
-      ref: ref,
       url: trimmedUrl,
       filename: filename,
+      contentType: contentType,
       mesh: mesh,
     );
     return;
@@ -80,13 +82,16 @@ Future<void> downloadChatAttachmentMedia({
     );
     return;
   }
-  await handleExternalLinkTap(context, trimmedUrl);
+  if (trimmedUrl.isNotEmpty) {
+    await handleExternalLinkTap(context, trimmedUrl);
+  }
 }
 
 Future<void> downloadChatAttachmentFile({
   required BuildContext context,
   required String url,
   String? filename,
+  String? contentType,
   MeshChatDownloadLocator? mesh,
 }) async {
   if (isFluxerDesktopOs) {
@@ -94,6 +99,16 @@ Future<void> downloadChatAttachmentFile({
       context: context,
       url: url,
       filename: filename,
+      mesh: mesh,
+    );
+    return;
+  }
+  if (Platform.isAndroid) {
+    await _downloadToMobileStorage(
+      context: context,
+      url: url,
+      filename: filename,
+      contentType: contentType,
       mesh: mesh,
     );
     return;
@@ -141,10 +156,18 @@ Future<void> saveLocalAttachmentToDeviceGallery(XFile file) async {
     if (!await _ensureGalleryAccess()) {
       return;
     }
-    await _putLocalFileInGallery(
-      filePath: filePath,
-      filename: file.name.trim(),
-    );
+    if (Platform.isAndroid) {
+      await saveAttachmentToUserStorage(
+        sourcePath: filePath,
+        filename: file.name.trim(),
+        contentType: file.mimeType,
+      );
+    } else {
+      await _putLocalFileInGallery(
+        filePath: filePath,
+        filename: file.name.trim(),
+      );
+    }
   } on GalException {
     // Optional save; ignore gallery failures.
   } on Object {
@@ -198,11 +221,28 @@ Future<bool> meshAttachmentHttpFallbackBlocked(
   }
 }
 
-Future<void> _downloadToGallery({
+Future<bool> _saveDownloadedAttachmentCopy({
+  required String filePath,
+  required String filename,
+  String? contentType,
+}) async {
+  if (Platform.isAndroid) {
+    final SavedAttachmentMedia? saved = await saveAttachmentToUserStorage(
+      sourcePath: filePath,
+      filename: filename,
+      contentType: contentType,
+    );
+    return saved != null;
+  }
+  await _putLocalFileInGallery(filePath: filePath, filename: filename);
+  return true;
+}
+
+Future<void> _downloadToMobileStorage({
   required BuildContext context,
-  required WidgetRef ref,
   required String url,
   String? filename,
+  String? contentType,
   MeshChatDownloadLocator? mesh,
 }) async {
   final ProviderContainer container = ProviderScope.containerOf(
@@ -210,19 +250,28 @@ Future<void> _downloadToGallery({
     listen: false,
   );
   final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-  final Toast toast = ref.read(toastProvider.notifier);
-  final String productName = ref
+  final Toast toast = container.read(toastProvider.notifier);
+  final String productName = container
       .read(instanceRuntimeConfigProvider)
       .productName;
   try {
-    if (!await _ensureGalleryAccess()) {
-      _showGalleryAccessToast(toast, l10n, productName);
-      return;
-    }
     final String resolvedFilename = resolveAttachmentDownloadFilename(
       url: url,
       filename: filename,
     );
+    final bool needsGalleryAccess =
+        isImageAttachment(
+          filename: resolvedFilename,
+          contentType: contentType,
+        ) ||
+        isVideoAttachment(
+          filename: resolvedFilename,
+          contentType: contentType,
+        );
+    if (needsGalleryAccess && !await _ensureGalleryAccess()) {
+      _showGalleryAccessToast(toast, l10n, productName);
+      return;
+    }
     final Directory tempDir = await getTemporaryDirectory();
     final String filePath = p.join(tempDir.path, resolvedFilename);
     Uint8List? meshBytes;
@@ -248,12 +297,14 @@ Future<void> _downloadToGallery({
         filePath: filePath,
       );
     }
-    await _putLocalFileInGallery(
+    final bool saved = await _saveDownloadedAttachmentCopy(
       filePath: filePath,
       filename: resolvedFilename,
+      contentType: contentType,
     );
-    if (mesh != null && meshBytes != null) {
-      await _relocateMeshDownloadToUserStorage(container, mesh);
+    if (!saved) {
+      _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
+      return;
     }
     _showSuccessToast(toast, l10n.chatAttachmentDownloadedToast);
   } on GalException {
@@ -307,11 +358,6 @@ Future<void> _downloadToFilePicker({
         _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
         return;
       }
-      await _relocateMeshDownloadToUserStorage(
-        container,
-        mesh,
-        targetPath: filePath,
-      );
       if (desktopUsesNativeTitleBar) {
         _showSuccessToast(toast, l10n.desktopDownloadCompleteToast);
       }
@@ -348,25 +394,6 @@ Future<void> _downloadToFilePicker({
       _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
     case DesktopDownloadOutcome.canceled:
       break;
-  }
-}
-
-Future<void> _relocateMeshDownloadToUserStorage(
-  ProviderContainer container,
-  MeshChatDownloadLocator mesh, {
-  String? targetPath,
-}) async {
-  try {
-    await container
-        .read(meshRuntimeProvider)
-        .moveChatAttachmentToUserStorage(
-          channelId: mesh.channelId,
-          messageId: mesh.messageId,
-          attachmentId: mesh.attachmentId,
-          targetPath: targetPath,
-        );
-  } on Object catch (error) {
-    talker.warning('[FluxerMesh] Relocate downloaded attachment failed: $error');
   }
 }
 

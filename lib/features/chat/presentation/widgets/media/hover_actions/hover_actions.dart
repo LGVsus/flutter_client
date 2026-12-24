@@ -208,6 +208,7 @@ class _MediaHoverToolbar extends ConsumerWidget {
                 ref: ref,
                 url: downloadUrl,
                 filename: filename.isEmpty ? null : filename,
+                contentType: attachment?.contentType,
                 mesh: attachment == null
                     ? null
                     : MeshChatDownloadLocator(

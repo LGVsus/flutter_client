@@ -40,11 +40,26 @@ class _MeshStorageSectionState extends ConsumerState<MeshStorageSection> {
   bool _loading = true;
   bool _busy = false;
   Object? _error;
+  late final MeshRuntime _runtime;
 
   @override
   void initState() {
     super.initState();
+    _runtime = ref.read(meshRuntimeProvider);
+    _runtime.meshStorageRevision.addListener(_onMeshStorageChanged);
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _runtime.meshStorageRevision.removeListener(_onMeshStorageChanged);
+    super.dispose();
+  }
+
+  void _onMeshStorageChanged() {
+    if (mounted && !_busy) {
+      unawaited(_load());
+    }
   }
 
   Future<void> _load() async {

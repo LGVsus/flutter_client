@@ -590,8 +590,11 @@ class MeshChatAttachmentStore implements MeshContentStore {
             : await resolveAttachmentGalleryAssetId(externalPath));
     await dir.delete(recursive: true);
     if (deleteExternalData) {
-      if (galleryAssetId != null) {
-        await deleteAttachmentGalleryAsset(galleryAssetId);
+      if (galleryAssetId != null || externalPath != null) {
+        await deleteAttachmentGalleryAsset(
+          galleryAssetId,
+          path: externalPath,
+        );
       }
       if (externalPath != null) {
         await _deleteFileBestEffort(File(externalPath));
@@ -803,23 +806,23 @@ class MeshChatAttachmentStore implements MeshContentStore {
         ? null
         : await resolveAttachmentGalleryAssetId(source.path) ??
               await _readGalleryAssetId(dir);
-    if (galleryAssetId != null) {
-      await _writeGalleryAssetId(dir, galleryAssetId);
-    }
     final File target = File(normalized);
     await target.parent.create(recursive: true);
     await source.copy(target.path);
     if (!await target.exists()) {
       return false;
     }
-    if (galleryAssetId != null) {
-      final bool deleted = await deleteAttachmentGalleryAsset(galleryAssetId);
+    if (!sourceIsPrivate) {
+      final bool deleted = await deleteAttachmentGalleryAsset(
+        galleryAssetId,
+        path: source.path,
+      );
       if (!deleted && await source.exists()) {
         await _deleteTargetBestEffort(target);
         return false;
       }
       await _clearGalleryAssetId(dir);
-    } else if (sourceIsPrivate) {
+    } else {
       await _clearGalleryAssetId(dir);
     }
     final bool adopted = await _setDataPathForRef(ref, target.path);

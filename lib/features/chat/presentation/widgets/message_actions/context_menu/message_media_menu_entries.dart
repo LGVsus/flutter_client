@@ -142,6 +142,7 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
                 ref: hostRef,
                 url: downloadUrl,
                 filename: target.filename,
+                contentType: attachment?.contentType,
                 mesh: attachment == null
                     ? null
                     : MeshChatDownloadLocator(

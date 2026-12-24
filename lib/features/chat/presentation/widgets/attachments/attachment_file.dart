@@ -177,6 +177,7 @@ class _AttachmentFileChip extends StatelessWidget {
                             context: context,
                             url: downloadUrl,
                             filename: attachment.filename,
+                            contentType: attachment.contentType,
                             mesh: mesh,
                           ),
                         );

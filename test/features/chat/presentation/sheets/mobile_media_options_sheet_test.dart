@@ -359,6 +359,8 @@ void main() {
                                                   showDeleteAttachmentConfirmSheet(
                                                     dialogContext,
                                                     ref,
+                                                    channelId:
+                                                        message.channelId,
                                                     messageId: message.id,
                                                     attachment: attachment,
                                                   ),

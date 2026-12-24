@@ -27,6 +27,7 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
     this.authorId,
     this.fallbackUrl,
     this.fallbackFilename,
+    this.fallbackContentType,
     this.showDownloadButton = true,
     super.key,
   });
@@ -37,6 +38,7 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
   final String? authorId;
   final String? fallbackUrl;
   final String? fallbackFilename;
+  final String? fallbackContentType;
   final bool showDownloadButton;
 
   @override
@@ -158,58 +160,27 @@ class _MeshAttachmentControlsState
     }
     setState(() => _busy = true);
     try {
-      final String? guildId = await _guildIdForChannel(widget.channelId);
-      final String fallbackUrl = widget.fallbackUrl?.trim() ?? '';
-      final MeshChatDownloadResult result = await ref
-          .read(meshRuntimeProvider)
-          .downloadChatAttachment(
-            channelId: widget.channelId,
-            messageId: widget.messageId,
-            attachmentId: widget.attachmentId,
-            authorUserId: widget.authorId,
-            guildId: guildId,
-            fallbackDownload: fallbackUrl.isEmpty
-                ? null
-                : () => downloadAttachmentBytesForMesh(fallbackUrl),
-            fallbackRangeDownload: fallbackUrl.isEmpty
-                ? null
-                : (int offset, int length) =>
-                      downloadAttachmentRangeBytesForMesh(
-                        fallbackUrl,
-                        offset,
-                        length,
-                      ),
-            fallbackFilename: widget.fallbackFilename,
-          );
-      if (!mounted) {
-        return;
+      await downloadChatAttachmentMedia(
+        context: context,
+        ref: ref,
+        url: widget.fallbackUrl?.trim() ?? '',
+        filename: widget.fallbackFilename,
+        contentType: widget.fallbackContentType,
+        mesh: MeshChatDownloadLocator(
+          channelId: widget.channelId,
+          messageId: widget.messageId,
+          attachmentId: widget.attachmentId,
+          authorId: widget.authorId,
+        ),
+      );
+      if (mounted) {
+        await _refresh();
       }
-      if (result.outcome != MeshContentDownloadOutcome.complete) {
-        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-        ref
-            .read(toastProvider.notifier)
-            .show(
-              FluxerToast(
-                message: l10n.chatAttachmentDownloadFailedToast,
-                variant: FluxerToastVariant.danger,
-              ),
-            );
-      }
-      await _refresh();
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
     }
-  }
-
-  Future<String?> _guildIdForChannel(String channelId) async {
-    final String? guildId = (await ref
-            .read(fluxerDatabaseProvider)
-            .channelDao
-            .getChannelById(channelId))
-        ?.guildId;
-    return guildId == null || guildId.isEmpty ? null : guildId;
   }
 
   Future<void> _stopSharing() async {
@@ -349,13 +320,11 @@ class _MeshAttachmentControlsState
         ),
       );
     }
-    if (!state.downloaded && widget.showDownloadButton) {
+    if (widget.showDownloadButton) {
       children.add(
         _MeshAttachmentActionButton(
           label: l10n.chatAttachmentDownload,
-          onPressed: _busy || !runtime.contentPlaneReady
-              ? null
-              : () => unawaited(_download()),
+          onPressed: _busy ? null : () => unawaited(_download()),
         ),
       );
     }

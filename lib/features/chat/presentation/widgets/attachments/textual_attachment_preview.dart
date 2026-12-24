@@ -239,6 +239,7 @@ class _TextualAttachmentPreviewState
       context: context,
       url: downloadUrl,
       filename: _attachment.filename,
+      contentType: _attachment.contentType,
       mesh: widget.mesh,
     );
   }

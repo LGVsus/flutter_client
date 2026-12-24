@@ -443,6 +443,7 @@ class _MessageTile extends StatelessWidget {
           showDeleteAttachmentConfirmSheet(
             listBuildContext,
             ref,
+            channelId: message.channelId,
             messageId: message.id,
             attachment: attachment,
           ),

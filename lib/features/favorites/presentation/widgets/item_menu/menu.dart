@@ -199,6 +199,7 @@ Future<void> _download(
         context: context,
         url: item.url,
         filename: item.filename.isEmpty ? item.name : item.filename,
+        contentType: item.contentType.isEmpty ? null : item.contentType,
         mesh: mesh,
       );
       return;
@@ -208,6 +209,7 @@ Future<void> _download(
       ref: ref,
       url: item.url,
       filename: item.filename.isEmpty ? item.name : item.filename,
+      contentType: item.contentType.isEmpty ? null : item.contentType,
       mesh: mesh,
     );
   } on Object {

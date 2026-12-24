@@ -230,6 +230,7 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
                 final bool? confirmed = await showDeleteAttachmentConfirmSheet(
                   hostContext,
                   hostRef,
+                  channelId: actionScope.message.channelId,
                   messageId: actionScope.message.id,
                   attachment: attachment,
                 );
@@ -330,6 +331,12 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
       ref: hostRef,
       url: downloadUrl,
       filename: launchContext.downloadFilename,
+      contentType: actionScope != null && attachmentId != null
+          ? resolveMessageAttachment(
+              actionScope.message,
+              attachmentId,
+            )?.contentType
+          : null,
       mesh: mesh,
     );
   }

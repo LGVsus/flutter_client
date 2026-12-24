@@ -33,6 +33,8 @@ final Provider<MeshRuntime> meshRuntimeProvider = Provider<MeshRuntime>((
 
 enum MeshSyncPhase { disabled, syncing, synced, outOfSync }
 
+enum MeshChatLocalStorageKind { none, appStorage, userStorage }
+
 class MeshChatDownloadResult {
   const MeshChatDownloadResult({required this.outcome, this.bytes});
 
@@ -106,6 +108,7 @@ class MeshRuntime {
   final ValueNotifier<MeshTransferStats> transfers =
       ValueNotifier<MeshTransferStats>(MeshTransferStats.empty);
   final ValueNotifier<int> chatAttachmentStateRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> meshStorageRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
   static const Duration _seederCountCacheTtl = Duration(seconds: 2);
@@ -151,6 +154,7 @@ class MeshRuntime {
   final Set<String> _chatBackgroundRetryKeys = <String>{};
   final Map<String, Future<File?>> _expressionResolutions =
       <String, Future<File?>>{};
+  final Map<String, int> _chatContentGeneration = <String, int>{};
   MeshTransferStats _nativeTransfers = MeshTransferStats.empty;
   String? _contentTrafficLoadedFor;
 
@@ -189,6 +193,7 @@ class MeshRuntime {
       _pexGossipReplied.clear();
       _chatDownloadInFlight.clear();
       _chatBackgroundRetryKeys.clear();
+      _chatContentGeneration.clear();
     }
     if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
       if (isFluxerMeshSupported) {
@@ -305,6 +310,18 @@ class MeshRuntime {
     return store;
   }
 
+  MeshChatAttachmentStore? _chatStoreForLocalFiles() {
+    final MeshChatAttachmentStore? existing = _chatStore;
+    if (existing != null) {
+      return existing;
+    }
+    final String? userId = _activeUserId;
+    if (userId == null || userId.isEmpty) {
+      return null;
+    }
+    return MeshChatAttachmentStore(userId);
+  }
+
   MeshExpressionStore? _ensureExpressionStore() {
     final MeshExpressionStore? existing = _expressionStore;
     if (existing != null) {
@@ -317,6 +334,18 @@ class MeshRuntime {
     final MeshExpressionStore store = MeshExpressionStore(userId);
     _expressionStore = store;
     return store;
+  }
+
+  MeshExpressionStore? _expressionStoreForLocalFiles() {
+    final MeshExpressionStore? existing = _expressionStore;
+    if (existing != null) {
+      return existing;
+    }
+    final String? userId = _activeUserId;
+    if (userId == null || userId.isEmpty) {
+      return null;
+    }
+    return MeshExpressionStore(userId);
   }
 
   Future<MeshExpressionDescriptor?> seedExpressionBytes({
@@ -731,7 +760,7 @@ class MeshRuntime {
         localPath != null && await isPrivateAttachmentPath(localPath);
     final _MeshChatSeederPresence presence =
         includeRemoteSeeders && _meshActive
-            ? await _chatAttachmentSeederPresenceCached(ref, store)
+            ? await _chatAttachmentSeederPresenceCached(ref)
             : const _MeshChatSeederPresence.empty();
     return MeshChatAttachmentState(
       downloaded: downloaded,
@@ -742,6 +771,44 @@ class MeshRuntime {
       localPath: localPath,
       storedInPrivateStorage: privateStorage,
     );
+  }
+
+  Future<Map<String, MeshChatLocalStorageKind>>
+  chatAttachmentLocalStorageKinds({
+    required String channelId,
+    required String messageId,
+    required Iterable<String> attachmentIds,
+  }) async {
+    final Map<String, MeshChatLocalStorageKind> result =
+        <String, MeshChatLocalStorageKind>{};
+    for (final String id in attachmentIds) {
+      if (id.isNotEmpty) {
+        result.putIfAbsent(id, () => MeshChatLocalStorageKind.none);
+      }
+    }
+    final MeshChatAttachmentStore? store = _chatStoreForLocalFiles();
+    if (store == null || channelId.isEmpty || messageId.isEmpty) {
+      return result;
+    }
+    for (final String id in result.keys.toList(growable: false)) {
+      try {
+        final MeshChatAttachmentRef ref = await MeshChatAttachmentRef.create(
+          channelId: channelId,
+          messageId: messageId,
+          attachmentId: id,
+        );
+        final String? path = await store.localDataPathForRef(ref);
+        if (path == null) {
+          continue;
+        }
+        result[id] = await isPrivateAttachmentPath(path)
+            ? MeshChatLocalStorageKind.appStorage
+            : MeshChatLocalStorageKind.userStorage;
+      } on Object {
+        // Unknown or disappearing local files are treated as absent.
+      }
+    }
+    return result;
   }
 
   Future<MeshChatAttachmentRef?> _chatAttachmentRef({
@@ -863,7 +930,10 @@ class MeshRuntime {
           galleryAssetId: saved.assetId,
         );
         if (!adopted) {
-          await deleteAttachmentGalleryAsset(saved.assetId);
+          await deleteAttachmentGalleryAsset(
+            saved.assetId,
+            path: saved.path,
+          );
           moved = false;
         } else {
           moved = true;
@@ -898,8 +968,9 @@ class MeshRuntime {
     required String channelId,
     required String messageId,
     required String attachmentId,
+    bool deletePublicFiles = false,
   }) async {
-    final MeshChatAttachmentStore? store = _ensureChatStore();
+    final MeshChatAttachmentStore? store = _chatStoreForLocalFiles();
     if (store == null) {
       return false;
     }
@@ -911,13 +982,20 @@ class MeshRuntime {
     if (ref == null) {
       return false;
     }
+    _invalidateChatContentGeneration(ref.contentKey);
+    await _waitForChatDownload(ref.contentKey);
     await _withdrawLocalContentIfActive(ref.contentKey);
+    final String? localPath = await store.localDataPathForRef(ref);
+    final bool privateFile =
+        localPath != null && await isPrivateAttachmentPath(localPath);
     final bool deleted = await store.deleteByContentKey(
       ref.contentKey,
-      deleteExternalData: true,
+      deleteExternalData: privateFile || deletePublicFiles,
     );
+    _forgetContentDiscoveryState(ref.contentKey);
     if (deleted) {
       _notifyChatAttachmentStateChanged();
+      _notifyMeshStorageChanged();
     }
     return deleted;
   }
@@ -941,7 +1019,7 @@ class MeshRuntime {
         attachmentId: attachmentId,
       );
       final _MeshChatSeederPresence presence =
-          await _chatAttachmentSeederPresenceCached(ref, store);
+          await _chatAttachmentSeederPresenceCached(ref);
       return presence.activeSeeders > 0;
     } on Object catch (error) {
       _warn(
@@ -967,7 +1045,7 @@ class MeshRuntime {
     );
     try {
       final _MeshChatSeederPresence presence =
-          await _chatAttachmentSeederPresenceCached(ref, store);
+          await _chatAttachmentSeederPresenceCached(ref);
       return presence.activeSeeders;
     } on Object catch (error) {
       _warn('Seeder query failed: ${_describeError(error)}');
@@ -977,7 +1055,6 @@ class MeshRuntime {
 
   Future<_MeshChatSeederPresence> _chatAttachmentSeederPresenceCached(
     MeshChatAttachmentRef ref,
-    MeshChatAttachmentStore store,
   ) {
     final String key = ref.contentKey;
     final ({_MeshChatSeederPresence presence, DateTime at})? cached =
@@ -991,11 +1068,14 @@ class MeshRuntime {
     if (existing != null) {
       return existing;
     }
+    final int generation = _chatContentGeneration[key] ?? 0;
     final Future<_MeshChatSeederPresence> future =
-        _queryChatAttachmentSeederPresence(ref, store);
+        _queryChatAttachmentSeederPresence(ref);
     _seederPresenceInFlight[key] = future;
     return future.then((_MeshChatSeederPresence presence) {
-      _seederPresenceCache[key] = (presence: presence, at: DateTime.now());
+      if ((_chatContentGeneration[key] ?? 0) == generation) {
+        _seederPresenceCache[key] = (presence: presence, at: DateTime.now());
+      }
       return presence;
     }).whenComplete(() {
       if (identical(_seederPresenceInFlight[key], future)) {
@@ -1006,7 +1086,6 @@ class MeshRuntime {
 
   Future<_MeshChatSeederPresence> _queryChatAttachmentSeederPresence(
     MeshChatAttachmentRef ref,
-    MeshChatAttachmentStore store,
   ) async {
     List<MeshSwarmEntry> entries;
     try {
@@ -1045,14 +1124,6 @@ class MeshRuntime {
         seedNodeIds.add(entry.nodeId);
       } else if (entry.role == 'leech') {
         leechNodeIds.add(entry.nodeId);
-      }
-      try {
-        await store.rememberDescriptor(
-          MeshChatAttachmentDescriptor.decode(entry.descriptor),
-          channelId: ref.channelId,
-        );
-      } on Object {
-        // Ignore malformed descriptors from other nodes.
       }
     }
     Set<String> activeSeeders = <String>{};
@@ -1396,9 +1467,11 @@ class MeshRuntime {
         !_chatBackgroundRetryKeys.add(ref.contentKey)) {
       return;
     }
+    final int generation = _chatContentGeneration[ref.contentKey] ?? 0;
     unawaited(
       _runChatAttachmentRetry(
         ref,
+        generation: generation,
         authorUserId: authorUserId,
         guildId: guildId,
       ),
@@ -1407,6 +1480,7 @@ class MeshRuntime {
 
   Future<void> _runChatAttachmentRetry(
     MeshChatAttachmentRef ref, {
+    required int generation,
     String? authorUserId,
     String? guildId,
   }) async {
@@ -1419,7 +1493,9 @@ class MeshRuntime {
     try {
       for (final Duration delay in delays) {
         await Future<void>.delayed(delay);
-        if (_disposed || !_meshActive) {
+        if (_disposed ||
+            !_meshActive ||
+            (_chatContentGeneration[ref.contentKey] ?? 0) != generation) {
           return;
         }
         final MeshChatAttachmentStore? store = _chatStore;
@@ -1442,7 +1518,9 @@ class MeshRuntime {
         }
       }
     } finally {
-      _chatBackgroundRetryKeys.remove(ref.contentKey);
+      if ((_chatContentGeneration[ref.contentKey] ?? 0) == generation) {
+        _chatBackgroundRetryKeys.remove(ref.contentKey);
+      }
     }
   }
 
@@ -1617,7 +1695,7 @@ class MeshRuntime {
       bool activeSeeders = false;
       try {
         final _MeshChatSeederPresence presence =
-            await _chatAttachmentSeederPresenceCached(ref, store);
+            await _chatAttachmentSeederPresenceCached(ref);
         activeSeeders = presence.activeSeeders > 0;
       } on Object {
         activeSeeders = false;
@@ -1708,10 +1786,19 @@ class MeshRuntime {
   }
 
   Future<void> _withdrawChatSwarm(String contentKey) async {
+    Object? failure;
     try {
       await withdrawMeshSwarm(contentKey: contentKey);
-    } on Object {
+    } on Object catch (error) {
+      failure = error;
+    }
+    try {
       await withdrawMeshSeeder(contentKey: contentKey);
+    } on Object catch (error) {
+      failure ??= error;
+    }
+    if (failure != null) {
+      throw failure;
     }
   }
 
@@ -2514,36 +2601,89 @@ class MeshRuntime {
       return false;
     }
     if (expression) {
-      final MeshExpressionStore? store = _ensureExpressionStore();
+      final MeshExpressionStore? store = _expressionStoreForLocalFiles();
       if (store == null) {
         return false;
       }
+      await _waitForExpressionResolution(contentKey);
       await _withdrawLocalContentIfActive(contentKey);
       final bool deleted = await store.deleteByContentKey(contentKey);
+      _forgetContentDiscoveryState(contentKey);
       if (deleted) {
-        _expressionResolutions.remove(contentKey);
-        _expressionNegativeUntil.remove(contentKey);
+        _notifyMeshStorageChanged();
       }
       return deleted;
     }
-    final MeshChatAttachmentStore? store = _ensureChatStore();
+    final MeshChatAttachmentStore? store = _chatStoreForLocalFiles();
     if (store == null) {
       return false;
     }
+    _invalidateChatContentGeneration(contentKey);
+    await _waitForChatDownload(contentKey);
     await _withdrawLocalContentIfActive(contentKey);
     final String? localPath = await store.localDataPathForContentKey(
       contentKey,
     );
-    final bool deleteExternal =
+    final bool privateFile =
         localPath != null && await isPrivateAttachmentPath(localPath);
     final bool deleted = await store.deleteByContentKey(
       contentKey,
-      deleteExternalData: deleteExternal,
+      deleteExternalData: privateFile,
     );
+    _forgetContentDiscoveryState(contentKey);
     if (deleted) {
       _notifyChatAttachmentStateChanged();
+      _notifyMeshStorageChanged();
     }
     return deleted;
+  }
+
+  Future<void> _waitForChatDownload(String contentKey) async {
+    final Future<MeshChatDownloadResult>? inFlight =
+        _chatDownloadInFlight[contentKey];
+    if (inFlight == null) {
+      return;
+    }
+    try {
+      await inFlight;
+    } on Object {
+      // Cleanup proceeds even when the pending download failed.
+    }
+  }
+
+  Future<void> _waitForExpressionResolution(String contentKey) async {
+    final Future<File?>? inFlight = _expressionResolutions[contentKey];
+    if (inFlight == null) {
+      return;
+    }
+    try {
+      await inFlight;
+    } on Object {
+      // Cleanup proceeds even when the pending resolution failed.
+    }
+  }
+
+  void _invalidateChatContentGeneration(String contentKey) {
+    _chatContentGeneration[contentKey] =
+        (_chatContentGeneration[contentKey] ?? 0) + 1;
+    _chatBackgroundRetryKeys.remove(contentKey);
+  }
+
+  void _forgetContentDiscoveryState(String contentKey) {
+    _seederPresenceCache.remove(contentKey);
+    _seederPresenceInFlight.remove(contentKey);
+    _pexCache.remove(contentKey);
+    _pexOutboundCooldown.removeWhere(
+      (String key, _) => key == contentKey || key.startsWith('$contentKey|'),
+    );
+    _pexGossipReplied.removeWhere(
+      (String key) => key == contentKey || key.startsWith('$contentKey|'),
+    );
+    _chatBackgroundRetryKeys.remove(contentKey);
+    _contentSpaceIds.remove(contentKey);
+    _expressionNegativeUntil.remove(contentKey);
+    _expressionResolutions.remove(contentKey);
+    _clearLiveDownload(contentKey);
   }
 
   Future<void> _withdrawLocalContentIfActive(String contentKey) async {
@@ -2560,6 +2700,12 @@ class MeshRuntime {
   void _notifyChatAttachmentStateChanged() {
     if (!_disposed) {
       chatAttachmentStateRevision.value++;
+    }
+  }
+
+  void _notifyMeshStorageChanged() {
+    if (!_disposed) {
+      meshStorageRevision.value++;
     }
   }
 
@@ -2581,6 +2727,7 @@ class MeshRuntime {
     status.dispose();
     transfers.dispose();
     chatAttachmentStateRevision.dispose();
+    meshStorageRevision.dispose();
   }
 
   Future<void> _reconcileBackgroundSync(String userId, int generation) async {

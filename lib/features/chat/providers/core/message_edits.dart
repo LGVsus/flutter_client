@@ -114,17 +114,22 @@ class MessageEdits {
             .read(messageRepositoryProvider)
             .deleteMessage(channelId: channelId, messageId: messageId);
         _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
-        if (deleteLocalFiles) {
-          await _deleteLocalAttachmentFiles(
-            channelId,
-            messageId,
-            deletedSnapshot?.attachments ?? const <Attachment>[],
-          );
-        }
+        await _deleteLocalAttachmentFiles(
+          channelId,
+          messageId,
+          deletedSnapshot?.attachments ?? const <Attachment>[],
+          deletePublicFiles: deleteLocalFiles,
+        );
       } on Exception catch (e) {
         debugPrint('[ChatViewModel] Failed to delete message: $e');
         if (_ctx.sender.isAlreadyDeleted(e)) {
           _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
+          await _deleteLocalAttachmentFiles(
+            channelId,
+            messageId,
+            deletedSnapshot?.attachments ?? const <Attachment>[],
+            deletePublicFiles: deleteLocalFiles,
+          );
           return;
         }
         _ctx.mutations.withdrawLocalMutation(messageId, mutationOrdinal);
@@ -164,8 +169,9 @@ class MessageEdits {
   Future<void> _deleteLocalAttachmentFiles(
     String channelId,
     String messageId,
-    Iterable<Attachment> attachments,
-  ) async {
+    Iterable<Attachment> attachments, {
+    required bool deletePublicFiles,
+  }) async {
     final MeshRuntime runtime = ref.read(meshRuntimeProvider);
     for (final Attachment attachment in attachments) {
       if (attachment.id.isEmpty) {
@@ -176,6 +182,7 @@ class MessageEdits {
           channelId: channelId,
           messageId: messageId,
           attachmentId: attachment.id,
+          deletePublicFiles: deletePublicFiles,
         );
       } on Object catch (error) {
         talker.warning(
@@ -251,15 +258,16 @@ class MessageEdits {
                   messageId: messageId,
                   attachmentId: op.attachmentId,
                 );
-            if (op.deleteLocalFiles) {
-              final Attachment? removed = confirmed.attachments
-                  .where((Attachment a) => a.id == op.attachmentId)
-                  .firstOrNull;
-              if (removed != null) {
-                await _deleteLocalAttachmentFiles(channelId, messageId, [
-                  removed,
-                ]);
-              }
+            final Attachment? removed = confirmed.attachments
+                .where((Attachment a) => a.id == op.attachmentId)
+                .firstOrNull;
+            if (removed != null) {
+              await _deleteLocalAttachmentFiles(
+                channelId,
+                messageId,
+                [removed],
+                deletePublicFiles: op.deleteLocalFiles,
+              );
             }
             _confirmedAttachmentRows[messageId] = _applyAttachmentOp(
               confirmed,
