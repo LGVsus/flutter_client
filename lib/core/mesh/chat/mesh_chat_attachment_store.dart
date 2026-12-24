@@ -817,7 +817,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
         galleryAssetId,
         path: source.path,
       );
-      if (!deleted && await source.exists()) {
+      if (!deleted) {
         await _deleteTargetBestEffort(target);
         return false;
       }

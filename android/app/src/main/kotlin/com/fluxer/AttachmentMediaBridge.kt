@@ -1,6 +1,7 @@
 package com.fluxer
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -432,7 +433,7 @@ class AttachmentMediaBridge(
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
             resolver.update(uri, completed, null, null)
-            val savedPath = queryMediaStorePath(uri, relativePath, displayName)
+            val savedPath = queryMediaStorePath(uri, relativePath, displayName, collection)
             if (savedPath.isNullOrBlank()) {
                 try {
                     resolver.delete(uri, null, null)
@@ -458,6 +459,7 @@ class AttachmentMediaBridge(
         uri: Uri,
         relativePath: String = "",
         displayName: String = "",
+        collection: Uri? = null,
     ): String? {
         try {
             val path =
@@ -474,15 +476,31 @@ class AttachmentMediaBridge(
             }
         } catch (_: Exception) {
         }
-        if (relativePath.isBlank() || displayName.isBlank()) {
-            return null
+        val id = uri.lastPathSegment?.trim().orEmpty()
+        if (collection != null && id.isNotEmpty()) {
+            try {
+                val path =
+                    context.contentResolver
+                        .query(
+                            collection,
+                            pathProjection(),
+                            "${MediaStore.MediaColumns._ID} = ?",
+                            arrayOf(id),
+                            null,
+                        )
+                        ?.use { cursor ->
+                            if (!cursor.moveToFirst()) {
+                                return@use null
+                            }
+                            mediaStorePathFromCursor(cursor, relativePath, displayName)
+                        }
+                if (!path.isNullOrBlank()) {
+                    return path
+                }
+            } catch (_: Exception) {
+            }
         }
-        val directory =
-            File(
-                Environment.getExternalStorageDirectory(),
-                relativePath.trimStart('/').trimEnd('/'),
-            )
-        return File(directory, displayName).absolutePath
+        return null
     }
 
     private fun saveLegacyPublicFile(
@@ -548,6 +566,9 @@ class AttachmentMediaBridge(
         }
         val normalized = File(path).absolutePath
         if (isAppOwnedPath(normalized)) {
+            if (!File(normalized).exists()) {
+                return true
+            }
             return deleteFileDirectly(normalized, scanAfterDelete = false)
         }
         val match = findMediaStoreMatch(normalized)
@@ -565,6 +586,15 @@ class AttachmentMediaBridge(
             } catch (error: Exception) {
                 Log.w(TAG, "MediaStore delete failed for $normalized", error)
             }
+            try {
+                val itemUri =
+                    ContentUris.withAppendedId(match.collection, match.id.toLong())
+                if (context.contentResolver.delete(itemUri, null, null) > 0) {
+                    return true
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "MediaStore URI delete failed for $normalized", error)
+            }
         }
         val deleted =
             deleteFileDirectly(
@@ -580,8 +610,8 @@ class AttachmentMediaBridge(
     private fun deleteFileDirectly(path: String, scanAfterDelete: Boolean): Boolean {
         return try {
             val file = File(path)
-            if (!file.exists()) {
-                return findMediaStoreMatch(path) == null
+            if (!file.exists() || !file.isFile) {
+                return false
             }
             if (!file.delete()) {
                 return false
@@ -620,14 +650,33 @@ class AttachmentMediaBridge(
         if (uriValue.isEmpty()) {
             return false
         }
-        return try {
-            val uri = Uri.parse(uriValue)
-            if (uri.scheme != "content") {
+        val uri =
+            try {
+                Uri.parse(uriValue)
+            } catch (_: Exception) {
                 return false
             }
-            context.contentResolver.delete(uri, null, null) > 0
+        if (uri.scheme != "content") {
+            return false
+        }
+        try {
+            if (context.contentResolver.delete(uri, null, null) > 0) {
+                return true
+            }
         } catch (error: Exception) {
             Log.w(TAG, "MediaStore URI delete failed for $uriValue", error)
+        }
+        return try {
+            val cursor =
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    null,
+                    null,
+                    null,
+                ) ?: return false
+            cursor.use { !it.moveToFirst() }
+        } catch (_: Exception) {
             false
         }
     }
