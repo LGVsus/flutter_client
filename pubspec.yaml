@@ -33,6 +33,7 @@ dependencies:
   dynamic_app_icon_flutter_plus: ^2.2.1
   dynamic_color: ^2.1.0
   ffi: ^2.2.0
+  android_file_picker: ^1.1.1
   file_picker: ^12.2.0
   fixnum: ^1.1.1
   flutter:

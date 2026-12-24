@@ -17,6 +17,7 @@ const int kMeshChatAttachmentChunkBytes = 256 * 1024;
 const String _kChatMessageIdPrefix = 'chatm_';
 const String _kDataPathFilename = 'data_path.txt';
 const String _kGalleryAssetIdFilename = 'gallery_asset_id.txt';
+const String _kSourceUriFilename = 'source_uri.txt';
 
 class MeshChatAttachmentUnknownException implements Exception {
   const MeshChatAttachmentUnknownException();
@@ -300,6 +301,36 @@ class MeshChatAttachmentStore implements MeshContentStore {
     }
   }
 
+  Future<String?> _readSourceUri(Directory dir) async {
+    final File uriFile = File(p.join(dir.path, _kSourceUriFilename));
+    if (!await uriFile.exists()) {
+      return null;
+    }
+    try {
+      final String uri = (await uriFile.readAsString()).trim();
+      return uri.isEmpty ? null : uri;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _writeSourceUri(Directory dir, String uri) async {
+    final String normalized = uri.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+    await File(
+      p.join(dir.path, _kSourceUriFilename),
+    ).writeAsString(normalized, flush: true);
+  }
+
+  Future<void> _clearSourceUri(Directory dir) async {
+    final File uriFile = File(p.join(dir.path, _kSourceUriFilename));
+    if (await uriFile.exists()) {
+      await uriFile.delete();
+    }
+  }
+
   Future<void> _deleteFileBestEffort(File file) async {
     try {
       if (await file.exists()) {
@@ -377,6 +408,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     Uint8List? data,
     String? sourcePath,
     String? galleryAssetId,
+    String? sourceUri,
     bool moveSource = false,
     int chunkSize = kMeshChatAttachmentChunkBytes,
     bool seed = true,
@@ -415,6 +447,12 @@ class MeshChatAttachmentStore implements MeshContentStore {
         );
     final Directory dir = await _ensureRefDir(ref);
     await _writeDescriptor(dir, descriptor);
+    final String normalizedSourceUri = sourceUri?.trim() ?? '';
+    if (normalizedSourceUri.isNotEmpty) {
+      await _writeSourceUri(dir, normalizedSourceUri);
+    } else {
+      await _clearSourceUri(dir);
+    }
     if (source != null && source.isNotEmpty) {
       final File sourceFile = File(p.normalize(source));
       final File internalData = File(p.join(dir.path, 'data.bin'));
@@ -427,6 +465,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
         }
         await _clearDataPath(dir);
         await _clearGalleryAssetId(dir);
+        await _clearSourceUri(dir);
       } else if (sourceFile.absolute.path != internalData.absolute.path) {
         if (await internalData.exists()) {
           await internalData.delete();
@@ -802,6 +841,9 @@ class MeshChatAttachmentStore implements MeshContentStore {
       return true;
     }
     final bool sourceIsPrivate = await isPrivateAttachmentPath(source.path);
+    final String? sourceUri = sourceIsPrivate
+        ? null
+        : await _readSourceUri(dir);
     final String? galleryAssetId = sourceIsPrivate
         ? null
         : await resolveAttachmentGalleryAssetId(source.path) ??
@@ -813,6 +855,11 @@ class MeshChatAttachmentStore implements MeshContentStore {
       return false;
     }
     if (!sourceIsPrivate) {
+      if (sourceUri != null &&
+          !await deleteAttachmentSourceUri(sourceUri)) {
+        await _deleteTargetBestEffort(target);
+        return false;
+      }
       final bool deleted = await deleteAttachmentGalleryAsset(
         galleryAssetId,
         path: source.path,
@@ -822,8 +869,10 @@ class MeshChatAttachmentStore implements MeshContentStore {
         return false;
       }
       await _clearGalleryAssetId(dir);
+      await _clearSourceUri(dir);
     } else {
       await _clearGalleryAssetId(dir);
+      await _clearSourceUri(dir);
     }
     final bool adopted = await _setDataPathForRef(ref, target.path);
     if (!adopted) {

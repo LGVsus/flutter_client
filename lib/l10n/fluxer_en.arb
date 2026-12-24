@@ -15660,6 +15660,8 @@
   "chatDeleteLocalFilesLabel": "Also delete local files",
   "advancedSettingPrivateAttachmentStorageLabel": "Use app storage for attachments",
   "advancedSettingPrivateAttachmentStorageDescription": "Move selected attachments into app storage before uploading and sharing them over mesh",
+  "meshAttachmentMoveToPrivateStorageTitle": "Move and delete original file?",
+  "meshAttachmentMoveToPrivateStorageDescription": "The file will be copied into Fluxer's app storage, then the original file on your device will be deleted. Android may ask you to confirm the deletion.",
   "meshAttachmentMoveToPrivateStorage": "Move to app storage",
   "meshAttachmentMoveToUserStorage": "Move to device storage",
   "meshAttachmentMoveStorageFailed": "Couldn't move the file.",

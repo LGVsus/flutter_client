@@ -37976,6 +37976,10 @@ abstract class FluxerLocalizations {
   String get advancedSettingPrivateAttachmentStorageDescription =>
       'Move selected attachments into app storage before uploading and sharing them over mesh';
   String get meshAttachmentMoveToPrivateStorage => 'Move to app storage';
+  String get meshAttachmentMoveToPrivateStorageTitle =>
+      'Move and delete original file?';
+  String get meshAttachmentMoveToPrivateStorageDescription =>
+      'The file will be copied into Fluxer\'s app storage, then the original file on your device will be deleted. Android may ask you to confirm the deletion.';
   String get meshAttachmentMoveToUserStorage => 'Move to device storage';
   String get meshAttachmentMoveStorageFailed => 'Couldn\'t move the file.';
   String get guildSettingsCategoryDevice => 'This device';

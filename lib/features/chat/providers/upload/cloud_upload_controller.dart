@@ -130,6 +130,7 @@ class CloudUploadController extends _$CloudUploadController {
           status: PendingAttachmentStatus.pending,
           uploadProgress: 0,
           galleryAssetId: uploadFile.galleryAssetId,
+          sourceUri: uploadFile.sourceUri,
         ),
       );
     }

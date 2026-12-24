@@ -21,6 +21,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/message_actions/qu
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/providers/messages/saved_message_provider.dart';
 import 'package:fluxer_app/features/chat/providers/messages/translation_provider.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/mesh_attachment_storage.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_state.dart';
 import 'package:fluxer_app/features/chat/utils/media/save_message_media_favorite.dart';
@@ -432,6 +433,7 @@ List<Widget> buildMessageActionMenuGroups({
   String? attachmentIdFilter,
   bool includeAttachmentFavoriteActions = true,
   bool includeAttachmentItems = true,
+  bool includeAttachmentStorageMove = true,
   bool includeCopyText = true,
   VoidCallback? onCloseMenu,
 }) {
@@ -608,6 +610,7 @@ List<Widget> buildMessageActionMenuGroups({
           attachmentCallbacks: attachmentCallbacks,
           closeMenu: closeMenu,
           includeFavoriteAction: includeAttachmentFavoriteActions,
+          includeStorageAction: includeAttachmentStorageMove,
         ),
   ];
 
@@ -705,6 +708,7 @@ List<Widget> _buildAttachmentMenuItems({
   required MessageActionCallbacks? attachmentCallbacks,
   required void Function() closeMenu,
   required bool includeFavoriteAction,
+  required bool includeStorageAction,
 }) {
   final MessageMediaFavoriteTarget? favoriteTarget =
       includeFavoriteAction &&
@@ -721,8 +725,40 @@ List<Widget> _buildAttachmentMenuItems({
     target: favoriteTarget,
     l10n: l10n,
   );
+  final MeshAttachmentStorageTarget? storageTarget =
+      includeStorageAction && attachment.id.isNotEmpty
+      ? MeshAttachmentStorageTarget(
+          channelId: message.channelId,
+          messageId: message.id,
+          attachmentId: attachment.id,
+        )
+      : null;
+  final storageState =
+      storageTarget != null && isMeshAttachmentStorageActionEnabled
+      ? ref.watch(meshAttachmentStorageStateProvider(storageTarget)).value
+      : null;
 
   return <Widget>[
+    if (storageTarget != null &&
+        storageState != null &&
+        storageState.downloaded)
+      FluxerBottomSheetMenuItem(
+        icon: PhosphorIconsFill.hardDrives,
+        label: storageState.storedInPrivateStorage
+            ? l10n.meshAttachmentMoveToUserStorage
+            : l10n.meshAttachmentMoveToPrivateStorage,
+        hint: attachment.filename,
+        onTap: () async {
+          final bool toPrivate = !storageState.storedInPrivateStorage;
+          await moveMeshAttachmentStorage(
+            context: context,
+            ref: ref,
+            target: storageTarget,
+            toPrivate: toPrivate,
+          );
+          closeMenu();
+        },
+      ),
     ...buildMediaFavoriteMenuItems(
       l10n: l10n,
       state: favoriteState,

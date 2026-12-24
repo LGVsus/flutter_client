@@ -29,6 +29,7 @@ import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
     private val imeEditingShortcutBridge = ImeEditingShortcutBridge()
     private val appLockBridge = AppLockBridge(this)
+    private val attachmentMediaBridge by lazy { AttachmentMediaBridge(this) }
 
     private val callkitEventCallback = object : CallkitEventCallback {
         override fun onCallEvent(
@@ -75,6 +76,13 @@ class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
                 }
             },
         )
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (attachmentMediaBridge.onActivityResult(requestCode, resultCode, data)) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -180,7 +188,7 @@ class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
             engineRanBeforeActivity || MainEngineKeepAlive.isTracking(flutterEngine)
         MainEngineKeepAlive.attach(this, flutterEngine)
         BrowserLaunchBridge(applicationContext).register(flutterEngine)
-        AttachmentMediaBridge(applicationContext).register(flutterEngine)
+        attachmentMediaBridge.register(flutterEngine)
         PhysicalKeyboardBridge(applicationContext).register(flutterEngine)
         VoiceTaskRemovedBridge(applicationContext).also { bridge ->
             bridge.register(flutterEngine)

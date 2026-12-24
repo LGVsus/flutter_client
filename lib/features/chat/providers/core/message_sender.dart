@@ -1227,6 +1227,7 @@ class MessageSender {
                 contentType: attachment.contentType ?? seed.contentType,
                 sourcePath: seed.file.path,
                 galleryAssetId: seed.galleryAssetId,
+                sourceUri: seed.sourceUri,
                 guildId: seedGuildId,
               );
             } on Object catch (error, st) {

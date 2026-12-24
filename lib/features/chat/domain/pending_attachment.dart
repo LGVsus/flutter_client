@@ -26,6 +26,7 @@ class PendingAttachment {
     this.duration,
     this.waveform,
     this.galleryAssetId,
+    this.sourceUri,
   });
 
   final int id;
@@ -48,6 +49,7 @@ class PendingAttachment {
   final int? duration;
   final String? waveform;
   final String? galleryAssetId;
+  final String? sourceUri;
 
   PendingAttachment copyWith({
     int? id,
@@ -70,6 +72,7 @@ class PendingAttachment {
     Object? duration = _unset,
     Object? waveform = _unset,
     Object? galleryAssetId = _unset,
+    Object? sourceUri = _unset,
   }) {
     return PendingAttachment(
       id: id ?? this.id,
@@ -106,6 +109,9 @@ class PendingAttachment {
       galleryAssetId: galleryAssetId == _unset
           ? this.galleryAssetId
           : galleryAssetId as String?,
+      sourceUri: sourceUri == _unset
+          ? this.sourceUri
+          : sourceUri as String?,
     );
   }
 }

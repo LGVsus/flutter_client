@@ -1,3 +1,4 @@
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/filename_utils.dart';
@@ -6,6 +7,7 @@ typedef ComposerUploadFile = ({
   XFile file,
   String? displayFilename,
   String? galleryAssetId,
+  String? sourceUri,
 });
 
 typedef GallerySelectionChange = ({
@@ -17,11 +19,13 @@ ComposerUploadFile composerUploadFile(
   XFile file, {
   String? displayFilename,
   String? galleryAssetId,
+  String? sourceUri,
 }) {
   return (
     file: file,
     displayFilename: displayFilename,
     galleryAssetId: galleryAssetId,
+    sourceUri: sourceUri,
   );
 }
 
@@ -43,7 +47,16 @@ List<ComposerUploadFile> composerUploadFilesFromImagePicker(
 }
 
 ComposerUploadFile? composerUploadFileFromPlatformFile(PlatformFile file) {
-  return composerUploadFile(file.xFile, displayFilename: file.name);
+  final Uri? source = file is AndroidPlatformFile
+      ? file.safHandle?.uri
+      : null;
+  return composerUploadFile(
+    file.xFile,
+    displayFilename: file.name,
+    sourceUri: source != null && source.scheme == 'content'
+        ? source.toString()
+        : null,
+  );
 }
 
 List<ComposerUploadFile> composerUploadFilesFromPlatformFiles(

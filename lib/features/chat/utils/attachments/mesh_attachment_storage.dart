@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/features/ui/bottom_sheet/fluxer_confirm_sheet.dart';
 import 'package:fluxer_app/features/ui/toast/fluxer_toast.dart';
 import 'package:fluxer_app/features/ui/toast/toast_provider.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -52,6 +53,19 @@ Future<void> moveMeshAttachmentStorage({
   required bool toPrivate,
 }) async {
   final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+  if (toPrivate) {
+    final bool? confirmed = await FluxerConfirmSheet.show(
+      context,
+      title: l10n.meshAttachmentMoveToPrivateStorageTitle,
+      description: l10n.meshAttachmentMoveToPrivateStorageDescription,
+      confirmLabel: l10n.meshAttachmentMoveToPrivateStorage,
+      cancelLabel: l10n.cancel,
+      isDanger: true,
+    );
+    if (confirmed != true) {
+      return;
+    }
+  }
   final Toast toast = ref.read(toastProvider.notifier);
   final MeshRuntime runtime = ref.read(meshRuntimeProvider);
   bool moved = false;

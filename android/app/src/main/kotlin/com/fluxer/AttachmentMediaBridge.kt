@@ -1,9 +1,11 @@
 package com.fluxer
 
+import android.app.Activity
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -11,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -20,11 +23,23 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AttachmentMediaBridge(
-    private val context: Context,
+    private val activity: Activity,
 ) {
+    private val context: Context
+        get() = activity.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingDeleteRequests = mutableMapOf<Int, PendingDeleteRequest>()
+    private var nextDeleteRequestCode = 41000
+
+    private data class PendingDeleteRequest(
+        val result: MethodChannel.Result,
+        val path: String?,
+        val uri: Uri,
+    )
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(
@@ -51,11 +66,15 @@ class AttachmentMediaBridge(
                 }
                 METHOD_DELETE_USER_STORAGE_FILE -> {
                     val path = call.argument<String>("path")?.trim().orEmpty()
-                    runAsync(result) { deleteMediaStoreFileForPath(path) }
+                    deleteUserStorageFile(path, result)
                 }
                 METHOD_DELETE_USER_STORAGE_URI -> {
                     val uri = call.argument<String>("uri")?.trim().orEmpty()
                     runAsync(result) { deleteMediaStoreUri(uri) }
+                }
+                METHOD_DELETE_SOURCE_URI -> {
+                    val uri = call.argument<String>("uri")?.trim().orEmpty()
+                    runAsync(result) { deleteSourceUri(uri) }
                 }
                 else -> result.notImplemented()
             }
@@ -560,6 +579,179 @@ class AttachmentMediaBridge(
         )
     }
 
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        val pending = pendingDeleteRequests.remove(requestCode) ?: return false
+        if (resultCode != Activity.RESULT_OK) {
+            pending.result.success(false)
+            return true
+        }
+        Thread {
+            val pathGone = pending.path?.let { !File(it).exists() }
+            val deleted = pathGone ?: uriIsGone(pending.uri)
+            mainHandler.post { pending.result.success(deleted) }
+        }.start()
+        return true
+    }
+
+    private fun deleteUserStorageFile(path: String, result: MethodChannel.Result) {
+        if (path.isEmpty()) {
+            result.success(false)
+            return
+        }
+        val normalized = File(path).absolutePath
+        if (isAppOwnedPath(normalized)) {
+            if (!File(normalized).exists()) {
+                result.success(true)
+                return
+            }
+            runAsync(result) { deleteFileDirectly(normalized, scanAfterDelete = false) }
+            return
+        }
+        Thread {
+            val uri =
+                findMediaStoreUri(normalized)
+                    ?: scanPathForUri(normalized)
+            if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                mainHandler.post {
+                    requestDeleteWithConsent(normalized, uri, result)
+                }
+                return@Thread
+            }
+            val deleted = deleteMediaStoreFileForPath(normalized)
+            mainHandler.post { result.success(deleted) }
+        }.start()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun requestDeleteWithConsent(
+        path: String,
+        uri: Uri,
+        result: MethodChannel.Result,
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            result.success(false)
+            return
+        }
+        val pendingIntent =
+            try {
+                MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to create delete request for $path", error)
+                result.success(false)
+                return
+            }
+        val requestCode = nextDeleteRequestCode++
+        pendingDeleteRequests[requestCode] =
+            PendingDeleteRequest(
+                result = result,
+                path = path,
+                uri = uri,
+            )
+        try {
+            activity.startIntentSenderForResult(
+                pendingIntent.intentSender,
+                requestCode,
+                null,
+                0,
+                0,
+                0,
+            )
+        } catch (error: Exception) {
+            pendingDeleteRequests.remove(requestCode)
+            Log.w(TAG, "Unable to start delete confirmation for $path", error)
+            result.success(false)
+        }
+    }
+
+    private fun findMediaStoreUri(path: String): Uri? {
+        val match = findMediaStoreMatch(path) ?: return null
+        return try {
+            ContentUris.withAppendedId(match.collection, match.id.toLong())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun scanPathForUri(path: String): Uri? {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) {
+            return null
+        }
+        val latch = CountDownLatch(1)
+        val scannedUri = arrayOfNulls<Uri>(1)
+        try {
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(path),
+                null,
+                object : MediaScannerConnection.OnScanCompletedListener {
+                    override fun onScanCompleted(path: String?, uri: Uri?) {
+                        scannedUri[0] = uri
+                        latch.countDown()
+                    }
+                },
+            )
+            if (!latch.await(5, TimeUnit.SECONDS)) {
+                return null
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return scannedUri[0]
+    }
+
+    private fun deleteSourceUri(uriValue: String): Boolean {
+        val uri = parseContentUri(uriValue) ?: return false
+        val resolver = context.contentResolver
+        if (uriIsGone(uri)) {
+            return true
+        }
+        try {
+            if (DocumentsContract.deleteDocument(resolver, uri)) {
+                return true
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Document delete failed for $uriValue", error)
+        }
+        try {
+            if (resolver.delete(uri, null, null) > 0) {
+                return true
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Content delete failed for $uriValue", error)
+        }
+        return uriIsGone(uri)
+    }
+
+    private fun parseContentUri(uriValue: String): Uri? {
+        if (uriValue.isEmpty()) {
+            return null
+        }
+        val uri =
+            try {
+                Uri.parse(uriValue)
+            } catch (_: Exception) {
+                return null
+            }
+        return if (uri.scheme == "content") uri else null
+    }
+
+    private fun uriIsGone(uri: Uri): Boolean {
+        return try {
+            val cursor =
+                context.contentResolver.query(
+                    uri,
+                    null,
+                    null,
+                    null,
+                    null,
+                ) ?: return false
+            cursor.use { !it.moveToFirst() }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun deleteMediaStoreFileForPath(path: String): Boolean {
         if (path.isEmpty()) {
             return false
@@ -689,5 +881,6 @@ class AttachmentMediaBridge(
         private const val METHOD_SAVE_TO_USER_STORAGE = "saveToUserStorage"
         private const val METHOD_DELETE_USER_STORAGE_FILE = "deleteUserStorageFile"
         private const val METHOD_DELETE_USER_STORAGE_URI = "deleteUserStorageUri"
+        private const val METHOD_DELETE_SOURCE_URI = "deleteSourceUri"
     }
 }

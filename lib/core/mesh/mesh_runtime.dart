@@ -602,6 +602,7 @@ class MeshRuntime {
     Uint8List? bytes,
     String? sourcePath,
     String? galleryAssetId,
+    String? sourceUri,
     String? guildId,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
@@ -621,6 +622,7 @@ class MeshRuntime {
       data: bytes,
       sourcePath: sourcePath,
       galleryAssetId: galleryAssetId,
+      sourceUri: sourceUri,
       guildId: guildId,
     );
     final String? spaceId = _normalizeSpaceId(guildId);

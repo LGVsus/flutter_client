@@ -24147,6 +24147,14 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
       'Mover al almacenamiento de la app';
 
   @override
+  String get meshAttachmentMoveToPrivateStorageTitle =>
+      '¿Mover y eliminar el archivo original?';
+
+  @override
+  String get meshAttachmentMoveToPrivateStorageDescription =>
+      'El archivo se copiará al almacenamiento de la app de Fluxer y después se eliminará el archivo original del dispositivo. Android puede pedirte que confirmes la eliminación.';
+
+  @override
   String get meshAttachmentMoveToUserStorage =>
       'Mover al almacenamiento del dispositivo';
 

@@ -262,6 +262,7 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
           ),
           attachmentIdFilter: launchContext.attachmentId,
           includeAttachmentFavoriteActions: false,
+          includeAttachmentStorageMove: false,
           onCloseMenu: onCloseSheet,
         ),
       );

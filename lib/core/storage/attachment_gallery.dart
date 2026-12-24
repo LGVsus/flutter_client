@@ -239,6 +239,22 @@ Future<SavedAttachmentMedia?> saveAttachmentToUserStorage({
   );
 }
 
+Future<bool> deleteAttachmentSourceUri(String? uriValue) async {
+  final String uri = uriValue?.trim() ?? '';
+  if (!Platform.isAndroid || !uri.startsWith('content://')) {
+    return false;
+  }
+  try {
+    return await _androidAttachmentMediaChannel
+            .invokeMethod<bool>('deleteSourceUri', <String, Object>{
+              'uri': uri,
+            }) ??
+        false;
+  } on Object {
+    return false;
+  }
+}
+
 Future<bool> deleteAttachmentGalleryAsset(
   String? assetId, {
   String? path,
@@ -259,7 +275,12 @@ Future<bool> deleteAttachmentGalleryAsset(
           return true;
         }
       } on Object {
-        // Fall through to path and gallery deletion when applicable.
+        // Fall through to gallery and path deletion when applicable.
+      }
+    }
+    if (id.isNotEmpty && !id.startsWith('content://')) {
+      if (await _deleteGalleryAssetById(id)) {
+        return true;
       }
     }
     if (normalizedPath.isNotEmpty) {
@@ -278,12 +299,17 @@ Future<bool> deleteAttachmentGalleryAsset(
         // Fall through to gallery deletion when applicable.
       }
     }
+    return false;
   }
   if (id.isEmpty ||
       id.startsWith('content://') ||
       (!Platform.isAndroid && !Platform.isIOS)) {
     return false;
   }
+  return _deleteGalleryAssetById(id);
+}
+
+Future<bool> _deleteGalleryAssetById(String id) async {
   try {
     PermissionState state = await PhotoManager.getPermissionState(
       requestOption: _galleryPermissionOption,

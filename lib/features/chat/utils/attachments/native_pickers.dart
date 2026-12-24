@@ -1,3 +1,4 @@
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -101,7 +102,14 @@ Future<List<ComposerUploadFile>> pickNativeCameraUpload() async {
 }
 
 Future<List<ComposerUploadFile>> pickNativeFileUploads() async {
-  final List<PlatformFile> result = await FilePicker.pickFiles();
+  final List<PlatformFile> result = await FilePicker.pickFiles(
+    androidOptions: const FilePickerAndroidOptions(
+      safOptions: AndroidSAFOptions(
+        grant: AndroidSAFGrant.lifetime,
+        accessMode: AndroidSAFAccessMode.readWrite,
+      ),
+    ),
+  );
   if (result.isEmpty) {
     return const <ComposerUploadFile>[];
   }
