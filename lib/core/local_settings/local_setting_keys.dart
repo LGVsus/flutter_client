@@ -59,6 +59,9 @@ abstract final class LocalSettingKeys {
   static const DeviceFlag keepAttachmentsOnEmptyEdit = DeviceFlag(
     'interface_keep_attachments_on_empty_edit',
   );
+  static const DeviceFlag attachmentPrivateStorage = DeviceFlag(
+    'attachment_private_storage',
+  );
   static const DeviceFlag sequentialFileSend = DeviceFlag(
     'interface_sequential_file_send',
   );

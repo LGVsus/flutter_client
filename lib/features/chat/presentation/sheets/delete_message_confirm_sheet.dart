@@ -32,19 +32,57 @@ Future<bool?> showDeleteMessageConfirmSheet(
   }
   final l10n = FluxerLocalizations.of(sheetContext);
   final String messageId = message.id;
+  bool deleteLocalFiles = false;
+  final bool showDeleteLocalFiles = message.attachments.isNotEmpty;
   final bool? confirmed = await FluxerConfirmSheet.show(
     sheetContext,
     title: l10n.chatMessageDeleteConfirmTitle,
     description: message.isCrossposted
         ? l10n.chatMessageDeletePublished
         : l10n.chatMessageDeleteConfirmDescription,
-    body: MessageConfirmPreview(message: message, guildId: guildId),
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MessageConfirmPreview(message: message, guildId: guildId),
+        if (showDeleteLocalFiles) ...[
+          const SizedBox(height: 12),
+          StatefulBuilder(
+            builder: (BuildContext context, StateSetter setSheetState) {
+              void toggle() {
+                setSheetState(() => deleteLocalFiles = !deleteLocalFiles);
+              }
+
+              return InkWell(
+                onTap: toggle,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: deleteLocalFiles,
+                        onChanged: (bool? value) {
+                          setSheetState(() => deleteLocalFiles = value ?? false);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(l10n.chatDeleteLocalFilesLabel)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    ),
     confirmLabel: l10n.chatMessageDelete,
     isDanger: true,
   );
   if (confirmed ?? false) {
     unawaited(
-      ref.read(chatViewModelProvider.notifier).deleteMessage(messageId),
+      ref
+          .read(chatViewModelProvider.notifier)
+          .deleteMessage(messageId, deleteLocalFiles: deleteLocalFiles),
     );
   }
   return confirmed;
@@ -61,10 +99,37 @@ Future<bool?> showDeleteAttachmentConfirmSheet(
     return null;
   }
   final l10n = FluxerLocalizations.of(sheetContext);
+  bool deleteLocalFiles = false;
   final bool? confirmed = await FluxerConfirmSheet.show(
     sheetContext,
     title: l10n.chatMessageDeleteAttachment,
     description: l10n.chatMessageDeleteAttachmentConfirmDescription,
+    body: StatefulBuilder(
+      builder: (BuildContext context, StateSetter setSheetState) {
+        void toggle() {
+          setSheetState(() => deleteLocalFiles = !deleteLocalFiles);
+        }
+
+        return InkWell(
+          onTap: toggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Checkbox(
+                  value: deleteLocalFiles,
+                  onChanged: (bool? value) {
+                    setSheetState(() => deleteLocalFiles = value ?? false);
+                  },
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(l10n.chatDeleteLocalFilesLabel)),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
     confirmLabel: l10n.chatMessageDeleteAttachment,
     isDanger: true,
   );
@@ -75,6 +140,7 @@ Future<bool?> showDeleteAttachmentConfirmSheet(
           .deleteMessageAttachment(
             messageId: messageId,
             attachmentId: attachment.id,
+            deleteLocalFiles: deleteLocalFiles,
           ),
     );
   }

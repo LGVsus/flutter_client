@@ -252,6 +252,9 @@ Future<void> _downloadToGallery({
       filePath: filePath,
       filename: resolvedFilename,
     );
+    if (mesh != null && meshBytes != null) {
+      await _relocateMeshDownloadToUserStorage(container, mesh);
+    }
     _showSuccessToast(toast, l10n.chatAttachmentDownloadedToast);
   } on GalException {
     _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
@@ -304,6 +307,11 @@ Future<void> _downloadToFilePicker({
         _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
         return;
       }
+      await _relocateMeshDownloadToUserStorage(
+        container,
+        mesh,
+        targetPath: filePath,
+      );
       if (desktopUsesNativeTitleBar) {
         _showSuccessToast(toast, l10n.desktopDownloadCompleteToast);
       }
@@ -340,6 +348,25 @@ Future<void> _downloadToFilePicker({
       _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
     case DesktopDownloadOutcome.canceled:
       break;
+  }
+}
+
+Future<void> _relocateMeshDownloadToUserStorage(
+  ProviderContainer container,
+  MeshChatDownloadLocator mesh, {
+  String? targetPath,
+}) async {
+  try {
+    await container
+        .read(meshRuntimeProvider)
+        .moveChatAttachmentToUserStorage(
+          channelId: mesh.channelId,
+          messageId: mesh.messageId,
+          attachmentId: mesh.attachmentId,
+          targetPath: targetPath,
+        );
+  } on Object catch (error) {
+    talker.warning('[FluxerMesh] Relocate downloaded attachment failed: $error');
   }
 }
 

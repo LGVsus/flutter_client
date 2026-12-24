@@ -17,6 +17,7 @@ import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
+import 'package:fluxer_app/core/storage/attachment_storage.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,6 +53,8 @@ class MeshChatAttachmentState {
     this.remoteSeeders = 0,
     this.registeredRemoteSeeders = 0,
     this.remoteLeechers = 0,
+    this.localPath,
+    this.storedInPrivateStorage = false,
   });
 
   final bool downloaded;
@@ -59,6 +62,8 @@ class MeshChatAttachmentState {
   final int remoteSeeders;
   final int registeredRemoteSeeders;
   final int remoteLeechers;
+  final String? localPath;
+  final bool storedInPrivateStorage;
 
   int get activeSeeders => remoteSeeders + (seeding ? 1 : 0);
 
@@ -564,7 +569,8 @@ class MeshRuntime {
     required String attachmentId,
     required String filename,
     required String contentType,
-    required Uint8List bytes,
+    Uint8List? bytes,
+    String? sourcePath,
     String? guildId,
   }) async {
     final MeshChatAttachmentStore? store = _ensureChatStore();
@@ -582,6 +588,7 @@ class MeshRuntime {
       filename: filename,
       contentType: contentType,
       data: bytes,
+      sourcePath: sourcePath,
       guildId: guildId,
     );
     final String? spaceId = _normalizeSpaceId(guildId);
@@ -714,6 +721,11 @@ class MeshRuntime {
     );
     final bool downloaded = await store.hasCompleteData(ref);
     final bool seeding = downloaded && await store.isSeedingForRef(ref);
+    final String? localPath = downloaded
+        ? await store.localDataPathForRef(ref)
+        : null;
+    final bool privateStorage =
+        localPath != null && await isPrivateAttachmentPath(localPath);
     final _MeshChatSeederPresence presence =
         includeRemoteSeeders && _meshActive
             ? await _chatAttachmentSeederPresenceCached(ref, store)
@@ -724,7 +736,155 @@ class MeshRuntime {
       remoteSeeders: presence.activeSeeders,
       registeredRemoteSeeders: presence.registeredSeeders,
       remoteLeechers: presence.leechers,
+      localPath: localPath,
+      storedInPrivateStorage: privateStorage,
     );
+  }
+
+  Future<MeshChatAttachmentRef?> _chatAttachmentRef({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    if (channelId.isEmpty || messageId.isEmpty || attachmentId.isEmpty) {
+      return null;
+    }
+    return MeshChatAttachmentRef.create(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+  }
+
+  Future<bool> moveChatAttachmentToPrivateStorage({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef? ref = await _chatAttachmentRef(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    if (ref == null) {
+      return false;
+    }
+    final String? currentPath = await store.localDataPathForRef(ref);
+    if (currentPath == null) {
+      return false;
+    }
+    if (await isPrivateAttachmentPath(currentPath)) {
+      return true;
+    }
+    final MeshChatAttachmentDescriptor? descriptor = await store
+        .currentDescriptor(ref);
+    final File target = await uniqueAttachmentTarget(
+      await privateAttachmentStorageRoot(),
+      descriptor?.filename ?? 'attachment.bin',
+    );
+    final bool moved = await store.moveDataForRef(
+      ref,
+      targetPath: target.path,
+    );
+    if (moved) {
+      _notifyChatAttachmentStateChanged();
+    }
+    return moved;
+  }
+
+  Future<bool> moveChatAttachmentToUserStorage({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+    String? targetPath,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef? ref = await _chatAttachmentRef(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    if (ref == null) {
+      return false;
+    }
+    final String? currentPath = await store.localDataPathForRef(ref);
+    if (currentPath == null) {
+      return false;
+    }
+    final String? explicitTarget = targetPath?.trim();
+    final bool moved;
+    if (explicitTarget != null && explicitTarget.isNotEmpty) {
+      moved = await store.adoptDataPathForRef(
+        ref,
+        targetPath: explicitTarget,
+      );
+      if (moved &&
+          currentPath != explicitTarget &&
+          await isPrivateAttachmentPath(currentPath)) {
+        try {
+          final File previous = File(currentPath);
+          if (await previous.exists()) {
+            await previous.delete();
+          }
+          final Directory parent = previous.parent;
+          if (await parent.exists() && await parent.list().isEmpty) {
+            await parent.delete();
+          }
+        } on FileSystemException {
+          // The new reference is already stored; cleanup is best-effort.
+        }
+      }
+    } else {
+      if (!await isPrivateAttachmentPath(currentPath)) {
+        return true;
+      }
+      final MeshChatAttachmentDescriptor? descriptor = await store
+          .currentDescriptor(ref);
+      final File target = await uniqueAttachmentTarget(
+        await userAttachmentStorageRoot(),
+        descriptor?.filename ?? 'attachment.bin',
+      );
+      moved = await store.moveDataForRef(ref, targetPath: target.path);
+    }
+    if (moved) {
+      _notifyChatAttachmentStateChanged();
+    }
+    return moved;
+  }
+
+  Future<bool> deleteChatAttachmentLocalFiles({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _ensureChatStore();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef? ref = await _chatAttachmentRef(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    if (ref == null) {
+      return false;
+    }
+    await _withdrawLocalContentIfActive(ref.contentKey);
+    final bool deleted = await store.deleteByContentKey(
+      ref.contentKey,
+      deleteExternalData: true,
+    );
+    if (deleted) {
+      _notifyChatAttachmentStateChanged();
+    }
+    return deleted;
   }
 
   Future<bool> canUseChatHttpFallback({
@@ -2336,7 +2496,15 @@ class MeshRuntime {
       return false;
     }
     await _withdrawLocalContentIfActive(contentKey);
-    final bool deleted = await store.deleteByContentKey(contentKey);
+    final String? localPath = await store.localDataPathForContentKey(
+      contentKey,
+    );
+    final bool deleteExternal =
+        localPath != null && await isPrivateAttachmentPath(localPath);
+    final bool deleted = await store.deleteByContentKey(
+      contentKey,
+      deleteExternalData: deleteExternal,
+    );
     if (deleted) {
       _notifyChatAttachmentStateChanged();
     }

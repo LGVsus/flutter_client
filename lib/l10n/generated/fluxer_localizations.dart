@@ -37970,6 +37970,14 @@ abstract class FluxerLocalizations {
   String embedInviteStorageEstimate(String size) =>
       'Storage after joining: ~$size';
   String get meshStorageLoadFailed => 'Couldn\'t load local mesh storage.';
+  String get chatDeleteLocalFilesLabel => 'Also delete local files';
+  String get advancedSettingPrivateAttachmentStorageLabel =>
+      'Use app storage for attachments';
+  String get advancedSettingPrivateAttachmentStorageDescription =>
+      'Move selected attachments into app storage before uploading and sharing them over mesh';
+  String get meshAttachmentMoveToPrivateStorage => 'Move to app storage';
+  String get meshAttachmentMoveToUserStorage => 'Move to device storage';
+  String get meshAttachmentMoveStorageFailed => 'Couldn\'t move the file.';
   String get guildSettingsCategoryDevice => 'This device';
 }
 

@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 
 const int kMeshChatAttachmentChunkBytes = 256 * 1024;
 const String _kChatMessageIdPrefix = 'chatm_';
+const String _kDataPathFilename = 'data_path.txt';
 
 class MeshChatAttachmentUnknownException implements Exception {
   const MeshChatAttachmentUnknownException();
@@ -240,6 +241,44 @@ class MeshChatAttachmentStore implements MeshContentStore {
     await temp.rename(p.join(dir.path, 'descriptor.json'));
   }
 
+  Future<String?> _readDataPath(Directory dir) async {
+    final File pathFile = File(p.join(dir.path, _kDataPathFilename));
+    if (!await pathFile.exists()) {
+      return null;
+    }
+    try {
+      final String path = (await pathFile.readAsString()).trim();
+      return path.isEmpty ? null : path;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _writeDataPath(Directory dir, String path) async {
+    await File(
+      p.join(dir.path, _kDataPathFilename),
+    ).writeAsString(p.normalize(path), flush: true);
+  }
+
+  Future<void> _clearDataPath(Directory dir) async {
+    final File pathFile = File(p.join(dir.path, _kDataPathFilename));
+    if (await pathFile.exists()) {
+      await pathFile.delete();
+    }
+  }
+
+  Future<File> _dataFileFor(Directory dir) async {
+    final String? externalPath = await _readDataPath(dir);
+    if (externalPath != null) {
+      return File(externalPath);
+    }
+    return File(p.join(dir.path, 'data.bin'));
+  }
+
+  Future<bool> _hasData(Directory dir) async {
+    return (await _dataFileFor(dir)).exists();
+  }
+
   Future<int> _receivedChunks(Directory dir) async {
     final Directory chunks = Directory(p.join(dir.path, 'chunks'));
     if (!await chunks.exists()) {
@@ -280,17 +319,28 @@ class MeshChatAttachmentStore implements MeshContentStore {
     required MeshChatAttachmentRef ref,
     required String filename,
     required String contentType,
-    required Uint8List data,
+    Uint8List? data,
+    String? sourcePath,
+    bool moveSource = false,
     int chunkSize = kMeshChatAttachmentChunkBytes,
     bool seed = true,
     String? guildId,
   }) async {
-    final String sha256 = await _sha256Hex(data);
-    final int chunkCount = data.isEmpty
+    final String? source = sourcePath?.trim();
+    final Uint8List bytes;
+    if (data != null) {
+      bytes = data;
+    } else if (source != null && source.isNotEmpty) {
+      bytes = await File(source).readAsBytes();
+    } else {
+      throw const FormatException('Missing attachment data');
+    }
+    final String sha256 = await _sha256Hex(bytes);
+    final int chunkCount = bytes.isEmpty
         ? 0
-        : (data.length + chunkSize - 1) ~/ chunkSize;
+        : (bytes.length + chunkSize - 1) ~/ chunkSize;
     final List<String> chunkHashes = await meshContentChunkHashes(
-      data,
+      bytes,
       chunkSize,
     );
     final String merkleRoot = await meshContentMerkleRoot(chunkHashes);
@@ -300,7 +350,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
           attachmentId: ref.meshAttachmentId,
           filename: filename,
           contentType: contentType,
-          size: data.length,
+          size: bytes.length,
           sha256: sha256,
           chunkSize: chunkSize,
           chunkCount: chunkCount,
@@ -309,10 +359,29 @@ class MeshChatAttachmentStore implements MeshContentStore {
         );
     final Directory dir = await _ensureRefDir(ref);
     await _writeDescriptor(dir, descriptor);
-    final File dataFile = File(p.join(dir.path, 'data.bin'));
-    final File temp = File(p.join(dir.path, 'data.bin.tmp'));
-    await temp.writeAsBytes(data, flush: true);
-    await temp.rename(dataFile.path);
+    if (source != null && source.isNotEmpty) {
+      final File sourceFile = File(p.normalize(source));
+      final File internalData = File(p.join(dir.path, 'data.bin'));
+      if (moveSource) {
+        if (sourceFile.absolute.path != internalData.absolute.path) {
+          if (await internalData.exists()) {
+            await internalData.delete();
+          }
+          await sourceFile.rename(internalData.path);
+        }
+        await _clearDataPath(dir);
+      } else if (sourceFile.absolute.path != internalData.absolute.path) {
+        if (await internalData.exists()) {
+          await internalData.delete();
+        }
+        await _writeDataPath(dir, sourceFile.path);
+      } else {
+        await _clearDataPath(dir);
+      }
+    } else {
+      await _writeComplete(dir, bytes);
+      await _clearDataPath(dir);
+    }
     await updateMeshSpaceMetadata(
       dir,
       guildId: guildId,
@@ -389,7 +458,6 @@ class MeshChatAttachmentStore implements MeshContentStore {
       }
       final String contentKey = p.basename(entity.path);
       final File descriptorFile = File(p.join(entity.path, 'descriptor.json'));
-      final File dataFile = File(p.join(entity.path, 'data.bin'));
       final File seedingFile = File(p.join(entity.path, 'seeding'));
       MeshChatAttachmentDescriptor? descriptor;
       if (await descriptorFile.exists()) {
@@ -403,7 +471,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
       }
       final MeshSpaceMetadata metadata = await readMeshSpaceMetadata(entity);
       final int sizeBytes = await meshDirectorySize(entity);
-      final bool complete = await dataFile.exists();
+      final bool complete = await _hasData(entity);
       final bool seeding = complete && await seedingFile.exists();
       if (sizeBytes == 0 && descriptor == null) {
         continue;
@@ -434,7 +502,10 @@ class MeshChatAttachmentStore implements MeshContentStore {
     return entries;
   }
 
-  Future<bool> deleteByContentKey(String contentKey) async {
+  Future<bool> deleteByContentKey(
+    String contentKey, {
+    bool deleteExternalData = false,
+  }) async {
     if (!isMeshContentKey(contentKey)) {
       return false;
     }
@@ -442,7 +513,22 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (!await dir.exists()) {
       return false;
     }
+    final String? externalPath = await _readDataPath(dir);
     await dir.delete(recursive: true);
+    if (deleteExternalData && externalPath != null) {
+      try {
+        final File file = File(externalPath);
+        if (await file.exists()) {
+          await file.delete();
+        }
+        final Directory parent = file.parent;
+        if (await parent.exists() && await parent.list().isEmpty) {
+          await parent.delete();
+        }
+      } on FileSystemException {
+        // Ignore cleanup errors for referenced user files.
+      }
+    }
     return true;
   }
 
@@ -455,10 +541,9 @@ class MeshChatAttachmentStore implements MeshContentStore {
         continue;
       }
       final File descriptorFile = File(p.join(entity.path, 'descriptor.json'));
-      final File dataFile = File(p.join(entity.path, 'data.bin'));
       final File seedingFile = File(p.join(entity.path, 'seeding'));
       if (!await descriptorFile.exists() ||
-          !await dataFile.exists() ||
+          !await _hasData(entity) ||
           !await seedingFile.exists()) {
         continue;
       }
@@ -525,7 +610,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (dir == null) {
       return false;
     }
-    return File(p.join(dir.path, 'data.bin')).exists();
+    return _hasData(dir);
   }
 
   Future<Uint8List?> readCompleteData(MeshChatAttachmentRef ref) async {
@@ -536,11 +621,103 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (dir == null) {
       return null;
     }
-    final File file = File(p.join(dir.path, 'data.bin'));
+    final File file = await _dataFileFor(dir);
     if (!await file.exists()) {
       return null;
     }
     return file.readAsBytes();
+  }
+
+  Future<String?> localDataPathForRef(MeshChatAttachmentRef ref) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return null;
+    }
+    final File file = await _dataFileFor(dir);
+    return await file.exists() ? file.path : null;
+  }
+
+  Future<String?> localDataPathForContentKey(String contentKey) async {
+    if (!isMeshContentKey(contentKey)) {
+      return null;
+    }
+    final Directory dir = Directory(p.join((await _root()).path, contentKey));
+    if (!await dir.exists()) {
+      return null;
+    }
+    final File file = await _dataFileFor(dir);
+    return await file.exists() ? file.path : null;
+  }
+
+  Future<bool> _setDataPathForRef(
+    MeshChatAttachmentRef ref,
+    String targetPath,
+  ) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return false;
+    }
+    final String normalized = p.normalize(targetPath.trim());
+    if (normalized.isEmpty || !p.isAbsolute(normalized)) {
+      return false;
+    }
+    final File target = File(normalized);
+    if (!await target.exists()) {
+      return false;
+    }
+    await _writeDataPath(dir, target.path);
+    final File internalData = File(p.join(dir.path, 'data.bin'));
+    if (internalData.absolute.path != target.absolute.path &&
+        await internalData.exists()) {
+      await internalData.delete();
+    }
+    return true;
+  }
+
+  Future<bool> adoptDataPathForRef(
+    MeshChatAttachmentRef ref, {
+    required String targetPath,
+  }) {
+    return _setDataPathForRef(ref, targetPath);
+  }
+
+  Future<bool> moveDataForRef(
+    MeshChatAttachmentRef ref, {
+    required String targetPath,
+  }) async {
+    final Directory? dir = await _dirFor(
+      ref.meshMessageEventId,
+      ref.meshAttachmentId,
+    );
+    if (dir == null) {
+      return false;
+    }
+    final File source = await _dataFileFor(dir);
+    if (!await source.exists()) {
+      return false;
+    }
+    final String normalized = p.normalize(targetPath.trim());
+    if (normalized.isEmpty || !p.isAbsolute(normalized)) {
+      return false;
+    }
+    if (source.absolute.path == normalized) {
+      return true;
+    }
+    final File target = File(normalized);
+    await target.parent.create(recursive: true);
+    try {
+      await source.rename(target.path);
+    } on FileSystemException {
+      await source.copy(target.path);
+      await source.delete();
+    }
+    return _setDataPathForRef(ref, target.path);
   }
 
   Future<bool> isSeedingForRef(MeshChatAttachmentRef ref) async {
@@ -562,11 +739,8 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (dir == null) {
       return false;
     }
-    if (seeding) {
-      final File data = File(p.join(dir.path, 'data.bin'));
-      if (!await data.exists()) {
-        return false;
-      }
+    if (seeding && !await _hasData(dir)) {
+      return false;
     }
     await _setSeeding(dir, seeding);
     return seeding;
@@ -592,7 +766,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
       messageEventId,
       attachmentId,
     );
-    final bool complete = await File(p.join(dir.path, 'data.bin')).exists();
+    final bool complete = await _hasData(dir);
     final int received = complete
         ? descriptor.chunkCount
         : await _receivedChunks(dir);
@@ -622,7 +796,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (!await _isSeeding(dir)) {
       return null;
     }
-    final File data = File(p.join(dir.path, 'data.bin'));
+    final File data = await _dataFileFor(dir);
     if (!await data.exists()) {
       return null;
     }
@@ -708,7 +882,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
       messageEventId,
       attachmentId,
     );
-    if (await File(p.join(dir.path, 'data.bin')).exists()) {
+    if (await _hasData(dir)) {
       await _setSeeding(dir, true);
       return MeshAttachmentDownloadResult.complete;
     }
@@ -751,6 +925,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     final File temp = File(p.join(dir.path, 'data.bin.tmp'));
     await temp.writeAsBytes(data, flush: true);
     await temp.rename(p.join(dir.path, 'data.bin'));
+    await _clearDataPath(dir);
   }
 
   static bool _bytesEqual(Uint8List a, Uint8List b) {

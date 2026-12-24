@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
@@ -1220,14 +1219,13 @@ class MessageSender {
               continue;
             }
             try {
-              final Uint8List bytes = await seed.file.readAsBytes();
               await mesh.seedChatAttachment(
                 channelId: channelId,
                 messageId: sent.id,
                 attachmentId: attachment.id,
                 filename: attachment.filename,
                 contentType: attachment.contentType ?? seed.contentType,
-                bytes: bytes,
+                sourcePath: seed.file.path,
                 guildId: seedGuildId,
               );
             } on Object catch (error, st) {
@@ -1247,6 +1245,7 @@ class MessageSender {
       } on Object catch (error, st) {
         talker.warning('[ChatViewModel] mesh seed skipped', error, st);
       } finally {
+        uploadNotifier.preserveMessageUpload(clientNonce);
         _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
       }
     } on MessageUploadSendCancelledException {

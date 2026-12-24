@@ -24132,6 +24132,28 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
   String get meshAttachmentResumeSharing => 'Volver a compartir';
 
   @override
+  String get chatDeleteLocalFilesLabel => 'Eliminar también los archivos locales';
+
+  @override
+  String get advancedSettingPrivateAttachmentStorageLabel =>
+      'Usar almacenamiento de la app para adjuntos';
+
+  @override
+  String get advancedSettingPrivateAttachmentStorageDescription =>
+      'Mueve los adjuntos seleccionados al almacenamiento de la app antes de subirlos y compartirlos por mesh';
+
+  @override
+  String get meshAttachmentMoveToPrivateStorage =>
+      'Mover al almacenamiento de la app';
+
+  @override
+  String get meshAttachmentMoveToUserStorage =>
+      'Mover al almacenamiento del dispositivo';
+
+  @override
+  String get meshAttachmentMoveStorageFailed => 'No se pudo mover el archivo.';
+
+  @override
   String get meshStorageTitle => 'Almacenamiento de malla';
 
   @override

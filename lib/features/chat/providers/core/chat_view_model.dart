@@ -334,15 +334,22 @@ class ChatViewModel extends _$ChatViewModel {
   void deleteFailedMessage(String messageId) =>
       _ctx.edits.deleteFailedMessage(messageId);
 
-  Future<void> deleteMessage(String messageId) =>
-      _ctx.edits.deleteMessage(messageId);
+  Future<void> deleteMessage(
+    String messageId, {
+    bool deleteLocalFiles = false,
+  }) => _ctx.edits.deleteMessage(
+    messageId,
+    deleteLocalFiles: deleteLocalFiles,
+  );
 
   Future<void> deleteMessageAttachment({
     required String messageId,
     required String attachmentId,
+    bool deleteLocalFiles = false,
   }) => _ctx.edits.deleteMessageAttachment(
     messageId: messageId,
     attachmentId: attachmentId,
+    deleteLocalFiles: deleteLocalFiles,
   );
 
   Future<void> editAttachmentAltText({

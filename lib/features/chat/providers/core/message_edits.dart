@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/core/api/dio_error_message.dart';
+import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
@@ -64,7 +65,10 @@ class MessageEdits {
     _ctx.outbox.discardLocalSend(state.messages[messageIndex]);
   }
 
-  Future<void> deleteMessage(String messageId) async {
+  Future<void> deleteMessage(
+    String messageId, {
+    bool deleteLocalFiles = false,
+  }) async {
     if (state.channelId.isEmpty) {
       return;
     }
@@ -110,6 +114,13 @@ class MessageEdits {
             .read(messageRepositoryProvider)
             .deleteMessage(channelId: channelId, messageId: messageId);
         _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
+        if (deleteLocalFiles) {
+          await _deleteLocalAttachmentFiles(
+            channelId,
+            messageId,
+            deletedSnapshot?.attachments ?? const <Attachment>[],
+          );
+        }
       } on Exception catch (e) {
         debugPrint('[ChatViewModel] Failed to delete message: $e');
         if (_ctx.sender.isAlreadyDeleted(e)) {
@@ -140,13 +151,39 @@ class MessageEdits {
   Future<void> deleteMessageAttachment({
     required String messageId,
     required String attachmentId,
+    bool deleteLocalFiles = false,
   }) => _enqueueAttachmentOp(
     messageId,
     _AttachmentOp(
       kind: LocalMutationKind.removeAttachment,
       attachmentId: attachmentId,
+      deleteLocalFiles: deleteLocalFiles,
     ),
   );
+
+  Future<void> _deleteLocalAttachmentFiles(
+    String channelId,
+    String messageId,
+    Iterable<Attachment> attachments,
+  ) async {
+    final MeshRuntime runtime = ref.read(meshRuntimeProvider);
+    for (final Attachment attachment in attachments) {
+      if (attachment.id.isEmpty) {
+        continue;
+      }
+      try {
+        await runtime.deleteChatAttachmentLocalFiles(
+          channelId: channelId,
+          messageId: messageId,
+          attachmentId: attachment.id,
+        );
+      } on Object catch (error) {
+        talker.warning(
+          '[ChatViewModel] local attachment cleanup failed: $error',
+        );
+      }
+    }
+  }
 
   Future<void> editAttachmentAltText({
     required String messageId,
@@ -214,6 +251,16 @@ class MessageEdits {
                   messageId: messageId,
                   attachmentId: op.attachmentId,
                 );
+            if (op.deleteLocalFiles) {
+              final Attachment? removed = confirmed.attachments
+                  .where((Attachment a) => a.id == op.attachmentId)
+                  .firstOrNull;
+              if (removed != null) {
+                await _deleteLocalAttachmentFiles(channelId, messageId, [
+                  removed,
+                ]);
+              }
+            }
             _confirmedAttachmentRows[messageId] = _applyAttachmentOp(
               confirmed,
               op,
@@ -969,11 +1016,13 @@ class _AttachmentOp {
     required this.kind,
     required this.attachmentId,
     this.description,
+    this.deleteLocalFiles = false,
   });
 
   final LocalMutationKind kind;
   final String attachmentId;
   final String? description;
+  final bool deleteLocalFiles;
   final Completer<void> done = Completer<void>();
 
   int overlayOrdinal = 0;

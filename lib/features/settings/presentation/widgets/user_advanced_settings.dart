@@ -9,6 +9,7 @@ import 'package:fluxer_app/features/settings/presentation/widgets/interface_extr
 import 'package:fluxer_app/features/settings/presentation/widgets/mesh_background_sync_section.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_content_layout.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
+import 'package:fluxer_app/features/chat/providers/upload/attachment_storage_preference_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/appearance_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/chat_preferences_provider.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/interface_extras_preferences_provider.dart';
@@ -58,6 +59,15 @@ class UserAdvancedSettings extends ConsumerWidget {
                 onChanged: (value) => ref
                     .read(advancedPreferencesProvider.notifier)
                     .setPreuploadMessageAttachments(value: value),
+              ),
+              FluxerSettingsSwitchItem(
+                label: l10n.advancedSettingPrivateAttachmentStorageLabel,
+                description:
+                    l10n.advancedSettingPrivateAttachmentStorageDescription,
+                value: ref.watch(attachmentStoragePreferenceProvider),
+                onChanged: (value) => ref
+                    .read(attachmentStoragePreferenceProvider.notifier)
+                    .setPrivateStorage(value: value),
               ),
               FluxerSettingsSwitchItem(
                 label: l10n.advancedSettingStripTrackingLabel,

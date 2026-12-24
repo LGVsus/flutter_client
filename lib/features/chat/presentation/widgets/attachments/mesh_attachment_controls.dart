@@ -233,6 +233,44 @@ class _MeshAttachmentControlsState
     }
   }
 
+  Future<void> _switchStorage({required bool toPrivate}) async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final MeshRuntime runtime = ref.read(meshRuntimeProvider);
+      final bool moved = toPrivate
+          ? await runtime.moveChatAttachmentToPrivateStorage(
+              channelId: widget.channelId,
+              messageId: widget.messageId,
+              attachmentId: widget.attachmentId,
+            )
+          : await runtime.moveChatAttachmentToUserStorage(
+              channelId: widget.channelId,
+              messageId: widget.messageId,
+              attachmentId: widget.attachmentId,
+            );
+      if (moved) {
+        await _refresh();
+      } else if (mounted) {
+        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.meshAttachmentMoveStorageFailed,
+                variant: FluxerToastVariant.danger,
+              ),
+            );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _startSharing() async {
     if (_busy) {
       return;
@@ -321,6 +359,20 @@ class _MeshAttachmentControlsState
         _MeshAttachmentActionButton(
           label: l10n.meshAttachmentResumeSharing,
           onPressed: _busy ? null : () => unawaited(_startSharing()),
+        ),
+      );
+    }
+    if (state.downloaded) {
+      children.add(
+        _MeshAttachmentActionButton(
+          label: state.storedInPrivateStorage
+              ? l10n.meshAttachmentMoveToUserStorage
+              : l10n.meshAttachmentMoveToPrivateStorage,
+          onPressed: _busy
+              ? null
+              : () => unawaited(
+                  _switchStorage(toPrivate: !state.storedInPrivateStorage),
+                ),
         ),
       );
     }
