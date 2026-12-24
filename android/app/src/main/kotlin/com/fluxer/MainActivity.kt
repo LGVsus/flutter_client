@@ -180,6 +180,7 @@ class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
             engineRanBeforeActivity || MainEngineKeepAlive.isTracking(flutterEngine)
         MainEngineKeepAlive.attach(this, flutterEngine)
         BrowserLaunchBridge(applicationContext).register(flutterEngine)
+        AttachmentMediaBridge(applicationContext).register(flutterEngine)
         PhysicalKeyboardBridge(applicationContext).register(flutterEngine)
         VoiceTaskRemovedBridge(applicationContext).also { bridge ->
             bridge.register(flutterEngine)

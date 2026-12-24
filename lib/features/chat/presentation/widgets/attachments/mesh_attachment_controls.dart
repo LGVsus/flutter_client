@@ -264,6 +264,18 @@ class _MeshAttachmentControlsState
               ),
             );
       }
+    } on Object {
+      if (mounted) {
+        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.meshAttachmentMoveStorageFailed,
+                variant: FluxerToastVariant.danger,
+              ),
+            );
+      }
     } finally {
       if (mounted) {
         setState(() => _busy = false);

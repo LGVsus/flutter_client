@@ -58,10 +58,23 @@ Future<File> uniqueAttachmentTarget(Directory root, String filename) async {
 
 Future<void> moveAttachmentFile(File source, File target) async {
   await target.parent.create(recursive: true);
+  if (source.absolute.path == target.absolute.path) {
+    return;
+  }
   try {
     await source.rename(target.path);
   } on FileSystemException {
     await source.copy(target.path);
-    await source.delete();
+    await _deleteSourceBestEffort(source);
+  }
+}
+
+Future<void> _deleteSourceBestEffort(File source) async {
+  try {
+    if (await source.exists()) {
+      await source.delete();
+    }
+  } on FileSystemException {
+    return;
   }
 }

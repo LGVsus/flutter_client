@@ -7,6 +7,7 @@ import 'package:fluxer_app/core/mesh/content/mesh_content_manifest.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
+import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 const int kMeshChatAttachmentChunkBytes = 256 * 1024;
 const String _kChatMessageIdPrefix = 'chatm_';
 const String _kDataPathFilename = 'data_path.txt';
+const String _kGalleryAssetIdFilename = 'gallery_asset_id.txt';
 
 class MeshChatAttachmentUnknownException implements Exception {
   const MeshChatAttachmentUnknownException();
@@ -267,6 +269,46 @@ class MeshChatAttachmentStore implements MeshContentStore {
     }
   }
 
+  Future<String?> _readGalleryAssetId(Directory dir) async {
+    final File idFile = File(p.join(dir.path, _kGalleryAssetIdFilename));
+    if (!await idFile.exists()) {
+      return null;
+    }
+    try {
+      final String id = (await idFile.readAsString()).trim();
+      return id.isEmpty ? null : id;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _writeGalleryAssetId(Directory dir, String assetId) async {
+    final String normalized = assetId.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+    await File(
+      p.join(dir.path, _kGalleryAssetIdFilename),
+    ).writeAsString(normalized, flush: true);
+  }
+
+  Future<void> _clearGalleryAssetId(Directory dir) async {
+    final File idFile = File(p.join(dir.path, _kGalleryAssetIdFilename));
+    if (await idFile.exists()) {
+      await idFile.delete();
+    }
+  }
+
+  Future<void> _deleteFileBestEffort(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } on FileSystemException {
+      return;
+    }
+  }
+
   Future<File> _dataFileFor(Directory dir) async {
     final String? externalPath = await _readDataPath(dir);
     if (externalPath != null) {
@@ -321,6 +363,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     required String contentType,
     Uint8List? data,
     String? sourcePath,
+    String? galleryAssetId,
     bool moveSource = false,
     int chunkSize = kMeshChatAttachmentChunkBytes,
     bool seed = true,
@@ -370,17 +413,29 @@ class MeshChatAttachmentStore implements MeshContentStore {
           await sourceFile.rename(internalData.path);
         }
         await _clearDataPath(dir);
+        await _clearGalleryAssetId(dir);
       } else if (sourceFile.absolute.path != internalData.absolute.path) {
         if (await internalData.exists()) {
           await internalData.delete();
         }
         await _writeDataPath(dir, sourceFile.path);
+        final String providedId = galleryAssetId?.trim() ?? '';
+        final String? resolvedId = providedId.isNotEmpty
+            ? providedId
+            : await resolveAttachmentGalleryAssetId(sourceFile.path);
+        if (resolvedId != null) {
+          await _writeGalleryAssetId(dir, resolvedId);
+        } else {
+          await _clearGalleryAssetId(dir);
+        }
       } else {
         await _clearDataPath(dir);
+        await _clearGalleryAssetId(dir);
       }
     } else {
       await _writeComplete(dir, bytes);
       await _clearDataPath(dir);
+      await _clearGalleryAssetId(dir);
     }
     await updateMeshSpaceMetadata(
       dir,
@@ -514,19 +569,19 @@ class MeshChatAttachmentStore implements MeshContentStore {
       return false;
     }
     final String? externalPath = await _readDataPath(dir);
+    final String? storedGalleryId = await _readGalleryAssetId(dir);
+    final String? galleryAssetId =
+        storedGalleryId ??
+        (externalPath == null
+            ? null
+            : await resolveAttachmentGalleryAssetId(externalPath));
     await dir.delete(recursive: true);
-    if (deleteExternalData && externalPath != null) {
-      try {
-        final File file = File(externalPath);
-        if (await file.exists()) {
-          await file.delete();
-        }
-        final Directory parent = file.parent;
-        if (await parent.exists() && await parent.list().isEmpty) {
-          await parent.delete();
-        }
-      } on FileSystemException {
-        // Ignore cleanup errors for referenced user files.
+    if (deleteExternalData) {
+      if (galleryAssetId != null) {
+        await deleteAttachmentGalleryAsset(galleryAssetId);
+      }
+      if (externalPath != null) {
+        await _deleteFileBestEffort(File(externalPath));
       }
     }
     return true;
@@ -711,12 +766,25 @@ class MeshChatAttachmentStore implements MeshContentStore {
     }
     final File target = File(normalized);
     await target.parent.create(recursive: true);
+    final String? galleryAssetId =
+        await _readGalleryAssetId(dir) ??
+        await resolveAttachmentGalleryAssetId(source.path);
+    if (galleryAssetId != null) {
+      await _writeGalleryAssetId(dir, galleryAssetId);
+    }
     try {
       await source.rename(target.path);
     } on FileSystemException {
       await source.copy(target.path);
-      await source.delete();
     }
+    if (!await target.exists()) {
+      return false;
+    }
+    if (galleryAssetId != null &&
+        await deleteAttachmentGalleryAsset(galleryAssetId)) {
+      await _clearGalleryAssetId(dir);
+    }
+    await _deleteFileBestEffort(source);
     return _setDataPathForRef(ref, target.path);
   }
 
