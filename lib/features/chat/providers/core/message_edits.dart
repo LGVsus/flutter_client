@@ -83,6 +83,38 @@ class MessageEdits {
     final Message? deletedSnapshot = messageIndex == -1
         ? null
         : state.messages[messageIndex];
+    if (deletedSnapshot?.isQueued ?? false) {
+      final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+      final result = await mesh.removeOfflineMessage(messageId);
+      if (!result.ok) {
+        return;
+      }
+      for (final Attachment attachment in deletedSnapshot!.attachments) {
+        try {
+          await mesh.deleteChatAttachmentLocalFiles(
+            channelId: channelId,
+            messageId: messageId,
+            attachmentId: attachment.id,
+            deletePublicFiles: deleteLocalFiles,
+          );
+        } on Object catch (error, st) {
+          talker.warning(
+            '[ChatViewModel] queued mesh attachment delete failed',
+            error,
+            st,
+          );
+        }
+      }
+      await ref
+          .read(fluxerDatabaseProvider)
+          .messageDao
+          .deleteQueuedMessages(<String>[messageId]);
+      if (!ref.mounted) {
+        return;
+      }
+      _ctx.outbox.removeLocalMessage(channelId, messageId);
+      return;
+    }
     final bool clearReply = state.replyingTo?.id == messageId;
     final bool clearEdit = state.editingMessage?.id == messageId;
     final List<Message>? optimisticallyRemoved = _ctx.removeIds(
@@ -481,6 +513,53 @@ class MessageEdits {
     }
     final int maxMessageLength = ref.read(maxMessageLengthProvider);
     if (editedContent.length > maxMessageLength) {
+      return;
+    }
+    if (editingMessage.isQueued) {
+      final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+      final result = await mesh.updateOfflineMessageContent(
+        messageId: editingMessage.id,
+        content: editedContent,
+      );
+      final FluxerLocalizations l10n = ref.read(appLocalizationsProvider);
+      if (!result.ok) {
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.meshOfflineUpdateFailed,
+                variant: FluxerToastVariant.danger,
+              ),
+            );
+        return;
+      }
+      await ref
+          .read(fluxerDatabaseProvider)
+          .messageDao
+          .updateQueuedMessageContent(
+            messageId: editingMessage.id,
+            content: editedContent,
+          );
+      if (state.channelId == editingMessage.channelId) {
+        final List<Message>? next = _ctx.replaceById(
+          state.messages,
+          editingMessage.copyWith(content: editedContent),
+        );
+        if (next != null) {
+          state = state.copyWith(
+            write: (messages: next, origin: MessagesOrigin.localMutation),
+          );
+        }
+      }
+      await _endEdit(editingMessage, inline: inline);
+      ref
+          .read(toastProvider.notifier)
+          .show(
+            FluxerToast(
+              message: l10n.meshOfflineUpdated,
+              variant: FluxerToastVariant.success,
+            ),
+          );
       return;
     }
     if (editingMessage.isCrossposted) {

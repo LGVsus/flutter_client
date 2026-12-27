@@ -367,4 +367,27 @@ void main() {
       expect(await db.messageDao.getMessage(sourceId, sourceId), isNotNull);
     });
   });
+
+  test('queued rows can be promoted or deleted without touching others', () async {
+    final db = openTestDatabase();
+    await db.messageDao.upsertMessage(
+      _msg(idA, deliveryState: MessageDeliveryState.queued).toCompanion(),
+    );
+    await db.messageDao.upsertMessage(
+      _msg(idB, deliveryState: MessageDeliveryState.queued).toCompanion(),
+    );
+    await db.messageDao.upsertMessage(
+      _msg(idC, deliveryState: MessageDeliveryState.sending).toCompanion(),
+    );
+
+    await db.messageDao.markQueuedMessagesDelivered(<String>[idA]);
+    await db.messageDao.deleteQueuedMessages(<String>[idB, idC]);
+
+    expect(
+      (await db.messageDao.getMessage('ch', idA))?.deliveryState,
+      MessageDeliveryState.sent.index,
+    );
+    expect(await db.messageDao.getMessage('ch', idB), isNull);
+    expect(await db.messageDao.getMessage('ch', idC), isNotNull);
+  });
 }

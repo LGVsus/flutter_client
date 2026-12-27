@@ -19,7 +19,7 @@ import 'package:fluxer_dart/export.dart';
 
 enum EmbedType { rich, image, gifv, link, video, audio, pollResult }
 
-enum MessageDeliveryState { sending, sent, failed }
+enum MessageDeliveryState { sending, sent, failed, queued }
 
 const int messageFlagHasThread = 1 << 5;
 const int messageFlagFailedToMentionSomeRolesInThread = 1 << 8;
@@ -1766,6 +1766,7 @@ class Message {
       !isClientSystemMessage && !isLocalStageLine;
 
   bool get isSending => deliveryState == MessageDeliveryState.sending;
+  bool get isQueued => deliveryState == MessageDeliveryState.queued;
   bool get hasFailed => deliveryState == MessageDeliveryState.failed;
   bool get isReportable =>
       !isSending &&

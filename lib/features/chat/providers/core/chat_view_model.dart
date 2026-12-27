@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/core/providers/app/ui_lifecycle_provider.dart';
+import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/gateway_ready_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/session_recovery_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/features/chat/domain/favorite_meme.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_translation.dart';
+import 'package:fluxer_app/features/chat/domain/pending_attachment.dart';
 import 'package:fluxer_app/features/chat/domain/pagination_pump_policy.dart';
 import 'package:fluxer_app/features/chat/providers/core/read_viewport_provider.dart';
 import 'package:fluxer_app/features/chat/providers/core/view_model_context.dart';
@@ -16,6 +18,7 @@ import 'package:fluxer_app/features/chat/providers/messages/realtime_events.dart
 import 'package:fluxer_app/features/chat/providers/messages/realtime_frame_batcher.dart';
 import 'package:fluxer_app/features/chat/providers/messages/realtime_provider.dart';
 import 'package:fluxer_app/features/chat/providers/pickers/sticker_picker_provider.dart';
+import 'package:fluxer_app/features/chat/providers/upload/cloud_upload_controller.dart';
 import 'package:fluxer_app/features/chat/utils/composer/composer_command.dart';
 import 'package:fluxer_app/features/favorites/domain/favorite_item.dart';
 import 'package:fluxer_dart/export.dart';
@@ -280,6 +283,18 @@ class ChatViewModel extends _$ChatViewModel {
   Future<void> sendStandaloneMessage(String content) =>
       _ctx.sender.sendStandaloneMessage(content);
 
+  Future<bool> sendShareMediaMessage({
+    required String channelId,
+    required String outgoingText,
+    required List<PendingAttachment> pendingAttachments,
+    required CloudUploadController uploadNotifier,
+  }) => _ctx.sender.sendShareMediaMessage(
+    channelId: channelId,
+    outgoingText: outgoingText,
+    pendingAttachments: pendingAttachments,
+    uploadNotifier: uploadNotifier,
+  );
+
   Future<void> sendPoll({
     required String channelId,
     required PollCreateRequest poll,
@@ -321,6 +336,33 @@ class ChatViewModel extends _$ChatViewModel {
 
   void removeLocalMessage(String channelId, String messageId) =>
       _ctx.outbox.removeLocalMessage(channelId, messageId);
+
+  void markLocalMessageDelivered(String messageId) =>
+      _ctx.outbox.markLocalMessageDelivered(messageId);
+
+  Future<void> updateQueuedMeshMessageContent({
+    required String messageId,
+    required String content,
+  }) async {
+    await ref
+        .read(fluxerDatabaseProvider)
+        .messageDao
+        .updateQueuedMessageContent(messageId: messageId, content: content);
+    if (!ref.mounted) {
+      return;
+    }
+    final int index = state.messages.indexWhere(
+      (Message message) => message.id == messageId && message.isQueued,
+    );
+    if (index == -1) {
+      return;
+    }
+    final List<Message> next = List<Message>.from(state.messages);
+    next[index] = next[index].copyWith(content: content);
+    state = state.copyWith(
+      write: (messages: next, origin: MessagesOrigin.localMutation),
+    );
+  }
 
   void dismissClientSystemMessage(String messageId) =>
       _ctx.outbox.dismissClientSystemMessage(messageId);

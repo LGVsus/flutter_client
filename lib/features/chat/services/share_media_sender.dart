@@ -2,22 +2,28 @@ import 'dart:async';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
+import 'package:fluxer_app/features/chat/domain/pending_attachment.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_providers.dart';
+import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/providers/slowmode/immunity_provider.dart';
 import 'package:fluxer_app/features/chat/providers/slowmode/slowmode_tracker.dart';
 import 'package:fluxer_app/features/chat/providers/upload/cloud_upload_controller.dart';
 import 'package:fluxer_app/features/chat/utils/composer/slowmode_utils.dart';
 import 'package:fluxer_app/features/chat/utils/composer/upload_file.dart';
 import 'package:fluxer_app/features/chat/utils/messages/client_nonce.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart' show isFluxerMeshSupported;
 
 class ShareMediaSender {
   const ShareMediaSender({required this.ref});
 
   final WidgetRef ref;
+
+  bool get _meshOnly => isFluxerMeshSupported && MeshConfig.isConfigured;
 
   Future<int> send({
     required List<String> channelIds,
@@ -70,6 +76,33 @@ class ShareMediaSender {
       }
       final DateTime sendStartedAt = DateTime.now();
       try {
+        if (_meshOnly) {
+          final bool sent = await ref
+              .read(chatViewModelProvider.notifier)
+              .sendShareMediaMessage(
+                channelId: channelId,
+                outgoingText: outgoingText,
+                pendingAttachments: const <PendingAttachment>[],
+                uploadNotifier: ref
+                    .read(
+                      cloudUploadControllerProvider(
+                        readAccountUserId(ref),
+                        channelId,
+                      ).notifier,
+                    ),
+              );
+          if (!sent) {
+            _handleSendError(
+              channelId,
+              StateError('Mesh share text send failed'),
+              StackTrace.current,
+            );
+            continue;
+          }
+          successCount++;
+          await _recordSendIfNeeded(channelId, DateTime.now(), sendStartedAt);
+          continue;
+        }
         final Message sent = await ref
             .read(messageRepositoryProvider)
             .sendMessage(
@@ -154,6 +187,29 @@ class ShareMediaSender {
       final claimed = uploadNotifier.claimForMessage(clientNonce);
       if (claimed.isEmpty) {
         return false;
+      }
+
+      if (_meshOnly) {
+        final DateTime sendStartedAt = DateTime.now();
+        final bool sent = await ref
+            .read(chatViewModelProvider.notifier)
+            .sendShareMediaMessage(
+              channelId: channelId,
+              outgoingText: outgoingText,
+              pendingAttachments: claimed,
+              uploadNotifier: uploadNotifier,
+            );
+        if (!sent) {
+          uploadNotifier.cancelMessageUpload(clientNonce);
+          _handleSendError(
+            channelId,
+            StateError('Mesh share media send failed'),
+            StackTrace.current,
+          );
+          return false;
+        }
+        await _recordSendIfNeeded(channelId, DateTime.now(), sendStartedAt);
+        return true;
       }
 
       final prepared = await uploadNotifier.prepareSessionForSend(

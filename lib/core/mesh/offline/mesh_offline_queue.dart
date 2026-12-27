@@ -195,8 +195,7 @@ class MeshOfflineQueueStore {
           kMeshOfflineMaxMessagesPerChannel) {
         return _result(items, MeshOfflineQueueFailure.channelLimitExceeded);
       }
-      final int nextTotal =
-          _totalBytes(items) + message.sizeBytes + message.attachmentBytes;
+      final int nextTotal = _totalBytes(items) + message.sizeBytes;
       if (nextTotal > kMeshOfflineGlobalQuotaBytes) {
         return _result(items, MeshOfflineQueueFailure.quotaExceeded);
       }
@@ -230,11 +229,7 @@ class MeshOfflineQueueStore {
         attachmentBytes: attachmentBytes,
       );
       final int nextTotal =
-          _totalBytes(items) -
-          current.sizeBytes -
-          current.attachmentBytes +
-          next.sizeBytes +
-          next.attachmentBytes;
+          _totalBytes(items) - current.sizeBytes + next.sizeBytes;
       if (nextTotal > kMeshOfflineGlobalQuotaBytes) {
         return _result(items, MeshOfflineQueueFailure.quotaExceeded);
       }
@@ -394,7 +389,7 @@ class MeshOfflineQueueStore {
   static int _totalBytes(List<MeshOfflineQueuedMessage> items) {
     int total = 0;
     for (final MeshOfflineQueuedMessage item in items) {
-      total += item.sizeBytes + item.attachmentBytes;
+      total += item.sizeBytes;
     }
     return total;
   }

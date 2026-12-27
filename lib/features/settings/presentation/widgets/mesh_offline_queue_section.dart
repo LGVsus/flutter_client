@@ -7,6 +7,7 @@ import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
+import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/ui/bottom_sheet/fluxer_bottom_sheet.dart';
 import 'package:fluxer_app/features/ui/button/fluxer_button.dart';
@@ -169,6 +170,12 @@ class _MeshOfflineQueueSectionState
           ),
         );
     if (ok) {
+      await ref
+          .read(chatViewModelProvider.notifier)
+          .updateQueuedMeshMessageContent(
+            messageId: item.messageId,
+            content: updated,
+          );
       await _load();
     }
     if (mounted) {
@@ -271,9 +278,7 @@ class _MeshOfflineQueueSectionState
       final String channelName =
           _channelNames[item.channelId] ?? '#${item.channelId}';
       final int count = loaded.messageCountForChannel(item.channelId);
-      final String size =
-          formatAttachmentByteSize(item.sizeBytes + item.attachmentBytes) ??
-          '0 B';
+      final String size = formatAttachmentByteSize(item.sizeBytes) ?? '0 B';
       children.add(
         FluxerSettingsConfigureRow(
           title: _titleFor(l10n, item),

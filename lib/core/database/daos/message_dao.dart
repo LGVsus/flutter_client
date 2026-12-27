@@ -642,6 +642,48 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
     )..where((m) => m.channelId.equals(channelId) & m.id.isIn(ids))).go();
   }
 
+  Future<void> markQueuedMessagesDelivered(Iterable<String> ids) {
+    final List<String> messageIds = ids.toList(growable: false);
+    if (messageIds.isEmpty) {
+      return Future.value();
+    }
+    return (update(messages)..where(
+          (m) =>
+              m.id.isIn(messageIds) &
+              m.deliveryState.equals(MessageDeliveryState.queued.index),
+        ))
+        .write(
+          MessagesCompanion(
+            deliveryState: Value(MessageDeliveryState.sent.index),
+          ),
+        );
+  }
+
+  Future<void> deleteQueuedMessages(Iterable<String> ids) {
+    final List<String> messageIds = ids.toList(growable: false);
+    if (messageIds.isEmpty) {
+      return Future.value();
+    }
+    return (delete(messages)..where(
+          (m) =>
+              m.id.isIn(messageIds) &
+              m.deliveryState.equals(MessageDeliveryState.queued.index),
+        ))
+        .go();
+  }
+
+  Future<void> updateQueuedMessageContent({
+    required String messageId,
+    required String content,
+  }) {
+    return (update(messages)..where(
+          (m) =>
+              m.id.equals(messageId) &
+              m.deliveryState.equals(MessageDeliveryState.queued.index),
+        ))
+        .write(MessagesCompanion(content: Value(content)));
+  }
+
   // Drops tail rows deleted on the server while offline: https://feedback.fluxer.com/p/1863
   Future<void> deleteServerMessagesBetween(
     String channelId, {
@@ -760,6 +802,7 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
                 (m) =>
                     m.channelId.equals(channelId) &
                     m.id.cast<int>().isSmallerThanValue(cutoff) &
+                    m.deliveryState.equals(MessageDeliveryState.sent.index) &
                     (preserve.isEmpty
                         ? const Constant(true)
                         : m.id.isNotIn(preserve)),

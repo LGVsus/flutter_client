@@ -208,10 +208,7 @@ class Outbox {
         .replaceOptimisticWithDelivered(
           messages: state.messages,
           optimisticId: optimisticIndex == -1 ? null : optimisticMessageId,
-          delivered: sent.copyWith(
-            deliveryState: MessageDeliveryState.sent,
-            sendError: null,
-          ),
+          delivered: sent.copyWith(sendError: null),
         );
     _ctx.reads.followLiveTailAppend(nextMessages);
     state = state.copyWith(
@@ -332,6 +329,23 @@ class Outbox {
     }
     state = state.copyWith(
       write: (messages: next, origin: MessagesOrigin.localMutation),
+    );
+  }
+
+  void markLocalMessageDelivered(String messageId) {
+    final int index = state.messages.indexWhere(
+      (Message message) =>
+          message.id == messageId && message.isQueued,
+    );
+    if (index == -1) {
+      return;
+    }
+    final List<Message> nextMessages = List<Message>.of(state.messages);
+    nextMessages[index] = nextMessages[index].copyWith(
+      deliveryState: MessageDeliveryState.sent,
+    );
+    state = state.copyWith(
+      write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
     );
   }
 
@@ -648,6 +662,18 @@ class Outbox {
         sendError: null,
       );
       persistLocalSend(trackedNonce);
+    }
+    if (_ctx.sender.isMeshOnly) {
+      if (message.attachments.isNotEmpty) {
+        _ctx.sender.handleSendFailure(
+          message.id,
+          StateError('Attachment upload session is no longer available'),
+        );
+        _ctx.sender.recordLocalSendFailure(message);
+        return;
+      }
+      await _ctx.sender.retryMeshLocalMessage(message, options);
+      return;
     }
     final ForwardSource? forward = options?.forward;
     try {

@@ -50,6 +50,15 @@ typedef MeshChatFallbackRangeDownload = Future<Uint8List?> Function(
   int offset,
   int length,
 );
+typedef MeshOfflineRecipientResolver =
+    Future<List<String>> Function(String channelId);
+typedef MeshOfflineMessageRemovedHandler =
+    Future<void> Function(
+      List<MeshOfflineQueuedMessage> messages,
+      MeshOfflineQueueRemovalReason reason,
+    );
+
+enum MeshOfflineQueueRemovalReason { delivered, expired, deleted }
 
 @immutable
 class MeshChatAttachmentState {
@@ -127,6 +136,8 @@ class MeshRuntime {
   Timer? _seederRefreshTimer;
   Future<void> Function(List<MeshOpenedInboxMessage> messages)?
   _inboxMessageHandler;
+  MeshOfflineRecipientResolver? _offlineRecipientResolver;
+  MeshOfflineMessageRemovedHandler? _offlineMessageRemovedHandler;
   int _generation = 0;
   bool _disposed = false;
   bool _nodeInitialized = false;
@@ -402,6 +413,16 @@ class MeshRuntime {
     );
   }
 
+  void setOfflineRecipientResolver(MeshOfflineRecipientResolver? resolver) {
+    _offlineRecipientResolver = resolver;
+  }
+
+  void setOfflineMessageRemovedHandler(
+    MeshOfflineMessageRemovedHandler? handler,
+  ) {
+    _offlineMessageRemovedHandler = handler;
+  }
+
   Future<MeshOfflineQueueMutationResult> removeOfflineMessage(
     String messageId,
   ) async {
@@ -412,8 +433,22 @@ class MeshRuntime {
         failure: MeshOfflineQueueFailure.notFound,
       );
     }
-    final MeshOfflineQueueMutationResult result = await _offlineQueueFor(userId)
-        .removeMessage(messageId);
+    final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
+    final MeshOfflineQueueSnapshot before = await queue.load();
+    final MeshOfflineQueuedMessage? existing = before.items
+        .where(
+          (MeshOfflineQueuedMessage item) => item.messageId == messageId,
+        )
+        .firstOrNull;
+    final MeshOfflineQueueMutationResult result = await queue.removeMessage(
+      messageId,
+    );
+    if (result.ok && existing != null) {
+      await _notifyOfflineMessagesRemoved(
+        <MeshOfflineQueuedMessage>[existing],
+        MeshOfflineQueueRemovalReason.deleted,
+      );
+    }
     _notifyMeshStorageChanged();
     return result;
   }
@@ -444,6 +479,9 @@ class MeshRuntime {
     );
     final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
     final MeshOfflineQueueSnapshot before = await queue.load();
+    final bool hasOtherRecipients = recipients.any(
+      (String id) => id.trim().isNotEmpty && id.trim() != userId,
+    );
     final MeshOfflineQueuedMessage? existing = before.items
         .where(
           (MeshOfflineQueuedMessage item) =>
@@ -460,7 +498,7 @@ class MeshRuntime {
         throw MeshOfflineQueueException(updated.failure!);
       }
     }
-    if (_canSendInbox()) {
+    if (hasOtherRecipients && _canSendInbox()) {
       try {
         final MeshInboxSentMessage sent = await sendMeshInboxMessage(
           spaceId: spaceId,
@@ -533,26 +571,39 @@ class MeshRuntime {
     }
     final DateTime now = DateTime.now().toUtc();
     bool changed = false;
+    final List<MeshOfflineQueuedMessage> delivered =
+        <MeshOfflineQueuedMessage>[];
+    final List<MeshOfflineQueuedMessage> expired =
+        <MeshOfflineQueuedMessage>[];
     for (final MeshOfflineQueuedMessage item in snapshot.items) {
       if (!_isCurrent(generation)) {
         break;
       }
       if (item.isExpired(now)) {
         await queue.removeMessage(item.messageId);
+        expired.add(item);
         changed = true;
+        continue;
+      }
+      final List<String> recipients = await _offlineRecipientsFor(
+        item,
+        userId,
+      );
+      if (recipients.isEmpty) {
         continue;
       }
       try {
         await sendMeshInboxMessage(
           spaceId: item.spaceId,
           channelId: item.channelId,
-          recipientUserIds: _meshRecipientsForUser(item.recipientUserIds, userId),
+          recipientUserIds: _meshRecipientsForUser(recipients, userId),
           bodyJson: item.bodyJson,
           kind: item.kind,
           messageId: item.messageId,
           ttlMs: item.remainingTtlMs(now),
         );
         await queue.removeMessage(item.messageId);
+        delivered.add(item);
         changed = true;
       } on PlatformException catch (error) {
         if (!_shouldQueueInboxFailure(error.code)) {
@@ -567,11 +618,75 @@ class MeshRuntime {
         continue;
       }
     }
+    if (delivered.isNotEmpty) {
+      await _notifyOfflineMessagesRemoved(
+        delivered,
+        MeshOfflineQueueRemovalReason.delivered,
+      );
+    }
+    if (expired.isNotEmpty) {
+      await _notifyOfflineMessagesRemoved(
+        expired,
+        MeshOfflineQueueRemovalReason.expired,
+      );
+    }
     if (changed) {
       _notifyMeshStorageChanged();
     }
     snapshot = await queue.load();
     return snapshot.items.length;
+  }
+
+  Future<List<String>> _offlineRecipientsFor(
+    MeshOfflineQueuedMessage item,
+    String userId,
+  ) async {
+    final List<String> stored = item.recipientUserIds
+        .map((String id) => id.trim())
+        .where((String id) => id.isNotEmpty && id != userId)
+        .toList(growable: false);
+    if (stored.isNotEmpty) {
+      return stored;
+    }
+    final MeshOfflineRecipientResolver? resolver = _offlineRecipientResolver;
+    if (resolver == null) {
+      return const <String>[];
+    }
+    try {
+      final List<String> resolved = await resolver(item.channelId);
+      return resolved
+          .map((String id) => id.trim())
+          .where((String id) => id.isNotEmpty && id != userId)
+          .toList(growable: false);
+    } on Object catch (error) {
+      _warn(
+        'Offline recipient resolve failed channel=${item.channelId}: '
+        '${_describeError(error)}',
+      );
+      return const <String>[];
+    }
+  }
+
+  Future<void> _notifyOfflineMessagesRemoved(
+    List<MeshOfflineQueuedMessage> messages,
+    MeshOfflineQueueRemovalReason reason,
+  ) async {
+    final MeshOfflineMessageRemovedHandler? handler =
+        _offlineMessageRemovedHandler;
+    if (handler == null || messages.isEmpty) {
+      return;
+    }
+    try {
+      await handler(
+        List<MeshOfflineQueuedMessage>.unmodifiable(messages),
+        reason,
+      );
+    } on Object catch (error) {
+      _warn(
+        'Offline message state handler failed (${reason.name}): '
+        '${_describeError(error)}',
+      );
+    }
   }
 
   bool _canSendInbox() =>
@@ -3071,6 +3186,8 @@ class MeshRuntime {
     _cancelBackgroundTimer();
     _cancelInboxPolling();
     _inboxMessageHandler = null;
+    _offlineRecipientResolver = null;
+    _offlineMessageRemovedHandler = null;
     unawaited(_disposeContentPlane());
     status.dispose();
     transfers.dispose();

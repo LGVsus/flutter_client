@@ -1,7 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
+import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
@@ -22,6 +26,8 @@ final Provider<MeshInboxReceiver> meshInboxReceiverProvider =
 class MeshInboxReceiver {
   MeshInboxReceiver(this._ref) : _runtime = _ref.read(meshRuntimeProvider) {
     _runtime.setInboxMessageHandler(_handleInboxMessages);
+    _runtime.setOfflineRecipientResolver(_resolveOfflineRecipients);
+    _runtime.setOfflineMessageRemovedHandler(_handleOfflineMessagesRemoved);
   }
 
   final Ref _ref;
@@ -34,6 +40,56 @@ class MeshInboxReceiver {
     }
     _disposed = true;
     _runtime.setInboxMessageHandler(null);
+    _runtime.setOfflineRecipientResolver(null);
+    _runtime.setOfflineMessageRemovedHandler(null);
+  }
+
+  Future<List<String>> _resolveOfflineRecipients(String channelId) async {
+    final String? userId = _ref.read(currentUserIdProvider);
+    if (userId == null || userId.trim().isEmpty) {
+      return const <String>[];
+    }
+    return resolveMeshRecipientUserIds(
+      _ref.read(fluxerDatabaseProvider),
+      channelId: channelId,
+      currentUserId: userId,
+    );
+  }
+
+  Future<void> _handleOfflineMessagesRemoved(
+    List<MeshOfflineQueuedMessage> messages,
+    MeshOfflineQueueRemovalReason reason,
+  ) async {
+    if (_disposed || messages.isEmpty) {
+      return;
+    }
+    final List<String> ids = <String>[
+      for (final MeshOfflineQueuedMessage message in messages)
+        message.messageId,
+    ];
+    final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
+    final db.MessageDao messageDao = database.messageDao;
+    if (reason == MeshOfflineQueueRemovalReason.delivered) {
+      await messageDao.markQueuedMessagesDelivered(ids);
+    } else {
+      await messageDao.deleteQueuedMessages(ids);
+    }
+    if (_disposed) {
+      return;
+    }
+    final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
+    if (reason == MeshOfflineQueueRemovalReason.delivered) {
+      for (final String id in ids) {
+        chat.markLocalMessageDelivered(id);
+      }
+      return;
+    }
+    final String activeChannelId = _ref.read(chatViewModelProvider).channelId;
+    for (final MeshOfflineQueuedMessage message in messages) {
+      if (message.channelId == activeChannelId) {
+        chat.removeLocalMessage(message.channelId, message.messageId);
+      }
+    }
   }
 
   Future<void> _handleInboxMessages(

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -31,6 +32,7 @@ import 'package:fluxer_app/features/chat/utils/attachments/file_upload_validator
 import 'package:fluxer_app/features/chat/utils/attachments/filename_utils.dart';
 import 'package:fluxer_app/features/chat/utils/composer/upload_file.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:path/path.dart' as path_lib;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -138,7 +140,10 @@ class CloudUploadController extends _$CloudUploadController {
       ...state.items,
       ...created,
     ]);
+    final bool deferUploadsForMesh =
+        isFluxerMeshSupported && MeshConfig.isConfigured;
     if (directUploads &&
+        !deferUploadsForMesh &&
         ref.read(advancedPreferencesProvider).preuploadMessageAttachments) {
       for (final PendingAttachment attachment in created) {
         unawaited(_startUpload(attachment));
@@ -368,6 +373,14 @@ class CloudUploadController extends _$CloudUploadController {
       return PreparedAttachments.empty;
     }
     if (favoriteMemePayload) {
+      return PreparedAttachments(
+        attachmentMetadata: _mapApi(session.attachments),
+        attachmentFiles: session.attachments
+            .map((PendingAttachment e) => e.file)
+            .toList(),
+      );
+    }
+    if (isFluxerMeshSupported && MeshConfig.isConfigured) {
       return PreparedAttachments(
         attachmentMetadata: _mapApi(session.attachments),
         attachmentFiles: session.attachments

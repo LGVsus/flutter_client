@@ -158,7 +158,8 @@ bool isLocalOnlyMessage(Message message) =>
     message.isClientSystemMessage ||
     message.isLocalStageLine ||
     message.deliveryState == MessageDeliveryState.sending ||
-    message.deliveryState == MessageDeliveryState.failed;
+    message.deliveryState == MessageDeliveryState.failed ||
+    message.deliveryState == MessageDeliveryState.queued;
 
 bool isLocalSendPlaceholder(Message message) =>
     message.deliveryState == MessageDeliveryState.sending ||

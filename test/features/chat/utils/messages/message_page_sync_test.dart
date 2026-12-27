@@ -203,6 +203,37 @@ void main() {
     expect(actual.any((Message m) => m.id == failedId), isTrue);
   });
 
+  test('preserves queued mesh messages not in network page', () {
+    final List<Message> current = [
+      _message(idA),
+      _message(idD, deliveryState: MessageDeliveryState.queued),
+    ];
+    final List<Message> networkPage = [_message(idA)];
+    final List<Message> actual = reconcileMessagesWithNetworkPage(
+      current: current,
+      networkPage: networkPage,
+      syncBaselineOldestId: idA,
+    );
+    expect(actual.any((Message m) => m.id == idD), isTrue);
+    expect(
+      newestServerBackedMessageId(current),
+      idA,
+    );
+  });
+
+  test('preserves queued mesh messages on empty latest page', () {
+    final List<Message> current = [
+      _message(idA),
+      _message(idD, deliveryState: MessageDeliveryState.queued),
+    ];
+    final List<Message> actual = reconcileMessagesWithNetworkPage(
+      current: current,
+      networkPage: const <Message>[],
+      isLatestPage: true,
+    );
+    expect(actual.map((Message m) => m.id), <String>[idD]);
+  });
+
   test('preserves client system messages not in network page', () {
     final Message clientSystem = createClientSystemMessage(
       channelId: 'channel-1',

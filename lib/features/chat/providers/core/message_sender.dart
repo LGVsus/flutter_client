@@ -17,6 +17,7 @@ import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/permissions/channel_effective_permissions.dart';
 import 'package:fluxer_app/core/permissions/channel_permission_cache_provider.dart';
 import 'package:fluxer_app/core/permissions/permission.dart';
@@ -112,6 +113,10 @@ class MessageSender {
 
   bool _pendingMeshBackgroundPrompt = false;
 
+  bool get _meshOnly => isFluxerMeshSupported && MeshConfig.isConfigured;
+
+  bool get isMeshOnly => _meshOnly;
+
   Future<void> sendMessage({
     String? text,
     bool tts = false,
@@ -139,6 +144,115 @@ class MessageSender {
 
   Future<void> sendStandaloneMessage(String content) =>
       _sendContent(content.trim(), clearMessageText: false);
+
+  Future<void> retryMeshLocalMessage(
+    Message message,
+    RetrySendOptions? options,
+  ) async {
+    final String? clientNonce = message.clientNonce;
+    if (clientNonce == null) {
+      return;
+    }
+    final bool handled = await _trySendMeshMessage(
+      channelId: message.channelId,
+      outgoingText: message.content,
+      replyToId: message.replyToId,
+      clientNonce: clientNonce,
+      optimisticMessageId: message.id,
+      stickerIds: message.stickers.map((MessageSticker s) => s.id).toList(),
+      favoriteMemeId: options?.favoriteMemeId,
+      favoriteItemId: options?.favoriteItemId,
+      messageFlags: message.flags,
+      tts: options?.tts ?? false,
+      poll: options?.poll,
+      pendingAttachments: const <PendingAttachment>[],
+      uploadNotifier: null,
+      guildIdHint: null,
+    );
+    if (handled) {
+      return;
+    }
+    final Message? local = _ctx.outbox.localSends[clientNonce];
+    if (local != null) {
+      _failLocalSend(local, StateError('Message type not supported by Mesh'));
+    }
+  }
+
+  Future<bool> sendShareMediaMessage({
+    required String channelId,
+    required String outgoingText,
+    required List<PendingAttachment> pendingAttachments,
+    required CloudUploadController uploadNotifier,
+  }) async {
+    if (!_meshOnly ||
+        (pendingAttachments.isEmpty && outgoingText.trim().isEmpty)) {
+      return false;
+    }
+    final String? currentUserId = ref.read(currentUserIdProvider);
+    if (currentUserId == null) {
+      return false;
+    }
+    final db.User? currentUser = await ref
+        .read(fluxerDatabaseProvider)
+        .userDao
+        .getUserById(currentUserId);
+    if (currentUser == null) {
+      return false;
+    }
+    final bool hasGlobalName =
+        currentUser.globalName?.trim().isNotEmpty ?? false;
+    final String authorName = hasGlobalName
+        ? currentUser.globalName!
+        : currentUser.username;
+    final String clientNonce = clientNonceGenerator.next();
+    final bool hasAttachments = pendingAttachments.isNotEmpty;
+    final Message optimisticMessage = _buildOptimisticMessage(
+      channelId: channelId,
+      content: outgoingText,
+      replyToId: null,
+      stickerIds: const <String>[],
+      currentUserId: currentUserId,
+      authorName: authorName,
+      authorAvatar: currentUser.avatar,
+      authorAvatarColor: currentUser.avatarColor,
+      authorIsBot: currentUser.bot,
+      authorIsSystem: currentUser.system,
+      clientNonce: clientNonce,
+      attachments: hasAttachments
+          ? buildUploadingPlaceholderAttachments(
+              claimed: pendingAttachments,
+              labelForMultiple: ref
+                  .read(appLocalizationsProvider)
+                  .chatUploadingAttachmentsSummary,
+            )
+          : const <Attachment>[],
+    );
+    _ctx.outbox.trackLocalSend(optimisticMessage);
+    final bool completed = await _trySendMeshMessage(
+      channelId: channelId,
+      outgoingText: outgoingText,
+      replyToId: null,
+      clientNonce: clientNonce,
+      optimisticMessageId: optimisticMessage.id,
+      stickerIds: const <String>[],
+      favoriteMemeId: null,
+      favoriteItemId: null,
+      messageFlags: null,
+      tts: false,
+      poll: null,
+      pendingAttachments: pendingAttachments,
+      uploadNotifier: hasAttachments ? uploadNotifier : null,
+      guildIdHint: null,
+      returnFalseOnFailure: true,
+    );
+    if (!completed) {
+      _ctx.outbox.untrackLocalSend(clientNonce);
+      if (hasAttachments) {
+        uploadNotifier.removeMessageUpload(clientNonce);
+      }
+    }
+    return completed;
+  }
 
   Future<void> sendPoll({
     required String channelId,
@@ -168,6 +282,10 @@ class MessageSender {
     List<int>? embedIndices,
     String? comment,
   }) async {
+    if (_meshOnly) {
+      _showUnexpectedSendError();
+      return;
+    }
     final ForwardSource source = ForwardSource(
       channelId: sourceChannelId,
       messageId: sourceMessageId,
@@ -1018,6 +1136,15 @@ class MessageSender {
     )) {
       return;
     }
+    if (_meshOnly) {
+      final Message? local = _ctx.outbox.localSends[clientNonce];
+      if (local != null) {
+        _failLocalSend(local, StateError('Message type not supported by Mesh'));
+      } else {
+        _showUnexpectedSendError();
+      }
+      return;
+    }
     final DateTime sendStartedAt = DateTime.now();
     try {
       final Message sent = await sendWithRateLimitRetry(
@@ -1123,6 +1250,7 @@ class MessageSender {
     required List<PendingAttachment> pendingAttachments,
     required CloudUploadController? uploadNotifier,
     String? guildIdHint,
+    bool returnFalseOnFailure = false,
   }) async {
     if (!isFluxerMeshSupported ||
         !MeshConfig.isConfigured ||
@@ -1151,14 +1279,12 @@ class MessageSender {
       if (currentUser == null) {
         return false;
       }
-      final List<String> recipientUserIds = await _meshRecipientUserIds(
-        database,
-        channelId,
-        currentUserId,
-      );
-      if (recipientUserIds.isEmpty) {
-        return false;
-      }
+      final List<String> recipientUserIds =
+          await resolveMeshRecipientUserIds(
+            database,
+            channelId: channelId,
+            currentUserId: currentUserId,
+          );
       String guildId = guildIdHint ?? '';
       if (guildId.isEmpty) {
         guildId =
@@ -1228,10 +1354,10 @@ class MessageSender {
               error,
               stackTrace,
             );
-            return false;
+            rethrow;
           }
           if (descriptor == null) {
-            return false;
+            throw StateError('Mesh attachment seed returned no descriptor');
           }
           attachmentBytes += descriptor.size;
           meshAttachments.add(
@@ -1277,9 +1403,21 @@ class MessageSender {
         messageId: clientNonce,
         attachmentBytes: attachmentBytes,
       );
-      final Message? local =
+      Message? local =
           _ctx.outbox.inFlightOptimisticMessages[clientNonce] ??
-          _ctx.outbox.localSends[clientNonce];
+          _ctx.outbox.localSends[clientNonce] ??
+          state.messages
+              .where((Message message) => message.id == clientNonce)
+              .firstOrNull;
+      if (local == null) {
+        final db.Message? stored = await database.messageDao.getMessage(
+          channelId,
+          clientNonce,
+        );
+        if (stored != null) {
+          local = Message.fromRow(stored);
+        }
+      }
       if (local == null) {
         talker.warning(
           '[ChatViewModel] mesh send lost local state messageId=$clientNonce',
@@ -1292,7 +1430,9 @@ class MessageSender {
       }
       final Message delivered = local.copyWith(
         attachments: hasAttachments ? meshAttachments : local.attachments,
-        deliveryState: MessageDeliveryState.sent,
+        deliveryState: sent == null
+            ? MessageDeliveryState.queued
+            : MessageDeliveryState.sent,
         sendError: null,
       );
       _ctx.outbox.retrySendOptions.remove(optimisticMessageId);
@@ -1342,6 +1482,9 @@ class MessageSender {
         error,
         st,
       );
+      if (returnFalseOnFailure) {
+        return false;
+      }
       if (error is MeshOfflineQueueException &&
           (error.failure == MeshOfflineQueueFailure.quotaExceeded ||
               error.failure == MeshOfflineQueueFailure.channelLimitExceeded)) {
@@ -1472,50 +1615,6 @@ class MessageSender {
     }
   }
 
-  Future<List<String>> _meshRecipientUserIds(
-    db.FluxerDatabase database,
-    String channelId,
-    String currentUserId,
-  ) async {
-    final db.DmChannel? dm = await database.dmChannelDao.getDmChannelById(
-      channelId,
-    );
-    if (dm != null) {
-      final Set<String> recipients = <String>{dm.recipientId};
-      try {
-        final Object? decoded = jsonDecode(dm.recipientIds);
-        if (decoded is List<Object?>) {
-          for (final Object? item in decoded) {
-            if (item is String) {
-              recipients.add(item);
-            }
-          }
-        }
-      } on Object {
-        // Keep the primary recipient when stored JSON is malformed.
-      }
-      return recipients
-          .where((String id) => id.isNotEmpty && id != currentUserId)
-          .toList(growable: false);
-    }
-    final db.Channel? channel = await database.channelDao.getChannelById(
-      channelId,
-    );
-    final String guildId = channel?.guildId ?? '';
-    if (guildId.isEmpty) {
-      return const <String>[];
-    }
-    final List<db.Member> members = await database.memberDao.getMembers(
-      guildId,
-    );
-    final Set<String> recipients = <String>{
-      for (final db.Member member in members)
-        if (member.userId.isNotEmpty && member.userId != currentUserId)
-          member.userId,
-    };
-    return recipients.toList(growable: false);
-  }
-
   final Map<String, Future<void>> _orderedAttachmentSends =
       <String, Future<void>>{};
 
@@ -1600,6 +1699,15 @@ class MessageSender {
             uploadNotifier: uploadNotifier,
             guildIdHint: null,
           )) {
+        return;
+      }
+      if (_meshOnly) {
+        handleSendFailure(
+          optimisticMessageId,
+          StateError('Attachment message not supported by Mesh'),
+        );
+        _parkFailedLocalSend(optimisticMessageId, clientNonce);
+        _showUnexpectedSendError();
         return;
       }
       final prepared = await uploadNotifier.prepareSessionForSend(
