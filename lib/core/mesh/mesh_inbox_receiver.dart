@@ -45,7 +45,7 @@ class MeshInboxReceiver {
   }
 
   Future<List<String>> _resolveOfflineRecipients(String channelId) async {
-    final String? userId = _ref.read(currentUserIdProvider);
+    final String? userId = accountUserIdOrNull(_ref);
     if (userId == null || userId.trim().isEmpty) {
       return const <String>[];
     }
@@ -68,7 +68,7 @@ class MeshInboxReceiver {
         message.messageId,
     ];
     final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
-    final db.MessageDao messageDao = database.messageDao;
+    final messageDao = database.messageDao;
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
       await messageDao.markQueuedMessagesDelivered(ids);
     } else {
