@@ -11,7 +11,9 @@ const List<AuditLogActionType> _threadActions = <AuditLogActionType>[
 void main() {
   test('thread actions are filterable', () {
     expect(
-      GuildAuditLogConstants.filterableActions.where(_threadActions.contains),
+      GuildAuditLogConstants.filterableActions(
+        soundboardEnabled: false,
+      ).where(_threadActions.contains),
       _threadActions,
     );
   });
