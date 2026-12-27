@@ -210,6 +210,40 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                                             "visible must be a boolean",
                                         ),
                             )
+                        "configureInbox" -> {
+                            controller.configureInbox(
+                                apiBaseUrl = args.requireString("api_base_url"),
+                                authToken = args.requireString("auth_token"),
+                            )
+                            true
+                        }
+                        "registerInboxDevice" -> controller.registerInboxDevice()
+                        "listInboxDevices" -> controller.listOwnInboxDevices()
+                        "revokeInboxDevice" ->
+                            controller.revokeInboxDevice(args.requireString("node_id"))
+                        "sendInboxMessage" ->
+                            controller.sendInboxMessage(
+                                spaceId = args.requireString("space_id"),
+                                channelId = args.requireString("channel_id"),
+                                recipientUserIds =
+                                    args.optionalStringList("recipient_user_ids")
+                                        ?: throw MeshCallException(
+                                            "invalid_args",
+                                            "recipient_user_ids is required",
+                                        ),
+                                kind = args.optionalString("kind") ?: "message",
+                                bodyJson = args.requireText("body_json"),
+                                messageId = args.optionalString("message_id"),
+                                ttlMs = args.optionalLong("ttl_ms"),
+                            )
+                        "pullInbox" -> controller.pullInbox(args.optionalInt("limit"))
+                        "openInboxEnvelope" ->
+                            controller.openInboxEnvelope(args.requireText("envelope"))
+                        "ackInbox" ->
+                            controller.ackInbox(
+                                senderNodeId = args.requireString("sender_node_id"),
+                                messageId = args.requireString("message_id"),
+                            )
                         else -> throw MeshCallException("method_not_found", "Unknown mesh method")
                     }
                 val codecSafeValue = if (value is Unit) null else value
@@ -356,6 +390,14 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "miniSync",
                 "requeueOutbox",
                 "retryInbox",
+                "configureInbox",
+                "registerInboxDevice",
+                "listInboxDevices",
+                "revokeInboxDevice",
+                "sendInboxMessage",
+                "pullInbox",
+                "openInboxEnvelope",
+                "ackInbox",
                 "transferStats",
                 "setTrafficVisibility",
             )

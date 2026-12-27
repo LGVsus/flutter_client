@@ -8,6 +8,7 @@ import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/mesh_download_warning.dart';
 import 'package:fluxer_app/features/ui/spinner/fluxer_loading_spinner.dart';
 import 'package:fluxer_app/features/ui/toast/fluxer_toast.dart';
 import 'package:fluxer_app/features/ui/toast/toast_provider.dart';
@@ -310,6 +311,7 @@ class MeshImageDownloadOverlay extends ConsumerStatefulWidget {
     this.fallbackUrl,
     this.fallbackFilename,
     this.onDownloaded,
+    this.downloadedChildBuilder,
     super.key,
   });
 
@@ -318,6 +320,8 @@ class MeshImageDownloadOverlay extends ConsumerStatefulWidget {
   final String? fallbackUrl;
   final String? fallbackFilename;
   final VoidCallback? onDownloaded;
+  final Widget Function(BuildContext context, String? localPath)?
+  downloadedChildBuilder;
   final Widget child;
 
   @override
@@ -425,7 +429,11 @@ class _MeshImageDownloadOverlayState
         return;
       }
       setState(() => _state = state);
-      if (!state.downloaded && !_autoTriggered && _isSmall && !_busy) {
+      if (!state.downloaded &&
+          !_autoTriggered &&
+          _isSmall &&
+          !_busy &&
+          isMeshDownloadWarningDismissed(context)) {
         _autoTriggered = true;
         unawaited(_download(manual: false));
       }
@@ -449,6 +457,12 @@ class _MeshImageDownloadOverlayState
   Future<void> _download({required bool manual}) async {
     final MeshChatDownloadLocator? mesh = widget.mesh;
     if (_busy || mesh == null) {
+      return;
+    }
+    if (!await confirmMeshDownloadWarning(context, background: !manual)) {
+      return;
+    }
+    if (!mounted || _busy) {
       return;
     }
     setState(() {
@@ -516,8 +530,12 @@ class _MeshImageDownloadOverlayState
     }
     final MeshRuntime runtime = ref.watch(meshRuntimeProvider);
     final MeshChatAttachmentState? state = _state;
-    if (!runtime.contentPlaneReady || state == null || state.downloaded) {
+    if (!runtime.contentPlaneReady || state == null) {
       return widget.child;
+    }
+    if (state.downloaded) {
+      return widget.downloadedChildBuilder?.call(context, state.localPath) ??
+          widget.child;
     }
     final FluxerLocalizations l10n = FluxerLocalizations.of(context);
     final bool autoDownloading = _busy && !_manualDownload;

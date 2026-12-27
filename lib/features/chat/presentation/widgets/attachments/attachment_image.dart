@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
@@ -91,7 +92,61 @@ class AttachmentImage extends ConsumerWidget {
     final List<Attachment> gallery = _buildGallery();
     final bool animate = attachment.isAnimated;
     final String effectiveUrl = attachmentEffectiveUrl(attachment);
-    final Widget image = Padding(
+    final Widget image = _buildImageFrame(
+      context,
+      hdrDisplayMode: hdrDisplayMode,
+      displaySize: displaySize,
+      gallery: gallery,
+      animate: animate,
+      effectiveUrl: effectiveUrl,
+      localPath: null,
+    );
+    final Widget withMesh = mesh == null
+        ? image
+        : MeshImageDownloadOverlay(
+            mesh: mesh,
+            sizeBytes: attachment.size,
+            fallbackUrl: attachmentEffectiveDownloadUrl(
+              url: attachment.url,
+              isExpired: attachment.expired ?? false,
+              proxyUrl: attachment.proxyUrl,
+            ),
+            fallbackFilename: attachment.filename,
+            onDownloaded: gallery.isEmpty
+                ? null
+                : () => _openGallery(context, gallery),
+            downloadedChildBuilder: (BuildContext context, String? localPath) =>
+                _buildImageFrame(
+                  context,
+                  hdrDisplayMode: hdrDisplayMode,
+                  displaySize: displaySize,
+                  gallery: gallery,
+                  animate: animate,
+                  effectiveUrl: effectiveUrl,
+                  localPath: localPath,
+                ),
+            child: image,
+          );
+    if (!wrapWithSpoiler) {
+      return withMesh;
+    }
+    return SpoilerOverlay(
+      isSpoiler: attachment.isSpoiler,
+      initiallyRevealed: revealSpoiler,
+      child: withMesh,
+    );
+  }
+
+  Widget _buildImageFrame(
+    BuildContext context, {
+    required HdrDisplayMode hdrDisplayMode,
+    required Size displaySize,
+    required List<Attachment> gallery,
+    required bool animate,
+    required String effectiveUrl,
+    required String? localPath,
+  }) {
+    return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 3),
       child: MediaAltText(
         altText: attachment.description,
@@ -127,27 +182,14 @@ class AttachmentImage extends ConsumerWidget {
                             ? null
                             : () => _openGallery(context, gallery),
                         child: SizedBox.expand(
-                          child: animate
-                              ? EmbedAnimatedImage(
-                                  animatedUrl: animatedEmbedImageUrl(
-                                    effectiveUrl,
-                                  ),
-                                  staticUrl: staticEmbedImageUrl(effectiveUrl),
-                                  placeholder: _buildImagePlaceholder(context),
-                                  errorPlaceholder:
-                                      const MediaLoadErrorPlaceholder(),
-                                )
-                              : _AttachmentStaticImage(
-                                  imageUrl: buildHdrAwareImageUrl(
-                                    url: effectiveUrl,
-                                    mode: hdrDisplayMode,
-                                    contentType: attachment.contentType,
-                                  ),
-                                  filename: attachment.filename,
-                                  contentType: attachment.contentType,
-                                  displaySize: displaySize,
-                                  placeholder: _buildImagePlaceholder(context),
-                                ),
+                          child: _buildImageVisual(
+                            context,
+                            hdrDisplayMode: hdrDisplayMode,
+                            animate: animate,
+                            effectiveUrl: effectiveUrl,
+                            displaySize: displaySize,
+                            localPath: localPath,
+                          ),
                         ),
                       ),
                     ),
@@ -186,29 +228,47 @@ class AttachmentImage extends ConsumerWidget {
         ),
       ),
     );
-    final Widget withMesh = mesh == null
-        ? image
-        : MeshImageDownloadOverlay(
-            mesh: mesh,
-            sizeBytes: attachment.size,
-            fallbackUrl: attachmentEffectiveDownloadUrl(
-              url: attachment.url,
-              isExpired: attachment.expired ?? false,
-              proxyUrl: attachment.proxyUrl,
-            ),
-            fallbackFilename: attachment.filename,
-            onDownloaded: gallery.isEmpty
-                ? null
-                : () => _openGallery(context, gallery),
-            child: image,
-          );
-    if (!wrapWithSpoiler) {
-      return withMesh;
+  }
+
+  Widget _buildImageVisual(
+    BuildContext context, {
+    required HdrDisplayMode hdrDisplayMode,
+    required bool animate,
+    required String effectiveUrl,
+    required Size displaySize,
+    required String? localPath,
+  }) {
+    if (localPath != null && localPath.isNotEmpty) {
+      return Image.file(
+        File(localPath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder:
+            (BuildContext context, Object error, StackTrace? stackTrace) =>
+                const MediaLoadErrorPlaceholder(),
+      );
     }
-    return SpoilerOverlay(
-      isSpoiler: attachment.isSpoiler,
-      initiallyRevealed: revealSpoiler,
-      child: withMesh,
+    if (effectiveUrl.trim().isEmpty) {
+      return _buildImagePlaceholder(context);
+    }
+    if (animate) {
+      return EmbedAnimatedImage(
+        animatedUrl: animatedEmbedImageUrl(effectiveUrl),
+        staticUrl: staticEmbedImageUrl(effectiveUrl),
+        placeholder: _buildImagePlaceholder(context),
+        errorPlaceholder: const MediaLoadErrorPlaceholder(),
+      );
+    }
+    return _AttachmentStaticImage(
+      imageUrl: buildHdrAwareImageUrl(
+        url: effectiveUrl,
+        mode: hdrDisplayMode,
+        contentType: attachment.contentType,
+      ),
+      filename: attachment.filename,
+      contentType: attachment.contentType,
+      displaySize: displaySize,
+      placeholder: _buildImagePlaceholder(context),
     );
   }
 

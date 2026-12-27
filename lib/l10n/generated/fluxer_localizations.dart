@@ -37810,6 +37810,11 @@ abstract class FluxerLocalizations {
   /// **'Mesh is out of sync'**
   String get meshSyncOutOfSync;
 
+  String get meshSyncOutOfSyncTitle => 'Mesh is out of sync';
+  String get meshSyncOutOfSyncDescription =>
+      'Some mesh data couldn\'t finish syncing. Retry now or wait; Fluxer will try again in the background.';
+  String get meshSyncRetryNow => 'Retry now';
+
   /// Tooltip summarizing the amount of mesh data sent and received for a user.
   ///
   /// In en, this message translates to:
@@ -37888,6 +37893,38 @@ abstract class FluxerLocalizations {
   /// **'Couldn\'t start background mesh seeding. Try again.'**
   String get meshBackgroundSyncEnableFailed;
 
+  String get meshWaitingTitle => 'Message waiting for Mesh recipients';
+
+  String get meshWaitingDescription =>
+      'No other Mesh device is connected right now, so this message is saved on this device and will be sent when a recipient comes online. Turn on background seeding to keep sharing while Fluxer is in the background.';
+
+  String get meshWaitingEnableBackground => 'Turn on background seeding';
+
+  String get meshWaitingQueuedToast =>
+      'Message queued until a Mesh device connects.';
+
+  String get meshOfflineTitle => 'Offline messages';
+  String get meshOfflineDescription =>
+      'Messages waiting on this device for someone connected to the mesh. The global limit is 3 KB and up to 50 messages per channel; at the limit you can\'t send until you delete or edit a queued message.';
+  String get meshOfflineUsageLabel => 'Space used';
+  String meshOfflineUsageValue(String used, String total) =>
+      '$used of $total';
+  String get meshOfflineEmpty => 'No offline messages are waiting.';
+  String get meshOfflineMessageFallback => 'Offline message';
+  String meshOfflineChannelCount(String channel, int count, int max) =>
+      '$channel · $count/$max messages';
+  String get meshOfflineEditTitle => 'Edit offline message';
+  String get meshOfflineEditHint => 'Message';
+  String get meshOfflineEditEmptyError => 'Message can\'t be empty.';
+  String get meshOfflineLoadFailed => 'Couldn\'t load offline messages.';
+  String get meshOfflineDeleteTitle => 'Delete offline message?';
+  String get meshOfflineDeleteBody =>
+      'This removes the queued message from this device. It won\'t be sent later.';
+  String get meshOfflineDeleted => 'Offline message deleted';
+  String get meshOfflineDeleteFailed => 'Couldn\'t delete the offline message.';
+  String get meshOfflineUpdated => 'Offline message updated';
+  String get meshOfflineUpdateFailed => 'Couldn\'t update the offline message.';
+
   /// Label for the setting that toggles mesh transfer indicators in community and DM lists.
   ///
   /// In en, this message translates to:
@@ -37917,6 +37954,13 @@ abstract class FluxerLocalizations {
   /// In en, this message translates to:
   /// **'Not downloaded'**
   String get meshAttachmentNotDownloaded;
+
+  String get meshDownloadWarningTitle => 'Download this file over mesh?';
+  String get meshDownloadWarningDescription =>
+      'This file comes from another person on the mesh and hasn\'t been scanned. Only download it if you trust the sender.';
+  String get meshDownloadWarningAccept => 'Understood';
+  String get meshDownloadWarningDismiss => 'Close';
+  String get meshDownloadWarningNeverAsk => 'Don\'t show again';
 
   /// Label showing how many mesh seeders are currently sharing a chat attachment.
   ///

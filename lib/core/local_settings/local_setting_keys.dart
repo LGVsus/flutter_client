@@ -21,6 +21,12 @@ abstract final class LocalSettingKeys {
     'mesh_own_transfer_stats_visible',
     defaultValue: true,
   );
+  static const DeviceFlag meshDownloadWarningDismissed = DeviceFlag(
+    'mesh_download_warning_dismissed',
+  );
+  static const DeviceFlag meshBackgroundSyncPromptShown = DeviceFlag(
+    'mesh_background_sync_prompt_shown',
+  );
 
   static const DeviceFlag streamerModeManualEnabled = DeviceFlag(
     'streamer_mode_manual_enabled',

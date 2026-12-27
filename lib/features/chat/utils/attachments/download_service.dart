@@ -18,6 +18,7 @@ import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_kind.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_settings.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/mesh_download_warning.dart';
 import 'package:fluxer_app/features/ui/toast/fluxer_toast.dart';
 import 'package:fluxer_app/features/ui/toast/toast_provider.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -63,6 +64,12 @@ Future<void> downloadChatAttachmentMedia({
   if (!context.mounted || (trimmedUrl.isEmpty && mesh == null)) {
     return;
   }
+  if (mesh != null && !await confirmMeshDownloadWarning(context)) {
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
   if (isFluxerNativeMobileOs) {
     await _downloadToMobileStorage(
       context: context,
@@ -94,6 +101,12 @@ Future<void> downloadChatAttachmentFile({
   String? contentType,
   MeshChatDownloadLocator? mesh,
 }) async {
+  if (mesh != null && !await confirmMeshDownloadWarning(context)) {
+    return;
+  }
+  if (!context.mounted) {
+    return;
+  }
   if (isFluxerDesktopOs) {
     await _downloadToFilePicker(
       context: context,

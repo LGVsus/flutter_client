@@ -7,6 +7,7 @@ import 'package:fluxer_app/features/settings/presentation/sheets/advanced_config
 import 'package:fluxer_app/features/settings/presentation/sheets/advanced_search_provider_sheet.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/interface_extra_switch.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/mesh_background_sync_section.dart';
+import 'package:fluxer_app/features/settings/presentation/widgets/mesh_offline_queue_section.dart';
 import 'package:fluxer_app/features/settings/presentation/widgets/wide_settings_content_layout.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_app/features/chat/providers/upload/attachment_storage_preference_provider.dart';
@@ -111,8 +112,10 @@ class UserAdvancedSettings extends ConsumerWidget {
               ),
             ],
           ),
-          if (isFluxerMeshSupported && MeshConfig.isConfigured)
+          if (isFluxerMeshSupported && MeshConfig.isConfigured) ...[
             const MeshBackgroundSyncSection(),
+            const MeshOfflineQueueSection(),
+          ],
           FluxerSettingsSection(
             sectionId: 'advanced-settings-appearance',
             title: l10n.advancedSettingsCategoryAppearance,

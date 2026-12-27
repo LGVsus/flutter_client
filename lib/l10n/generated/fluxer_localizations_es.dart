@@ -24092,6 +24092,21 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
       'Couldn\'t start background mesh seeding. Try again.';
 
   @override
+  String get meshWaitingTitle => 'Mensaje esperando destinatarios en la malla';
+
+  @override
+  String get meshWaitingDescription =>
+      'No hay ningún otro dispositivo de la malla conectado en este momento, así que este mensaje se guarda en este dispositivo y se enviará cuando un destinatario se conecte. Activa la siembra en segundo plano para seguir compartiendo mientras Fluxer está en segundo plano.';
+
+  @override
+  String get meshWaitingEnableBackground =>
+      'Activar siembra en segundo plano';
+
+  @override
+  String get meshWaitingQueuedToast =>
+      'Mensaje en cola hasta que se conecte un dispositivo de la malla.';
+
+  @override
   String get meshTransferIndicatorLabel =>
       'Mostrar indicador de transferencia de malla';
 
@@ -24227,6 +24242,91 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
 
   @override
   String get meshStorageLoadFailed => 'No se pudo cargar el almacenamiento de malla local.';
+
+  @override
+  @override
+  String get meshSyncOutOfSyncTitle => 'La malla está desincronizada';
+
+  @override
+  String get meshSyncOutOfSyncDescription =>
+      'Algunos datos de la malla no se pudieron sincronizar. Reintenta ahora o espera; Fluxer lo intentará de nuevo en segundo plano.';
+
+  @override
+  String get meshSyncRetryNow => 'Reintentar ahora';
+
+  @override
+  String get meshOfflineTitle => 'Mensajes sin conexión';
+
+  @override
+  String get meshOfflineDescription =>
+      'Mensajes guardados en este dispositivo esperando a alguien conectado a la malla. El límite global es de 3 KB y hasta 50 mensajes por canal; al alcanzarlo no podrás enviar hasta borrar o editar un mensaje.';
+
+  @override
+  String get meshOfflineUsageLabel => 'Espacio usado';
+
+  @override
+  String meshOfflineUsageValue(String used, String total) =>
+      '$used de $total';
+
+  @override
+  String get meshOfflineEmpty => 'No hay mensajes sin conexión esperando.';
+
+  @override
+  String get meshOfflineMessageFallback => 'Mensaje sin conexión';
+
+  @override
+  String meshOfflineChannelCount(String channel, int count, int max) =>
+      '$channel · $count/$max mensajes';
+
+  @override
+  String get meshOfflineEditTitle => 'Editar mensaje sin conexión';
+
+  @override
+  String get meshOfflineEditHint => 'Mensaje';
+
+  @override
+  String get meshOfflineEditEmptyError => 'El mensaje no puede estar vacío.';
+
+  @override
+  String get meshOfflineLoadFailed =>
+      'No se pudieron cargar los mensajes sin conexión.';
+
+  @override
+  String get meshOfflineDeleteTitle => '¿Borrar este mensaje sin conexión?';
+
+  @override
+  String get meshOfflineDeleteBody =>
+      'Esto elimina el mensaje en cola de este dispositivo. No se enviará más tarde.';
+
+  @override
+  String get meshOfflineDeleted => 'Mensaje sin conexión borrado';
+
+  @override
+  String get meshOfflineDeleteFailed =>
+      'No se pudo borrar el mensaje sin conexión.';
+
+  @override
+  String get meshOfflineUpdated => 'Mensaje sin conexión actualizado';
+
+  @override
+  String get meshOfflineUpdateFailed =>
+      'No se pudo actualizar el mensaje sin conexión.';
+
+  @override
+  String get meshDownloadWarningTitle => '¿Descargar este archivo por malla?';
+
+  @override
+  String get meshDownloadWarningDescription =>
+      'Este archivo viene de otra persona en la malla y no ha sido analizado. Descárgalo solo si confías en quien lo envía.';
+
+  @override
+  String get meshDownloadWarningAccept => 'Entendido';
+
+  @override
+  String get meshDownloadWarningDismiss => 'Cerrar';
+
+  @override
+  String get meshDownloadWarningNeverAsk => 'No volver a mostrar';
 
   @override
   String get guildSettingsCategoryDevice => 'Este dispositivo';

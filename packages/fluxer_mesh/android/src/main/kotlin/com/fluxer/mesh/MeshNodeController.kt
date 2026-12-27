@@ -3,6 +3,7 @@ package com.fluxer.mesh
 import android.content.Context
 import dev.fluxer.mesh.MeshCryptoException
 import dev.fluxer.mesh.MeshEncryptionIdentity
+import dev.fluxer.mesh.MeshOpenedEnvelope
 import dev.fluxer.mesh.MeshSigningIdentity
 import dev.fluxer.mesh.MeshEventException
 import dev.fluxer.mesh.deriveMeshEncryptionPublicKey
@@ -13,9 +14,13 @@ import dev.fluxer.mesh.importMeshEncryptionPublicKey
 import dev.fluxer.mesh.importMeshSigningPrivateKey
 import dev.fluxer.mesh.importMeshSigningPublicKey
 import dev.fluxer.mesh.signMeshBytes
+import dev.fluxer.mesh.json.JsonValue
 import dev.fluxer.mesh.json.MeshJson
 import dev.fluxer.mesh.relay.MeshRelayClient
 import dev.fluxer.mesh.relay.MeshRelayError
+import dev.fluxer.mesh.relay.MeshInboxClient
+import dev.fluxer.mesh.relay.MeshInboxPullPage
+import dev.fluxer.mesh.relay.MeshInboxRelayEntry
 import dev.fluxer.mesh.relay.MeshRelayResult
 import dev.fluxer.mesh.sync.MeshLocalStore
 import dev.fluxer.mesh.sync.MeshAttachment
@@ -53,6 +58,8 @@ class MeshNodeController(
     private var store: MeshLocalStore? = null
     @Volatile
     private var engine: MeshSyncEngine? = null
+    private var inboxClient: MeshInboxClient? = null
+    private var inboxToken: String? = null
 
     fun signContentBytes(bytes: ByteArray): String =
         signMeshBytes(bytes, requireIdentity().privateKey)
@@ -93,6 +100,8 @@ class MeshNodeController(
             return identityMap(requireNotNull(identity), requireNotNull(encryptionIdentity))
         }
 
+        inboxClient = null
+        inboxToken = null
         val stored = vault.loadOrCreate(normalizedUserId)
         val signingPublicKey = importMeshSigningPublicKey(stored.signingPublicKey)
         if (deriveMeshNodeId(signingPublicKey) != stored.nodeId) {
@@ -413,6 +422,97 @@ class MeshNodeController(
     fun setTrafficVisibility(visible: Boolean): Int =
         requireEngine().setTrafficVisibility(visible).size
 
+    fun configureInbox(
+        apiBaseUrl: String,
+        authToken: String,
+    ) {
+        val token = authToken.trim()
+        if (token.isEmpty()) {
+            throw MeshCallException("invalid_args", "auth_token must not be blank")
+        }
+        val normalizedBase = normalizeInboxBaseUrl(apiBaseUrl)
+        inboxClient =
+            MeshInboxClient(
+                identity = requireIdentity(),
+                encryptionIdentity = requireEncryptionIdentity(),
+                transport = HttpMeshRelayTransport(normalizedBase),
+                baseUrl = normalizedBase,
+            )
+        inboxToken = token
+    }
+
+    fun registerInboxDevice(): Map<String, Any?> {
+        val registration =
+            requireInboxClient().registerDevice(requireUserId(), requireInboxToken()).requireRelayOk()
+        return deviceMap(registration.device) + ("created" to registration.created)
+    }
+
+    fun listOwnInboxDevices(): List<Map<String, Any?>> =
+        requireInboxClient().listOwnDevices(requireInboxToken()).requireRelayOk().map(::deviceMap)
+
+    fun revokeInboxDevice(nodeId: String): Boolean =
+        requireInboxClient().revokeDevice(nodeId, requireInboxToken()).requireRelayOk()
+
+    fun sendInboxMessage(
+        spaceId: String,
+        channelId: String,
+        recipientUserIds: List<String>,
+        kind: String,
+        bodyJson: String,
+        messageId: String?,
+        ttlMs: Long?,
+    ): Map<String, Any?> {
+        val body =
+            MeshJson.parse(bodyJson) as? JsonValue.Obj
+                ?: throw MeshCallException("invalid_args", "body_json must be a JSON object")
+        val result =
+            requireInboxClient()
+                .sendMessage(
+                    spaceId = spaceId,
+                    channelId = channelId,
+                    recipientUserIds = recipientUserIds,
+                    body = body,
+                    authToken = requireInboxToken(),
+                    kind = kind,
+                    messageId = messageId,
+                    ttlMs = ttlMs ?: dev.fluxer.mesh.MESH_INBOX_DEFAULT_TTL_MS,
+                )
+                .requireRelayOk()
+        return mapOf(
+            "message_id" to result.messageId,
+            "target_count" to result.targetCount,
+            "created_at" to result.createdAt,
+            "expires_at" to result.expiresAt,
+        )
+    }
+
+    fun pullInbox(limit: Int?): Map<String, Any?> {
+        val page = requireInboxClient().pullInbox(limit).requireRelayOk()
+        return inboxPullMap(page)
+    }
+
+    fun openInboxEnvelope(envelope: String): Map<String, Any?> {
+        val opened =
+            dev.fluxer.mesh.openMeshEnvelope(
+                serialized = envelope,
+                identity = requireIdentity(),
+                encryptionIdentity = requireEncryptionIdentity(),
+            )
+        return openedEnvelopeMap(opened)
+    }
+
+    fun ackInbox(
+        senderNodeId: String,
+        messageId: String,
+    ): Map<String, Any?> {
+        val result =
+            requireInboxClient().ackInbox(senderNodeId, messageId).requireRelayOk()
+        return mapOf(
+            "remaining" to result.remaining,
+            "deleted" to result.deleted,
+        )
+    }
+
     fun close() {
         engine = null
         store?.close()
@@ -421,6 +521,74 @@ class MeshNodeController(
         encryptionIdentity = null
         userId = null
         relayUrl = null
+    }
+
+    private fun deviceMap(device: dev.fluxer.mesh.relay.MeshRegisteredDevice): Map<String, Any?> =
+        mapOf(
+            "user_id" to device.userId,
+            "node_id" to device.nodeId,
+            "signing_public_key" to device.signingPublicKey,
+            "encryption_public_key" to device.encryptionPublicKey,
+            "created_at" to device.createdAt,
+            "updated_at" to device.updatedAt,
+        )
+
+    private fun inboxEntryMap(entry: MeshInboxRelayEntry): Map<String, Any?> =
+        mapOf(
+            "message_id" to entry.messageId,
+            "sender_node_id" to entry.senderNodeId,
+            "space_id" to entry.spaceId,
+            "envelope" to entry.envelope,
+            "expires_at" to entry.expiresAt,
+            "target_count" to entry.targetCount,
+        )
+
+    private fun inboxPullMap(page: MeshInboxPullPage): Map<String, Any?> =
+        mapOf(
+            "entries" to page.entries.map(::inboxEntryMap),
+            "has_more" to page.hasMore,
+        )
+
+    private fun openedEnvelopeMap(opened: MeshOpenedEnvelope): Map<String, Any?> =
+        mapOf(
+            "message_id" to opened.envelope.messageId,
+            "space_id" to opened.envelope.spaceId,
+            "sender_node_id" to opened.envelope.senderNodeId,
+            "kind" to opened.payload.kind,
+            "body_json" to MeshJson.canonical(opened.payload.body),
+            "created_at" to opened.envelope.createdAt,
+            "expires_at" to opened.envelope.expiresAt,
+        )
+
+    private fun requireUserId(): String =
+        userId ?: throw MeshCallException("not_initialized", "Mesh node is not initialized")
+
+    private fun requireInboxClient(): MeshInboxClient =
+        inboxClient
+            ?: throw MeshCallException(
+                "inbox_not_configured",
+                "Mesh inbox session is not configured",
+            )
+
+    private fun requireInboxToken(): String =
+        inboxToken
+            ?: throw MeshCallException(
+                "inbox_not_configured",
+                "Mesh inbox token is not configured",
+            )
+
+    private fun normalizeInboxBaseUrl(value: String): String {
+        val normalized = value.trim().trimEnd('/')
+        val uri =
+            try {
+                URI(normalized)
+            } catch (_: Exception) {
+                throw MeshCallException("invalid_args", "api_base_url is not a valid URL")
+            }
+        if ((uri.scheme != "http" && uri.scheme != "https") || uri.host.isNullOrBlank()) {
+            throw MeshCallException("invalid_args", "api_base_url must be an http(s) URL")
+        }
+        return normalized
     }
 
     private fun requireEngine(): MeshSyncEngine =

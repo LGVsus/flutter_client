@@ -1,0 +1,21 @@
+{
+  "now": 1798329600000,
+  "messageId": "msg_web_fixture_01",
+  "spaceId": "sp_channel_0000000000005001",
+  "expectedBodyCanonical": "{\"author\":{\"avatar\":null,\"avatar_color\":null,\"discriminator\":\"0\",\"flags\":0,\"global_name\":\"Alice\",\"id\":\"1001\",\"username\":\"alice\"},\"content\":\"hola desde web\",\"flags\":0}",
+  "sender": {
+    "nodeId": "node_b5b116fb45150e8c655ef55d2461c89a",
+    "signingPublicKey": "aO8GqbkEo4U_L2OVnDm-6jxMbBlovX0mkewuUPJexNs",
+    "signingPrivateKey": "5WcSHg5jHRVd9mlGmmqh3m9hpDgEY-v3UFj-NroIq_U",
+    "encryptionPublicKey": "GTXSocRUR9sUuxDCwxv5o1nd3THhN5KZwgjEp6r2SkU",
+    "encryptionPrivateKey": "yM-5aaTNI-UOy1TaNUhIUYhYXk-90YGDlkTQ6FTX6XU"
+  },
+  "recipient": {
+    "nodeId": "node_6cedebcf10c80bac33356a9b721f513d",
+    "signingPublicKey": "_D2TPTQB2pRwoyg0KKV3MeZOapardq-G-H38D7jnycg",
+    "signingPrivateKey": "h68XipP4RUtp6oKjDzctfRlSMWKBS4s6d01x_fzYxKo",
+    "encryptionPublicKey": "Ia_3aFBvwXxi6xWFeo3OplrMe9YHmB8RXDFqhG0AQUs",
+    "encryptionPrivateKey": "OB7y7zBM_9ovF-KyTIT4uozcnWTeci9vUE7TRqsWKn0"
+  },
+  "envelope": "{\"created_at\":\"2026-12-27T00:00:00.000Z\",\"expires_at\":\"2026-12-27T00:01:00.000Z\",\"keys\":[{\"alg\":\"xchacha20poly1305\",\"ciphertext\":\"7qjh1DOt8JG0ZNTf4KRbDbVAZMSMpuiX1gLzmsNNNvnyyNXymoRtZisQgkWI3CH9\",\"ephemeral_public_key\":\"OmxyqfOr2ypj95HWBYsEC7DMkRkUYRdhTRWGo_F-hH8\",\"nonce\":\"KlyfIJYXj39444zWYSkAdNPTEe4hP42C\",\"target_node_id\":\"node_6cedebcf10c80bac33356a9b721f513d\"},{\"alg\":\"xchacha20poly1305\",\"ciphertext\":\"Nz-6p4-OiTMJ0oVonVgdAafoywMTuCdoT2kIR6S2Kp_hZNmnhU02CoAIQ_tTeqkI\",\"ephemeral_public_key\":\"Ctf5eVjxhsoHLRKh7SHwQtH944Cq2hFbFY3gxjg4fFQ\",\"nonce\":\"DxRbx5eJ2Ynp9wMzZbjUPHlLisWTjlDl\",\"target_node_id\":\"node_82caa766a27144756574081c1f2a9630\"}],\"message_id\":\"msg_web_fixture_01\",\"payload\":{\"alg\":\"xchacha20poly1305\",\"ciphertext\":\"zdx-saM3rdw5Rf5JyFk9qwXxp1Q0hoUVFQB6O5kXXX-bDkT2sN_UamRttiQsoA7F4_7gnHEi-QNHhfjEVDyA-ZFYQwnYHa2Ic1qbCfXZ24BcFxFoUbNKq1Z05tgp-vQ6EfGzXaGgAhieAjcZK83VdL7hNmjjHiTqLMU9kZzZEN5Z-DZCSkeCgS9a65WxDY1BlBvUBn001xtXJFtQRWsmYz3C78sXIhNQgIyW6Lc3SF3oxfypWFILioX4SEByPbyYQUE_DC0ormVTNKNdFDpxp52cKadLkynHt7rcqF8V2pAcwkbKJQIxh_Z2ylU4A2EdsSAdcT9Fvn46uWHXknZtKkhMmx5qeytCh_FdQg9FZJBM_hXA15fkDJ2sdA\",\"nonce\":\"Mrk8bMDxjLBAKWl-aYcTtHn62F0Zed0x\"},\"sender_node_id\":\"node_b5b116fb45150e8c655ef55d2461c89a\",\"sender_signing_public_key\":\"aO8GqbkEo4U_L2OVnDm-6jxMbBlovX0mkewuUPJexNs\",\"signature\":\"ed25519:lzdVkTubKZyIwynZf6JP4YaTHclhrcHpQDs8Rr2k5g6Z6crGpZ5zdylQNG9G8qsxfEgJJP_KRKqkoOAJjLjmDA\",\"space_id\":\"sp_channel_0000000000005001\",\"target_devices\":[\"node_6cedebcf10c80bac33356a9b721f513d\",\"node_82caa766a27144756574081c1f2a9630\"],\"v\":1}"
+}

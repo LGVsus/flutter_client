@@ -230,7 +230,7 @@ class CloudUploadController extends _$CloudUploadController {
     }
     for (final PendingAttachment attachment in session.attachments) {
       final String path = attachment.file.path;
-      if (_privatePaths.remove(path)) {
+      if (_privatePaths.remove(path) || _stagedPaths.remove(path)) {
         _preservedPaths.add(path);
       }
     }

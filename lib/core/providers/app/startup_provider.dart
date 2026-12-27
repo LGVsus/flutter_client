@@ -15,6 +15,7 @@ import 'package:fluxer_app/core/gateway/presence_coordinator.dart';
 import 'package:fluxer_app/core/gateway/providers/event_providers.dart';
 import 'package:fluxer_app/core/local_settings/local_setting_keys.dart';
 import 'package:fluxer_app/core/local_settings/local_settings_store_provider.dart';
+import 'package:fluxer_app/core/mesh/mesh_inbox_receiver.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/observability/fluxer_observability.dart';
 import 'package:fluxer_app/core/permissions/route_warmup_listener_provider.dart';
@@ -626,10 +627,22 @@ class AppStartup extends _$AppStartup {
     final bool shareOwnTraffic = ref
         .read(localSettingsStoreProvider)
         .read(LocalSettingKeys.meshOwnTransferStatsVisible);
+    final String? meshApiBaseUrl = await ref
+        .read(authTokenStorageProvider)
+        .readApiBaseUrl(session.userId);
+    if (!ref.mounted) {
+      return;
+    }
+    ref.read(meshInboxReceiverProvider);
     unawaited(
       ref
           .read(meshRuntimeProvider)
-          .initializeForUser(session.userId, shareOwnTraffic: shareOwnTraffic),
+          .initializeForUser(
+            session.userId,
+            shareOwnTraffic: shareOwnTraffic,
+            apiBaseUrl: meshApiBaseUrl,
+            authToken: session.token,
+          ),
     );
 
     debugPrint(

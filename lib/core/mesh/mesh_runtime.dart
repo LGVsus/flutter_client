@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/api/session_authorization_header.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_manifest.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_protocol.dart';
 import 'package:fluxer_app/core/mesh/content/mesh_content_relay_signaling.dart';
@@ -16,6 +18,7 @@ import 'package:fluxer_app/core/mesh/content/mesh_content_service.dart';
 import 'package:fluxer_app/core/mesh/expression/mesh_expression_store.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/storage/mesh_storage_metadata.dart';
 import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:fluxer_app/core/storage/attachment_storage.dart';
@@ -84,6 +87,7 @@ class MeshRuntimeStatus {
     this.nodeId,
     this.outboxCount = 0,
     this.inboxCount = 0,
+    this.offlineCount = 0,
     this.groupCount = 0,
     this.eventCount = 0,
     this.lastError,
@@ -93,6 +97,7 @@ class MeshRuntimeStatus {
   final String? nodeId;
   final int outboxCount;
   final int inboxCount;
+  final int offlineCount;
   final int groupCount;
   final int eventCount;
   final String? lastError;
@@ -111,23 +116,30 @@ class MeshRuntime {
   final ValueNotifier<int> meshStorageRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
+  static const Duration _inboxPollInterval = Duration(seconds: 20);
   static const Duration _seederCountCacheTtl = Duration(seconds: 2);
   static const Duration _pexCacheTtl = Duration(minutes: 5);
   static const Duration _pexPublishCooldown = Duration(seconds: 20);
 
   Future<void> _queue = Future<void>.value();
   Timer? _backgroundTimer;
+  Timer? _inboxPollTimer;
   Timer? _seederRefreshTimer;
+  Future<void> Function(List<MeshOpenedInboxMessage> messages)?
+  _inboxMessageHandler;
   int _generation = 0;
   bool _disposed = false;
   bool _nodeInitialized = false;
   String? _activeUserId;
   String? _activeNodeId;
   String? _activeSigningPublicKey;
+  String? _inboxApiBaseUrl;
+  String? _inboxAuthToken;
   bool _shareOwnTraffic = true;
   MeshContentService? _content;
   MeshChatAttachmentStore? _chatStore;
   MeshExpressionStore? _expressionStore;
+  MeshOfflineQueueStore? _offlineQueue;
   RelayMeshContentSignaling? _contentSignaling;
   StreamSubscription<MeshContentSignalEnvelope>? _contentSignalSubscription;
   Future<void>? _contentDisposeFuture;
@@ -158,7 +170,12 @@ class MeshRuntime {
   MeshTransferStats _nativeTransfers = MeshTransferStats.empty;
   String? _contentTrafficLoadedFor;
 
-  Future<void> initializeForUser(String userId, {bool? shareOwnTraffic}) {
+  Future<void> initializeForUser(
+    String userId, {
+    bool? shareOwnTraffic,
+    String? apiBaseUrl,
+    String? authToken,
+  }) {
     if (shareOwnTraffic != null) {
       _shareOwnTraffic = shareOwnTraffic;
     }
@@ -169,11 +186,20 @@ class MeshRuntime {
     final bool userChanged = _activeUserId != normalizedUserId;
     _activeUserId = normalizedUserId;
     final int generation = ++_generation;
+    if (apiBaseUrl != null) {
+      _inboxApiBaseUrl = apiBaseUrl.trim().isEmpty ? null : apiBaseUrl.trim();
+    }
+    if (authToken != null) {
+      _inboxAuthToken = authToken.trim().isEmpty ? null : authToken.trim();
+    }
     if (userChanged) {
+      if (apiBaseUrl == null) _inboxApiBaseUrl = null;
+      if (authToken == null) _inboxAuthToken = null;
       _nodeInitialized = false;
       _activeNodeId = null;
       _activeSigningPublicKey = null;
       _cancelBackgroundTimer();
+      _cancelInboxPolling();
       _seederRefreshTimer?.cancel();
       _seederRefreshTimer = null;
       _knownOrigins.clear();
@@ -186,6 +212,7 @@ class MeshRuntime {
       unawaited(_disposeContentPlane());
       _chatStore = null;
       _expressionStore = null;
+      _offlineQueue = null;
       _expressionNegativeUntil.clear();
       _expressionResolutions.clear();
       _pexCache.clear();
@@ -199,6 +226,7 @@ class MeshRuntime {
       if (isFluxerMeshSupported) {
         unawaited(stopMeshBackgroundSync());
       }
+      _cancelInboxPolling();
       _setStatus(generation, const MeshRuntimeStatus());
       _setTransfers(generation, MeshTransferStats.empty);
       return Future<void>.value();
@@ -223,6 +251,352 @@ class MeshRuntime {
       return Future<void>.value();
     }
     return initializeForUser(userId);
+  }
+
+  void setInboxMessageHandler(
+    Future<void> Function(List<MeshOpenedInboxMessage> messages)? handler,
+  ) {
+    _inboxMessageHandler = handler;
+  }
+
+  Future<List<MeshOpenedInboxMessage>> pullInboxMessages({int? limit}) async {
+    if (_disposed || !_canSendInbox()) {
+      return const <MeshOpenedInboxMessage>[];
+    }
+    final MeshInboxPullPage page = await pullMeshInbox(limit: limit);
+    final List<MeshOpenedInboxMessage> opened = <MeshOpenedInboxMessage>[];
+    for (final MeshInboxEntry entry in page.entries) {
+      try {
+        opened.add(await openMeshInboxEnvelope(envelope: entry.envelope));
+      } on Object catch (error) {
+        _warn(
+          'Inbox envelope open failed message=${entry.messageId}: '
+          '${_describeError(error)}',
+        );
+        try {
+          await ackMeshInboxMessage(
+            senderNodeId: entry.senderNodeId,
+            messageId: entry.messageId,
+          );
+        } on Object catch (ackError) {
+          _warn(
+            'Inbox envelope ack failed message=${entry.messageId}: '
+            '${_describeError(ackError)}',
+          );
+        }
+      }
+    }
+    return opened;
+  }
+
+  Future<void> ackInboxMessage({
+    required String senderNodeId,
+    required String messageId,
+  }) async {
+    if (_disposed || !_canSendInbox()) {
+      return;
+    }
+    await ackMeshInboxMessage(senderNodeId: senderNodeId, messageId: messageId);
+  }
+
+  Future<void> _pullInbox(int generation) async {
+    if (!_isCurrent(generation) || !_canSendInbox()) {
+      return;
+    }
+    try {
+      final List<MeshOpenedInboxMessage> opened = await pullInboxMessages();
+      if (!_isCurrent(generation) || opened.isEmpty) {
+        return;
+      }
+      final Future<void> Function(List<MeshOpenedInboxMessage>)? handler =
+          _inboxMessageHandler;
+      if (handler != null) {
+        await handler(opened);
+      }
+    } on Object catch (error) {
+      _warn('Inbox pull failed: ${_describeError(error)}');
+    }
+  }
+
+  void _startInboxPolling(int generation) {
+    _cancelInboxPolling();
+    _inboxPollTimer = Timer.periodic(_inboxPollInterval, (_) {
+      if (!_isCurrent(generation) || !_canSendInbox()) {
+        return;
+      }
+      unawaited(_enqueue(() => _pullInbox(generation)));
+    });
+  }
+
+  void _cancelInboxPolling() {
+    _inboxPollTimer?.cancel();
+    _inboxPollTimer = null;
+  }
+
+  Future<MeshOfflineQueueSnapshot> loadOfflineQueue() async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return MeshOfflineQueueSnapshot.empty;
+    }
+    return _offlineQueueFor(userId).load();
+  }
+
+  Future<MeshOfflineQueueMutationResult> updateOfflineMessage({
+    required String messageId,
+    required String bodyJson,
+    int? attachmentBytes,
+  }) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return const MeshOfflineQueueMutationResult(
+        snapshot: MeshOfflineQueueSnapshot.empty,
+        failure: MeshOfflineQueueFailure.notFound,
+      );
+    }
+    final MeshOfflineQueueMutationResult result = await _offlineQueueFor(userId)
+        .updateMessage(
+          messageId: messageId,
+          bodyJson: bodyJson,
+          attachmentBytes: attachmentBytes,
+        );
+    if (result.ok) {
+      _notifyMeshStorageChanged();
+    }
+    return result;
+  }
+
+  Future<MeshOfflineQueueMutationResult> updateOfflineMessageContent({
+    required String messageId,
+    required String content,
+  }) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return const MeshOfflineQueueMutationResult(
+        snapshot: MeshOfflineQueueSnapshot.empty,
+        failure: MeshOfflineQueueFailure.notFound,
+      );
+    }
+    final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
+    final MeshOfflineQueueSnapshot snapshot = await queue.load();
+    final MeshOfflineQueuedMessage? item = snapshot.items
+        .where(
+          (MeshOfflineQueuedMessage candidate) =>
+              candidate.messageId == messageId,
+        )
+        .firstOrNull;
+    if (item == null) {
+      return MeshOfflineQueueMutationResult(
+        snapshot: snapshot,
+        failure: MeshOfflineQueueFailure.notFound,
+      );
+    }
+    final Object? decoded = jsonDecode(item.bodyJson);
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('Invalid offline message body');
+    }
+    final Map<String, Object?> body = Map<String, Object?>.of(decoded);
+    body['content'] = content;
+    return updateOfflineMessage(
+      messageId: messageId,
+      bodyJson: jsonEncode(body),
+    );
+  }
+
+  Future<MeshOfflineQueueMutationResult> removeOfflineMessage(
+    String messageId,
+  ) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return const MeshOfflineQueueMutationResult(
+        snapshot: MeshOfflineQueueSnapshot.empty,
+        failure: MeshOfflineQueueFailure.notFound,
+      );
+    }
+    final MeshOfflineQueueMutationResult result = await _offlineQueueFor(userId)
+        .removeMessage(messageId);
+    _notifyMeshStorageChanged();
+    return result;
+  }
+
+  Future<MeshInboxSentMessage?> sendOrQueueMeshMessage({
+    required String channelId,
+    required String spaceId,
+    required List<String> recipientUserIds,
+    required String bodyJson,
+    String kind = 'message',
+    String? messageId,
+    int? ttlMs,
+    int attachmentBytes = 0,
+  }) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      throw StateError('Mesh runtime is not initialized');
+    }
+    final String resolvedMessageId = messageId ?? _newMeshMessageId();
+    final List<String> recipients = _meshRecipientsForUser(
+      recipientUserIds,
+      userId,
+    );
+    final int resolvedTtlMs = ttlMs ?? kMeshOfflineMessageTtl.inMilliseconds;
+    final DateTime createdAt = DateTime.now().toUtc();
+    final DateTime expiresAt = createdAt.add(
+      Duration(milliseconds: resolvedTtlMs),
+    );
+    final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
+    final MeshOfflineQueueSnapshot before = await queue.load();
+    final MeshOfflineQueuedMessage? existing = before.items
+        .where(
+          (MeshOfflineQueuedMessage item) =>
+              item.messageId == resolvedMessageId,
+        )
+        .firstOrNull;
+    if (existing != null) {
+      final MeshOfflineQueueMutationResult updated = await queue.updateMessage(
+        messageId: resolvedMessageId,
+        bodyJson: bodyJson,
+        attachmentBytes: attachmentBytes,
+      );
+      if (!updated.ok) {
+        throw MeshOfflineQueueException(updated.failure!);
+      }
+    }
+    if (_canSendInbox()) {
+      try {
+        final MeshInboxSentMessage sent = await sendMeshInboxMessage(
+          spaceId: spaceId,
+          channelId: channelId,
+          recipientUserIds: recipients,
+          bodyJson: bodyJson,
+          kind: kind,
+          messageId: resolvedMessageId,
+          ttlMs: resolvedTtlMs,
+        );
+        if (existing != null) {
+          await queue.removeMessage(resolvedMessageId);
+          _notifyMeshStorageChanged();
+        }
+        return sent;
+      } on PlatformException catch (error) {
+        if (!_shouldQueueInboxFailure(error.code)) {
+          rethrow;
+        }
+        if (existing != null) {
+          _notifyMeshStorageChanged();
+          return null;
+        }
+      }
+    } else if (existing != null) {
+      _notifyMeshStorageChanged();
+      return null;
+    }
+    final MeshOfflineQueueMutationResult queued = await queue.enqueue(
+      MeshOfflineQueuedMessage(
+        messageId: resolvedMessageId,
+        channelId: channelId,
+        spaceId: spaceId,
+        recipientUserIds: recipients,
+        kind: kind,
+        bodyJson: bodyJson,
+        createdAt: existing?.createdAt ?? createdAt,
+        expiresAt: existing?.expiresAt ?? expiresAt,
+        attachmentBytes: attachmentBytes < 0 ? 0 : attachmentBytes,
+      ),
+    );
+    if (!queued.ok) {
+      throw MeshOfflineQueueException(queued.failure!);
+    }
+    _notifyMeshStorageChanged();
+    return null;
+  }
+
+  List<String> _meshRecipientsForUser(
+    List<String> recipientUserIds,
+    String userId,
+  ) {
+    final Set<String> recipients = <String>{
+      for (final String id in recipientUserIds)
+        if (id.trim().isNotEmpty) id.trim(),
+      userId,
+    };
+    return List<String>.unmodifiable(recipients);
+  }
+
+  Future<int> _flushOfflineQueue(int generation) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return 0;
+    }
+    final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
+    MeshOfflineQueueSnapshot snapshot = await queue.load();
+    if (!_isCurrent(generation) || !_canSendInbox()) {
+      return snapshot.items.length;
+    }
+    final DateTime now = DateTime.now().toUtc();
+    bool changed = false;
+    for (final MeshOfflineQueuedMessage item in snapshot.items) {
+      if (!_isCurrent(generation)) {
+        break;
+      }
+      if (item.isExpired(now)) {
+        await queue.removeMessage(item.messageId);
+        changed = true;
+        continue;
+      }
+      try {
+        await sendMeshInboxMessage(
+          spaceId: item.spaceId,
+          channelId: item.channelId,
+          recipientUserIds: _meshRecipientsForUser(item.recipientUserIds, userId),
+          bodyJson: item.bodyJson,
+          kind: item.kind,
+          messageId: item.messageId,
+          ttlMs: item.remainingTtlMs(now),
+        );
+        await queue.removeMessage(item.messageId);
+        changed = true;
+      } on PlatformException catch (error) {
+        if (!_shouldQueueInboxFailure(error.code)) {
+          _warn('Offline message ${item.messageId} failed: ${error.code}');
+          continue;
+        }
+        break;
+      } on Object catch (error) {
+        _warn(
+          'Offline message ${item.messageId} failed: ${_describeError(error)}',
+        );
+        continue;
+      }
+    }
+    if (changed) {
+      _notifyMeshStorageChanged();
+    }
+    snapshot = await queue.load();
+    return snapshot.items.length;
+  }
+
+  bool _canSendInbox() =>
+      _nodeInitialized && _inboxApiBaseUrl != null && _inboxAuthToken != null;
+
+  bool _shouldQueueInboxFailure(String code) =>
+      code == 'no_target_devices' ||
+      code == 'relay_unavailable' ||
+      code == 'inbox_not_configured' ||
+      code == 'mesh_error';
+
+  MeshOfflineQueueStore _offlineQueueFor(String userId) {
+    final MeshOfflineQueueStore? existing = _offlineQueue;
+    if (existing != null && existing.userId == userId) {
+      return existing;
+    }
+    final MeshOfflineQueueStore queue = MeshOfflineQueueStore(userId);
+    _offlineQueue = queue;
+    return queue;
+  }
+
+  static String _newMeshMessageId() {
+    final int ms = DateTime.now().millisecondsSinceEpoch - 1420070400000;
+    final int random = Random.secure().nextInt(1 << 22);
+    return ((ms << 22) | random).toString();
   }
 
   Future<void> setTrafficSharingEnabled(bool visible) {
@@ -660,9 +1034,7 @@ class MeshRuntime {
       attachmentId: attachmentId,
     );
     try {
-      final String? spaceId = await store.guildIdForContentKey(
-        ref.contentKey,
-      );
+      final String? spaceId = await store.guildIdForContentKey(ref.contentKey);
       if (spaceId != null) {
         _contentSpaceIds[ref.contentKey] = spaceId;
       }
@@ -760,10 +1132,9 @@ class MeshRuntime {
         : null;
     final bool privateStorage =
         localPath != null && await isPrivateAttachmentPath(localPath);
-    final _MeshChatSeederPresence presence =
-        includeRemoteSeeders && _meshActive
-            ? await _chatAttachmentSeederPresenceCached(ref)
-            : const _MeshChatSeederPresence.empty();
+    final _MeshChatSeederPresence presence = includeRemoteSeeders && _meshActive
+        ? await _chatAttachmentSeederPresenceCached(ref)
+        : const _MeshChatSeederPresence.empty();
     return MeshChatAttachmentState(
       downloaded: downloaded,
       seeding: seeding,
@@ -858,10 +1229,7 @@ class MeshRuntime {
       await privateAttachmentStorageRoot(),
       descriptor?.filename ?? 'attachment.bin',
     );
-    final bool moved = await store.moveDataForRef(
-      ref,
-      targetPath: target.path,
-    );
+    final bool moved = await store.moveDataForRef(ref, targetPath: target.path);
     if (moved) {
       _notifyChatAttachmentStateChanged();
     }
@@ -893,10 +1261,7 @@ class MeshRuntime {
     final String? explicitTarget = targetPath?.trim();
     bool moved;
     if (explicitTarget != null && explicitTarget.isNotEmpty) {
-      moved = await store.adoptDataPathForRef(
-        ref,
-        targetPath: explicitTarget,
-      );
+      moved = await store.adoptDataPathForRef(ref, targetPath: explicitTarget);
       if (moved &&
           currentPath != explicitTarget &&
           await isPrivateAttachmentPath(currentPath)) {
@@ -932,10 +1297,7 @@ class MeshRuntime {
           galleryAssetId: saved.assetId,
         );
         if (!adopted) {
-          await deleteAttachmentGalleryAsset(
-            saved.assetId,
-            path: saved.path,
-          );
+          await deleteAttachmentGalleryAsset(saved.assetId, path: saved.path);
           moved = false;
         } else {
           moved = true;
@@ -1074,16 +1436,21 @@ class MeshRuntime {
     final Future<_MeshChatSeederPresence> future =
         _queryChatAttachmentSeederPresence(ref);
     _seederPresenceInFlight[key] = future;
-    return future.then((_MeshChatSeederPresence presence) {
-      if ((_chatContentGeneration[key] ?? 0) == generation) {
-        _seederPresenceCache[key] = (presence: presence, at: DateTime.now());
-      }
-      return presence;
-    }).whenComplete(() {
-      if (identical(_seederPresenceInFlight[key], future)) {
-        _seederPresenceInFlight.remove(key);
-      }
-    });
+    return future
+        .then((_MeshChatSeederPresence presence) {
+          if ((_chatContentGeneration[key] ?? 0) == generation) {
+            _seederPresenceCache[key] = (
+              presence: presence,
+              at: DateTime.now(),
+            );
+          }
+          return presence;
+        })
+        .whenComplete(() {
+          if (identical(_seederPresenceInFlight[key], future)) {
+            _seederPresenceInFlight.remove(key);
+          }
+        });
   }
 
   Future<_MeshChatSeederPresence> _queryChatAttachmentSeederPresence(
@@ -1110,10 +1477,7 @@ class MeshRuntime {
       } on Object {
         // The PEX cache can still provide peers while the relay is down.
       }
-      entries = _mergeSwarmEntries(
-        fallback,
-        _pexSwarmEntries(ref.contentKey),
-      );
+      entries = _mergeSwarmEntries(fallback, _pexSwarmEntries(ref.contentKey));
     }
     final String? selfNodeId = _activeNodeId ?? status.value.nodeId;
     final Set<String> seedNodeIds = <String>{};
@@ -1329,18 +1693,17 @@ class MeshRuntime {
         }
       }
       if (candidates.isEmpty) {
-        final MeshChatDownloadResult? fallback =
-            await _tryChatFallbackDownload(
-              ref: ref,
-              store: store,
-              fallbackDownload: fallbackDownload,
-              fallbackRangeDownload: fallbackRangeDownload,
-              fallbackFilename: fallbackFilename,
-              fallbackContentType: fallbackContentType,
-              authorUserId: authorUserId,
-              guildId: guildId,
-              onProgress: onProgress,
-            );
+        final MeshChatDownloadResult? fallback = await _tryChatFallbackDownload(
+          ref: ref,
+          store: store,
+          fallbackDownload: fallbackDownload,
+          fallbackRangeDownload: fallbackRangeDownload,
+          fallbackFilename: fallbackFilename,
+          fallbackContentType: fallbackContentType,
+          authorUserId: authorUserId,
+          guildId: guildId,
+          onProgress: onProgress,
+        );
         if (fallback != null) {
           return fallback;
         }
@@ -1400,18 +1763,17 @@ class MeshRuntime {
       }
       if (outcome == MeshContentDownloadOutcome.noSeeders ||
           outcome == MeshContentDownloadOutcome.interrupted) {
-        final MeshChatDownloadResult? fallback =
-            await _tryChatFallbackDownload(
-              ref: ref,
-              store: store,
-              fallbackDownload: fallbackDownload,
-              fallbackRangeDownload: fallbackRangeDownload,
-              fallbackFilename: fallbackFilename,
-              fallbackContentType: fallbackContentType,
-              authorUserId: authorUserId,
-              guildId: guildId,
-              onProgress: onProgress,
-            );
+        final MeshChatDownloadResult? fallback = await _tryChatFallbackDownload(
+          ref: ref,
+          store: store,
+          fallbackDownload: fallbackDownload,
+          fallbackRangeDownload: fallbackRangeDownload,
+          fallbackFilename: fallbackFilename,
+          fallbackContentType: fallbackContentType,
+          authorUserId: authorUserId,
+          guildId: guildId,
+          onProgress: onProgress,
+        );
         if (fallback != null) {
           return fallback;
         }
@@ -1636,9 +1998,7 @@ class MeshRuntime {
       return null;
     }
     if (result == MeshAttachmentDownloadResult.corrupt) {
-      _warn(
-        'Chat range fallback verification failed key=${ref.contentKey}',
-      );
+      _warn('Chat range fallback verification failed key=${ref.contentKey}');
       return const MeshChatDownloadResult(
         outcome: MeshContentDownloadOutcome.corrupt,
       );
@@ -1814,10 +2174,7 @@ class MeshRuntime {
     }
   }
 
-  Future<void> _handleMeshContentPex(
-    String from,
-    MeshContentPex pex,
-  ) async {
+  Future<void> _handleMeshContentPex(String from, MeshContentPex pex) async {
     if (_disposed || !_meshActive) {
       return;
     }
@@ -1838,9 +2195,7 @@ class MeshRuntime {
       accepted++;
     }
     if (accepted > 0) {
-      _info(
-        'PEX accepted key=${pex.contentKey} from=$from peers=$accepted',
-      );
+      _info('PEX accepted key=${pex.contentKey} from=$from peers=$accepted');
       unawaited(_replyToPex(pex.contentKey, from));
     }
   }
@@ -1881,9 +2236,7 @@ class MeshRuntime {
     MeshContentPexPeer peer,
   ) async {
     try {
-      final Uint8List publicKeyBytes = _decodeBase64Url(
-        peer.signingPublicKey,
-      );
+      final Uint8List publicKeyBytes = _decodeBase64Url(peer.signingPublicKey);
       if (publicKeyBytes.length != 32) {
         return false;
       }
@@ -1925,10 +2278,7 @@ class MeshRuntime {
     }
   }
 
-  MeshSwarmEntry? _validatePexPeer(
-    String contentKey,
-    MeshContentPexPeer peer,
-  ) {
+  MeshSwarmEntry? _validatePexPeer(String contentKey, MeshContentPexPeer peer) {
     int? chunkCount;
     try {
       final MeshChatAttachmentDescriptor descriptor =
@@ -2015,8 +2365,7 @@ class MeshRuntime {
     if (!cache.containsKey(entry.nodeId) && cache.length >= 64) {
       String? oldestKey;
       DateTime? oldestAt;
-      for (final MapEntry<String, _MeshPexCacheEntry> item
-          in cache.entries) {
+      for (final MapEntry<String, _MeshPexCacheEntry> item in cache.entries) {
         if (oldestAt == null || item.value.expiresAt.isBefore(oldestAt!)) {
           oldestKey = item.key;
           oldestAt = item.value.expiresAt;
@@ -2193,10 +2542,9 @@ class MeshRuntime {
       if (await store.completeDataFile(ref) == null) {
         return;
       }
-      final String bitfield = encodeMeshContentBitfield(
-        <int>{for (int index = 0; index < descriptor.chunkCount; index++) index},
-        descriptor.chunkCount,
-      );
+      final String bitfield = encodeMeshContentBitfield(<int>{
+        for (int index = 0; index < descriptor.chunkCount; index++) index,
+      }, descriptor.chunkCount);
       final MeshContentPexPeer? self = await _buildSelfPexPeer(
         contentKey: ref.contentKey,
         role: 'seed',
@@ -2215,8 +2563,9 @@ class MeshRuntime {
         peers.add(peer);
       }
       final List<String> recipients = <String>[];
-      for (final MeshSeederEntry entry
-          in await _queryExpressionSeeders(ref.contentKey)) {
+      for (final MeshSeederEntry entry in await _queryExpressionSeeders(
+        ref.contentKey,
+      )) {
         if (entry.nodeId.isNotEmpty &&
             entry.nodeId != self.nodeId &&
             !recipients.contains(entry.nodeId)) {
@@ -2250,9 +2599,7 @@ class MeshRuntime {
         recipients ?? await _pexRecipientsFor(contentKey);
     final List<String> targets = <String>[];
     for (final String target in rawRecipients) {
-      if (target.isEmpty ||
-          target == selfNodeId ||
-          targets.contains(target)) {
+      if (target.isEmpty || target == selfNodeId || targets.contains(target)) {
         continue;
       }
       targets.add(target);
@@ -2286,8 +2633,7 @@ class MeshRuntime {
     for (final String target in targets) {
       final String key = '$contentKey|$target';
       final DateTime? last = _pexOutboundCooldown[key];
-      if (last != null &&
-          now.difference(last) < _pexPublishCooldown) {
+      if (last != null && now.difference(last) < _pexPublishCooldown) {
         continue;
       }
       _pexOutboundCooldown[key] = now;
@@ -2298,8 +2644,7 @@ class MeshRuntime {
     }
     if (_pexOutboundCooldown.length > 256) {
       _pexOutboundCooldown.removeWhere(
-        (String _, DateTime at) =>
-            now.difference(at) > _pexPublishCooldown,
+        (String _, DateTime at) => now.difference(at) > _pexPublishCooldown,
       );
     }
   }
@@ -2307,9 +2652,7 @@ class MeshRuntime {
   Future<List<String>> _pexRecipientsFor(String contentKey) async {
     try {
       final List<MeshSwarmEntry> entries = await _queryChatSwarm(contentKey);
-      return <String>[
-        for (final MeshSwarmEntry entry in entries) entry.nodeId,
-      ];
+      return <String>[for (final MeshSwarmEntry entry in entries) entry.nodeId];
     } on Object {
       return const <String>[];
     }
@@ -2328,11 +2671,13 @@ class MeshRuntime {
         ...out,
         peer,
       ];
-      final int bytes = utf8.encode(
-        jsonEncode(
-          MeshContentPex(contentKey: contentKey, peers: candidate).toJson(),
-        ),
-      ).length;
+      final int bytes = utf8
+          .encode(
+            jsonEncode(
+              MeshContentPex(contentKey: contentKey, peers: candidate).toJson(),
+            ),
+          )
+          .length;
       if (bytes > kMeshContentMaxSignalBytes) {
         break;
       }
@@ -2423,10 +2768,9 @@ class MeshRuntime {
     required MeshChatAttachmentDescriptor descriptor,
   }) async {
     try {
-      final String bitfield = encodeMeshContentBitfield(
-        <int>{for (int i = 0; i < descriptor.chunkCount; i++) i},
-        descriptor.chunkCount,
-      );
+      final String bitfield = encodeMeshContentBitfield(<int>{
+        for (int i = 0; i < descriptor.chunkCount; i++) i,
+      }, descriptor.chunkCount);
       await announceMeshSwarm(
         contentKey: contentKey,
         role: 'seed',
@@ -2725,6 +3069,8 @@ class MeshRuntime {
     _chatDownloadInFlight.clear();
     _chatBackgroundRetryKeys.clear();
     _cancelBackgroundTimer();
+    _cancelInboxPolling();
+    _inboxMessageHandler = null;
     unawaited(_disposeContentPlane());
     status.dispose();
     transfers.dispose();
@@ -2787,6 +3133,7 @@ class MeshRuntime {
         nodeId: previous.nodeId,
         outboxCount: previous.outboxCount,
         inboxCount: previous.inboxCount,
+        offlineCount: previous.offlineCount,
         groupCount: previous.groupCount,
         eventCount: previous.eventCount,
       ),
@@ -2813,6 +3160,14 @@ class MeshRuntime {
           'failedPulls=$failedPulls',
         );
       }
+      final int offlineRemaining = await _flushOfflineQueue(generation);
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      await _pullInbox(generation);
+      if (!_isCurrent(generation)) {
+        return;
+      }
       try {
         final MeshNodeStatus syncedStatus = await getMeshNodeStatus();
         if (!_isCurrent(generation)) {
@@ -2833,7 +3188,8 @@ class MeshRuntime {
           sync.publish.remaining > 0 ||
           sync.publish.exhausted ||
           (latestStatus?.outboxSize ?? 0) > 0 ||
-          (latestStatus?.inboxSize ?? 0) > 0;
+          (latestStatus?.inboxSize ?? 0) > 0 ||
+          offlineRemaining > 0;
       try {
         final MeshTransferStats nextTransfers = await getMeshTransferStats();
         _setTransfers(generation, nextTransfers);
@@ -2850,6 +3206,7 @@ class MeshRuntime {
           nodeId: latestStatus?.identity.nodeId ?? previous.nodeId,
           outboxCount: latestStatus?.outboxSize ?? sync.publish.remaining,
           inboxCount: latestStatus?.inboxSize ?? 0,
+          offlineCount: offlineRemaining,
           groupCount: latestStatus?.groupCount ?? previous.groupCount,
           eventCount: latestStatus?.eventCount ?? previous.eventCount,
           lastError: outOfSync ? _syncFailureDescription(sync) : null,
@@ -2868,6 +3225,7 @@ class MeshRuntime {
           nodeId: previous.nodeId,
           outboxCount: previous.outboxCount,
           inboxCount: previous.inboxCount,
+          offlineCount: previous.offlineCount,
           groupCount: previous.groupCount,
           eventCount: previous.eventCount,
           lastError: description,
@@ -2926,6 +3284,11 @@ class MeshRuntime {
       _activeNodeId = identity.nodeId;
       _activeSigningPublicKey = identity.signingPublicKey;
       debugPrint('[FluxerMesh] Initialized node=${identity.nodeId}');
+      await _configureInboxSession(generation);
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      _startInboxPolling(generation);
       try {
         final MeshNodeStatus initialStatus = await getMeshNodeStatus();
         if (!_isCurrent(generation)) {
@@ -2999,6 +3362,14 @@ class MeshRuntime {
           'failedPulls=$failedPulls',
         );
       }
+      final int offlineRemaining = await _flushOfflineQueue(generation);
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      await _pullInbox(generation);
+      if (!_isCurrent(generation)) {
+        return;
+      }
       try {
         final MeshNodeStatus syncedStatus = await getMeshNodeStatus();
         if (!_isCurrent(generation)) {
@@ -3019,7 +3390,8 @@ class MeshRuntime {
           sync.publish.remaining > 0 ||
           sync.publish.exhausted ||
           (latestStatus?.outboxSize ?? 0) > 0 ||
-          (latestStatus?.inboxSize ?? 0) > 0;
+          (latestStatus?.inboxSize ?? 0) > 0 ||
+          offlineRemaining > 0;
       try {
         final MeshTransferStats nextTransfers = await getMeshTransferStats();
         _setTransfers(generation, nextTransfers);
@@ -3036,6 +3408,7 @@ class MeshRuntime {
           nodeId: identity.nodeId,
           outboxCount: latestStatus?.outboxSize ?? sync.publish.remaining,
           inboxCount: latestStatus?.inboxSize ?? 0,
+          offlineCount: offlineRemaining,
           groupCount: latestStatus?.groupCount ?? 0,
           eventCount: latestStatus?.eventCount ?? 0,
           lastError: outOfSync ? _syncFailureDescription(sync) : null,
@@ -3054,6 +3427,38 @@ class MeshRuntime {
           lastError: description,
         ),
       );
+    }
+  }
+
+  Future<void> _configureInboxSession(int generation) async {
+    final String? apiBaseUrl = _inboxApiBaseUrl;
+    final String? authToken = _inboxAuthToken;
+    if (apiBaseUrl == null || authToken == null) {
+      debugPrint('[FluxerMesh] Inbox session not configured');
+      return;
+    }
+    try {
+      await configureMeshInbox(
+        apiBaseUrl: apiBaseUrl,
+        authToken: formatSessionAuthorizationHeader(authToken),
+      );
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      final MeshInboxDeviceRegistration registration =
+          await registerMeshInboxDevice();
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      debugPrint(
+        '[FluxerMesh] Inbox device registered node=${registration.device.nodeId} '
+        'created=${registration.created}',
+      );
+    } on Object catch (error) {
+      if (!_isCurrent(generation)) {
+        return;
+      }
+      _warn('Inbox session setup failed: ${_describeError(error)}');
     }
   }
 
@@ -3097,13 +3502,10 @@ class MeshRuntime {
         _handleContentSignal,
       );
       _seederRefreshTimer?.cancel();
-      _seederRefreshTimer = Timer.periodic(
-        const Duration(minutes: 2),
-        (_) {
-          unawaited(_refreshChatSeederAnnouncements());
-          unawaited(_refreshExpressionSeederAnnouncements());
-        },
-      );
+      _seederRefreshTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+        unawaited(_refreshChatSeederAnnouncements());
+        unawaited(_refreshExpressionSeederAnnouncements());
+      });
       unawaited(_refreshChatSeederAnnouncements());
       unawaited(_refreshExpressionSeederAnnouncements());
       debugPrint(
@@ -3425,15 +3827,15 @@ class MeshRuntime {
         );
       }
     }
-    final List<MeshSpaceTransferStats> spaces = spacesById.values.toList(
-      growable: false,
-    )..sort((MeshSpaceTransferStats a, MeshSpaceTransferStats b) {
-        final int totalOrder = b.totalBytes.compareTo(a.totalBytes);
-        if (totalOrder != 0) {
-          return totalOrder;
-        }
-        return a.spaceId.compareTo(b.spaceId);
-      });
+    final List<MeshSpaceTransferStats> spaces =
+        spacesById.values.toList(growable: false)
+          ..sort((MeshSpaceTransferStats a, MeshSpaceTransferStats b) {
+            final int totalOrder = b.totalBytes.compareTo(a.totalBytes);
+            if (totalOrder != 0) {
+              return totalOrder;
+            }
+            return a.spaceId.compareTo(b.spaceId);
+          });
     return MeshTransferStats(
       spaces: spaces,
       users: users,
@@ -3586,10 +3988,7 @@ class MeshRuntime {
     }
   }
 
-  Future<void> _recordContentServedFor(
-    String messageEventId,
-    int bytes,
-  ) async {
+  Future<void> _recordContentServedFor(String messageEventId, int bytes) async {
     final String? userId = _activeUserId;
     if (_disposed || bytes <= 0 || userId == null) {
       return;

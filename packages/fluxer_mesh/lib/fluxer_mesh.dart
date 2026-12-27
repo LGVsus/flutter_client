@@ -613,6 +613,166 @@ class MeshTransferStats {
   }
 }
 
+class MeshInboxDevice {
+  const MeshInboxDevice({
+    required this.userId,
+    required this.nodeId,
+    required this.signingPublicKey,
+    required this.encryptionPublicKey,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory MeshInboxDevice.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxDevice(
+      userId: _asString(map['user_id']),
+      nodeId: _asString(map['node_id']),
+      signingPublicKey: _asString(map['signing_public_key']),
+      encryptionPublicKey: _asString(map['encryption_public_key']),
+      createdAt: _asString(map['created_at']),
+      updatedAt: _asString(map['updated_at']),
+    );
+  }
+
+  final String userId;
+  final String nodeId;
+  final String signingPublicKey;
+  final String encryptionPublicKey;
+  final String createdAt;
+  final String updatedAt;
+}
+
+class MeshInboxDeviceRegistration {
+  const MeshInboxDeviceRegistration({
+    required this.device,
+    required this.created,
+  });
+
+  factory MeshInboxDeviceRegistration.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxDeviceRegistration(
+      device: MeshInboxDevice.fromMap(_asMap(map['device'])),
+      created: _asBool(map['created']),
+    );
+  }
+
+  final MeshInboxDevice device;
+  final bool created;
+}
+
+class MeshInboxEntry {
+  const MeshInboxEntry({
+    required this.messageId,
+    required this.senderNodeId,
+    required this.spaceId,
+    required this.envelope,
+    required this.expiresAt,
+    required this.targetCount,
+  });
+
+  factory MeshInboxEntry.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxEntry(
+      messageId: _asString(map['message_id']),
+      senderNodeId: _asString(map['sender_node_id']),
+      spaceId: _asString(map['space_id']),
+      envelope: _asString(map['envelope']),
+      expiresAt: _asString(map['expires_at']),
+      targetCount: _asInt(map['target_count']),
+    );
+  }
+
+  final String messageId;
+  final String senderNodeId;
+  final String spaceId;
+  final String envelope;
+  final String expiresAt;
+  final int targetCount;
+}
+
+class MeshInboxPullPage {
+  const MeshInboxPullPage({required this.entries, required this.hasMore});
+
+  factory MeshInboxPullPage.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxPullPage(
+      entries: _asList(map['entries'])
+          .map((Object? entry) => MeshInboxEntry.fromMap(_asMap(entry)))
+          .toList(growable: false),
+      hasMore: _asBool(map['has_more']),
+    );
+  }
+
+  final List<MeshInboxEntry> entries;
+  final bool hasMore;
+}
+
+class MeshInboxSentMessage {
+  const MeshInboxSentMessage({
+    required this.messageId,
+    required this.targetCount,
+    required this.createdAt,
+    required this.expiresAt,
+  });
+
+  factory MeshInboxSentMessage.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxSentMessage(
+      messageId: _asString(map['message_id']),
+      targetCount: _asInt(map['target_count']),
+      createdAt: _asString(map['created_at']),
+      expiresAt: _asString(map['expires_at']),
+    );
+  }
+
+  final String messageId;
+  final int targetCount;
+  final String createdAt;
+  final String expiresAt;
+}
+
+class MeshOpenedInboxMessage {
+  const MeshOpenedInboxMessage({
+    required this.messageId,
+    required this.spaceId,
+    required this.senderNodeId,
+    required this.kind,
+    required this.bodyJson,
+    required this.createdAt,
+    required this.expiresAt,
+  });
+
+  factory MeshOpenedInboxMessage.fromMap(Map<Object?, Object?> map) {
+    return MeshOpenedInboxMessage(
+      messageId: _asString(map['message_id']),
+      spaceId: _asString(map['space_id']),
+      senderNodeId: _asString(map['sender_node_id']),
+      kind: _asString(map['kind']),
+      bodyJson: _asString(map['body_json']),
+      createdAt: _asString(map['created_at']),
+      expiresAt: _asString(map['expires_at']),
+    );
+  }
+
+  final String messageId;
+  final String spaceId;
+  final String senderNodeId;
+  final String kind;
+  final String bodyJson;
+  final String createdAt;
+  final String expiresAt;
+}
+
+class MeshInboxAckResult {
+  const MeshInboxAckResult({required this.remaining, required this.deleted});
+
+  factory MeshInboxAckResult.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxAckResult(
+      remaining: _asInt(map['remaining']),
+      deleted: _asBool(map['deleted']),
+    );
+  }
+
+  final int remaining;
+  final bool deleted;
+}
+
 Future<MeshNodeIdentity> initializeMeshNode({
   required String userId,
   required String relayUrl,
@@ -622,6 +782,83 @@ Future<MeshNodeIdentity> initializeMeshNode({
     'relay_url': relayUrl,
   });
   return MeshNodeIdentity.fromMap(_asMap(result));
+}
+
+Future<void> configureMeshInbox({
+  required String apiBaseUrl,
+  required String authToken,
+}) async {
+  await _invoke<bool>('configureInbox', <String, Object?>{
+    'api_base_url': apiBaseUrl,
+    'auth_token': authToken,
+  });
+}
+
+Future<MeshInboxDeviceRegistration> registerMeshInboxDevice() async {
+  final Object? result = await _invoke<Object?>('registerInboxDevice');
+  return MeshInboxDeviceRegistration.fromMap(_asMap(result));
+}
+
+Future<List<MeshInboxDevice>> listMeshInboxDevices() async {
+  final Object? result = await _invoke<Object?>('listInboxDevices');
+  return _asList(result)
+      .map((Object? device) => MeshInboxDevice.fromMap(_asMap(device)))
+      .toList(growable: false);
+}
+
+Future<bool> revokeMeshInboxDevice({required String nodeId}) async {
+  final bool? result = await _invoke<bool>('revokeInboxDevice', <String, Object?>{
+    'node_id': nodeId,
+  });
+  return result ?? false;
+}
+
+Future<MeshInboxSentMessage> sendMeshInboxMessage({
+  required String spaceId,
+  required String channelId,
+  required List<String> recipientUserIds,
+  required String bodyJson,
+  String kind = 'message',
+  String? messageId,
+  int? ttlMs,
+}) async {
+  final Object? result = await _invoke<Object?>('sendInboxMessage', <String, Object?>{
+    'space_id': spaceId,
+    'channel_id': channelId,
+    'recipient_user_ids': recipientUserIds,
+    'kind': kind,
+    'body_json': bodyJson,
+    if (messageId != null) 'message_id': messageId,
+    if (ttlMs != null) 'ttl_ms': ttlMs,
+  });
+  return MeshInboxSentMessage.fromMap(_asMap(result));
+}
+
+Future<MeshInboxPullPage> pullMeshInbox({int? limit}) async {
+  final Object? result = await _invoke<Object?>('pullInbox', <String, Object?>{
+    if (limit != null) 'limit': limit,
+  });
+  return MeshInboxPullPage.fromMap(_asMap(result));
+}
+
+Future<MeshOpenedInboxMessage> openMeshInboxEnvelope({
+  required String envelope,
+}) async {
+  final Object? result = await _invoke<Object?>('openInboxEnvelope', <String, Object?>{
+    'envelope': envelope,
+  });
+  return MeshOpenedInboxMessage.fromMap(_asMap(result));
+}
+
+Future<MeshInboxAckResult> ackMeshInboxMessage({
+  required String senderNodeId,
+  required String messageId,
+}) async {
+  final Object? result = await _invoke<Object?>('ackInbox', <String, Object?>{
+    'sender_node_id': senderNodeId,
+    'message_id': messageId,
+  });
+  return MeshInboxAckResult.fromMap(_asMap(result));
 }
 
 Future<MeshNodeStatus> getMeshNodeStatus() async {

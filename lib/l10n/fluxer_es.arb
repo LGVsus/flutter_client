@@ -19768,6 +19768,18 @@
     "@meshSyncOutOfSync": {
         "description": "Tooltip shown when offline mesh data could not finish synchronizing."
     },
+    "meshSyncOutOfSyncTitle": "La malla está desincronizada",
+    "@meshSyncOutOfSyncTitle": {
+        "description": "Title of the popup shown when mesh synchronization fails."
+    },
+    "meshSyncOutOfSyncDescription": "Algunos datos de la malla no se pudieron sincronizar. Reintenta ahora o espera; Fluxer lo intentará de nuevo en segundo plano.",
+    "@meshSyncOutOfSyncDescription": {
+        "description": "Description of the popup shown when mesh synchronization fails."
+    },
+    "meshSyncRetryNow": "Reintentar ahora",
+    "@meshSyncRetryNow": {
+        "description": "Action label to retry mesh synchronization immediately."
+    },
     "meshTransferTooltip": "Datos de malla enviados: {sent} · recibidos: {received}",
     "@meshTransferTooltip": {
         "description": "Tooltip summarizing the amount of mesh data sent and received for a user.",
@@ -19785,6 +19797,55 @@
   "meshShareTransferStatsLabel": "Mostrar mi tráfico de malla a otros",
   "meshShareTransferStatsDescription": "Permite que otros dispositivos de la malla vean cuántos datos de malla envías y recibes. Desactívalo para ocultar tu actividad en los indicadores de transferencia de malla.",
   "meshAttachmentNotDownloaded": "No descargado",
+  "meshDownloadWarningTitle": "¿Descargar este archivo por malla?",
+  "meshDownloadWarningDescription": "Este archivo viene de otra persona en la malla y no ha sido analizado. Descárgalo solo si confías en quien lo envía.",
+  "meshDownloadWarningAccept": "Entendido",
+  "meshDownloadWarningDismiss": "Cerrar",
+  "meshDownloadWarningNeverAsk": "No volver a mostrar",
+  "meshWaitingTitle": "Mensaje esperando destinatarios en la malla",
+  "meshWaitingDescription": "No hay ningún otro dispositivo de la malla conectado en este momento, así que este mensaje se guarda en este dispositivo y se enviará cuando un destinatario se conecte. Activa la siembra en segundo plano para seguir compartiendo mientras Fluxer está en segundo plano.",
+  "meshWaitingEnableBackground": "Activar siembra en segundo plano",
+  "meshWaitingQueuedToast": "Mensaje en cola hasta que se conecte un dispositivo de la malla.",
+  "meshOfflineTitle": "Mensajes sin conexión",
+  "meshOfflineDescription": "Mensajes guardados en este dispositivo esperando a alguien conectado a la malla. El límite global es de 3 KB y hasta 50 mensajes por canal; al alcanzarlo no podrás enviar hasta borrar o editar un mensaje.",
+  "meshOfflineUsageLabel": "Espacio usado",
+  "meshOfflineUsageValue": "{used} de {total}",
+  "@meshOfflineUsageValue": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "meshOfflineEmpty": "No hay mensajes sin conexión esperando.",
+  "meshOfflineMessageFallback": "Mensaje sin conexión",
+  "meshOfflineChannelCount": "{channel} · {count}/{max} mensajes",
+  "@meshOfflineChannelCount": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "meshOfflineEditTitle": "Editar mensaje sin conexión",
+  "meshOfflineEditHint": "Mensaje",
+  "meshOfflineEditEmptyError": "El mensaje no puede estar vacío.",
+  "meshOfflineLoadFailed": "No se pudieron cargar los mensajes sin conexión.",
+  "meshOfflineDeleteTitle": "¿Borrar este mensaje sin conexión?",
+  "meshOfflineDeleteBody": "Esto elimina el mensaje en cola de este dispositivo. No se enviará más tarde.",
+  "meshOfflineDeleted": "Mensaje sin conexión borrado",
+  "meshOfflineDeleteFailed": "No se pudo borrar el mensaje sin conexión.",
+  "meshOfflineUpdated": "Mensaje sin conexión actualizado",
+  "meshOfflineUpdateFailed": "No se pudo actualizar el mensaje sin conexión.",
   "meshAttachmentSeederCount": "{count} seeders",
   "meshAttachmentSeederPresence": "{active}/{registered} seeders",
   "meshAttachmentLeecherCount": "{count} leechers",

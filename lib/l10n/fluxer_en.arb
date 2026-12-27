@@ -29129,6 +29129,18 @@
   "@meshSyncOutOfSync": {
     "description": "Tooltip shown when offline mesh data could not finish synchronizing."
   },
+  "meshSyncOutOfSyncTitle": "Mesh is out of sync",
+  "@meshSyncOutOfSyncTitle": {
+    "description": "Title of the popup shown when mesh synchronization fails."
+  },
+  "meshSyncOutOfSyncDescription": "Some mesh data couldn't finish syncing. Retry now or wait; Fluxer will try again in the background.",
+  "@meshSyncOutOfSyncDescription": {
+    "description": "Description of the popup shown when mesh synchronization fails."
+  },
+  "meshSyncRetryNow": "Retry now",
+  "@meshSyncRetryNow": {
+    "description": "Action label to retry mesh synchronization immediately."
+  },
   "meshTransferTooltip": "Mesh data sent: {sent} · received: {received}",
   "@meshTransferTooltip": {
     "description": "Tooltip summarizing the amount of mesh data sent and received for a user.",
@@ -29189,6 +29201,109 @@
   "@meshBackgroundSyncEnableFailed": {
     "description": "Toast shown when enabling background mesh seeding fails."
   },
+  "meshWaitingTitle": "Message waiting for Mesh recipients",
+  "@meshWaitingTitle": {
+    "description": "Title of the dialog shown when a message is queued because no Mesh recipient is connected."
+  },
+  "meshWaitingDescription": "No other Mesh device is connected right now, so this message is saved on this device and will be sent when a recipient comes online. Turn on background seeding to keep sharing while Fluxer is in the background.",
+  "@meshWaitingDescription": {
+    "description": "Description of the dialog shown when a message is queued because no Mesh recipient is connected."
+  },
+  "meshWaitingEnableBackground": "Turn on background seeding",
+  "@meshWaitingEnableBackground": {
+    "description": "Confirm button label to enable background mesh seeding from the waiting-for-recipients dialog."
+  },
+  "meshWaitingQueuedToast": "Message queued until a Mesh device connects.",
+  "@meshWaitingQueuedToast": {
+    "description": "Toast shown when a message is queued and the background seeding prompt is no longer shown."
+  },
+  "meshOfflineTitle": "Offline messages",
+  "@meshOfflineTitle": {
+    "description": "Title of the offline mesh message queue section in advanced settings."
+  },
+  "meshOfflineDescription": "Messages waiting on this device for someone connected to the mesh. The global limit is 3 KB and up to 50 messages per channel; at the limit you can't send until you delete or edit a queued message.",
+  "@meshOfflineDescription": {
+    "description": "Description of the offline mesh message queue section."
+  },
+  "meshOfflineUsageLabel": "Space used",
+  "@meshOfflineUsageLabel": {
+    "description": "Label for the global offline message queue usage row."
+  },
+  "meshOfflineUsageValue": "{used} of {total}",
+  "@meshOfflineUsageValue": {
+    "description": "Value showing used and total offline queue storage.",
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "meshOfflineEmpty": "No offline messages are waiting.",
+  "@meshOfflineEmpty": {
+    "description": "Empty state for the offline mesh message queue section."
+  },
+  "meshOfflineMessageFallback": "Offline message",
+  "@meshOfflineMessageFallback": {
+    "description": "Fallback title for a queued offline message without readable text."
+  },
+  "meshOfflineChannelCount": "{channel} · {count}/{max} messages",
+  "@meshOfflineChannelCount": {
+    "description": "Subtitle for a queued offline message showing channel name and per-channel message count.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "meshOfflineEditTitle": "Edit offline message",
+  "@meshOfflineEditTitle": {
+    "description": "Title of the sheet used to edit a queued offline message."
+  },
+  "meshOfflineEditHint": "Message",
+  "@meshOfflineEditHint": {
+    "description": "Input hint for editing a queued offline message."
+  },
+  "meshOfflineEditEmptyError": "Message can't be empty.",
+  "@meshOfflineEditEmptyError": {
+    "description": "Validation error when an edited offline message is empty."
+  },
+  "meshOfflineLoadFailed": "Couldn't load offline messages.",
+  "@meshOfflineLoadFailed": {
+    "description": "Error shown when the offline message queue cannot be loaded."
+  },
+  "meshOfflineDeleteTitle": "Delete offline message?",
+  "@meshOfflineDeleteTitle": {
+    "description": "Confirmation title before deleting a queued offline message."
+  },
+  "meshOfflineDeleteBody": "This removes the queued message from this device. It won't be sent later.",
+  "@meshOfflineDeleteBody": {
+    "description": "Confirmation body before deleting a queued offline message."
+  },
+  "meshOfflineDeleted": "Offline message deleted",
+  "@meshOfflineDeleted": {
+    "description": "Toast shown after deleting a queued offline message."
+  },
+  "meshOfflineDeleteFailed": "Couldn't delete the offline message.",
+  "@meshOfflineDeleteFailed": {
+    "description": "Toast shown when deleting a queued offline message fails."
+  },
+  "meshOfflineUpdated": "Offline message updated",
+  "@meshOfflineUpdated": {
+    "description": "Toast shown after editing a queued offline message."
+  },
+  "meshOfflineUpdateFailed": "Couldn't update the offline message.",
+  "@meshOfflineUpdateFailed": {
+    "description": "Toast shown when editing a queued offline message fails."
+  },
   "meshTransferIndicatorLabel": "Show mesh transfer indicator",
   "@meshTransferIndicatorLabel": {
     "description": "Label for the setting that toggles mesh transfer indicators in community and DM lists."
@@ -29208,6 +29323,26 @@
   "meshAttachmentNotDownloaded": "Not downloaded",
   "@meshAttachmentNotDownloaded": {
     "description": "Status shown for a chat attachment that is not stored on this device yet."
+  },
+  "meshDownloadWarningTitle": "Download this file over mesh?",
+  "@meshDownloadWarningTitle": {
+    "description": "Title of the warning shown before downloading a mesh attachment."
+  },
+  "meshDownloadWarningDescription": "This file comes from another person on the mesh and hasn't been scanned. Only download it if you trust the sender.",
+  "@meshDownloadWarningDescription": {
+    "description": "Description of the warning shown before downloading a mesh attachment."
+  },
+  "meshDownloadWarningAccept": "Understood",
+  "@meshDownloadWarningAccept": {
+    "description": "Confirm button that downloads the mesh attachment after the warning."
+  },
+  "meshDownloadWarningDismiss": "Close",
+  "@meshDownloadWarningDismiss": {
+    "description": "Button that closes the mesh download warning without downloading."
+  },
+  "meshDownloadWarningNeverAsk": "Don't show again",
+  "@meshDownloadWarningNeverAsk": {
+    "description": "Button that suppresses the mesh download warning and downloads the attachment."
   },
   "meshAttachmentSeederCount": "{count} seeders",
   "@meshAttachmentSeederCount": {

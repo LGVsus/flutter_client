@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
@@ -282,9 +283,10 @@ class AttachmentMediaGrid extends ConsumerWidget {
     Attachment attachment, {
     required double cellWidth,
     required double cellHeight,
+    String? localPath,
+    bool wrapMeshOverlay = true,
   }) {
     final bool isVideo = attachment.isVideo;
-    final bool canOpen = attachmentHasLoadableUrl(attachment);
     final HdrDisplayMode hdrDisplayMode = ProviderScope.containerOf(
       context,
     ).read(appearancePreferencesProvider).hdrDisplayMode;
@@ -293,6 +295,8 @@ class AttachmentMediaGrid extends ConsumerWidget {
       dimensionSize,
     );
     final MeshChatDownloadLocator? mesh = _meshFor(attachment);
+    final bool canOpen =
+        attachmentHasLoadableUrl(attachment) || (mesh != null && isVideo);
     final String displayUrl = isVideo
         ? (ChatVideoSource.fromAttachment(attachment, dimensions).posterUrl ??
               '')
@@ -359,7 +363,21 @@ class AttachmentMediaGrid extends ConsumerWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: <Widget>[
-                        if (displayUrl.isEmpty)
+                        if (localPath != null && localPath.isNotEmpty)
+                          Image.file(
+                            File(localPath),
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            cacheWidth: cache.width,
+                            cacheHeight: cache.height,
+                            errorBuilder:
+                                (
+                                  BuildContext context,
+                                  Object error,
+                                  StackTrace? stackTrace,
+                                ) => const MediaLoadErrorPlaceholder(),
+                          )
+                        else if (displayUrl.isEmpty)
                           const MediaLoadErrorPlaceholder()
                         else
                           ChatNetworkImage(
@@ -385,7 +403,7 @@ class AttachmentMediaGrid extends ConsumerWidget {
         ),
       ),
     );
-    if (isVideo || mesh == null) {
+    if (isVideo || mesh == null || !wrapMeshOverlay) {
       return tile;
     }
     return MeshImageDownloadOverlay(
@@ -397,7 +415,18 @@ class AttachmentMediaGrid extends ConsumerWidget {
         proxyUrl: attachment.proxyUrl,
       ),
       fallbackFilename: attachment.filename,
-      onDownloaded: () => unawaited(_openMedia(context, attachment)),
+      onDownloaded: attachmentHasLoadableUrl(attachment)
+          ? () => unawaited(_openMedia(context, attachment))
+          : null,
+      downloadedChildBuilder: (BuildContext context, String? localPath) =>
+          _buildTile(
+            context,
+            attachment,
+            cellWidth: cellWidth,
+            cellHeight: cellHeight,
+            localPath: localPath,
+            wrapMeshOverlay: false,
+          ),
       child: tile,
     );
   }

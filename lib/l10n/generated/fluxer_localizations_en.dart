@@ -23749,6 +23749,20 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
       'Couldn\'t start background mesh seeding. Try again.';
 
   @override
+  String get meshWaitingTitle => 'Message waiting for Mesh recipients';
+
+  @override
+  String get meshWaitingDescription =>
+      'No other Mesh device is connected right now, so this message is saved on this device and will be sent when a recipient comes online. Turn on background seeding to keep sharing while Fluxer is in the background.';
+
+  @override
+  String get meshWaitingEnableBackground => 'Turn on background seeding';
+
+  @override
+  String get meshWaitingQueuedToast =>
+      'Message queued until a Mesh device connects.';
+
+  @override
   String get meshTransferIndicatorLabel => 'Show mesh transfer indicator';
 
   @override
@@ -23852,6 +23866,87 @@ class FluxerLocalizationsEn extends FluxerLocalizations {
 
   @override
   String get meshStorageLoadFailed => 'Couldn\'t load local mesh storage.';
+
+  @override
+  @override
+  String get meshSyncOutOfSyncTitle => 'Mesh is out of sync';
+
+  @override
+  String get meshSyncOutOfSyncDescription =>
+      'Some mesh data couldn\'t finish syncing. Retry now or wait; Fluxer will try again in the background.';
+
+  @override
+  String get meshSyncRetryNow => 'Retry now';
+
+  @override
+  String get meshOfflineTitle => 'Offline messages';
+
+  @override
+  String get meshOfflineDescription =>
+      'Messages waiting on this device for someone connected to the mesh. The global limit is 3 KB and up to 50 messages per channel; at the limit you can\'t send until you delete or edit a queued message.';
+
+  @override
+  String get meshOfflineUsageLabel => 'Space used';
+
+  @override
+  String meshOfflineUsageValue(String used, String total) => '$used of $total';
+
+  @override
+  String get meshOfflineEmpty => 'No offline messages are waiting.';
+
+  @override
+  String get meshOfflineMessageFallback => 'Offline message';
+
+  @override
+  String meshOfflineChannelCount(String channel, int count, int max) =>
+      '$channel · $count/$max messages';
+
+  @override
+  String get meshOfflineEditTitle => 'Edit offline message';
+
+  @override
+  String get meshOfflineEditHint => 'Message';
+
+  @override
+  String get meshOfflineEditEmptyError => 'Message can\'t be empty.';
+
+  @override
+  String get meshOfflineLoadFailed => 'Couldn\'t load offline messages.';
+
+  @override
+  String get meshOfflineDeleteTitle => 'Delete offline message?';
+
+  @override
+  String get meshOfflineDeleteBody =>
+      'This removes the queued message from this device. It won\'t be sent later.';
+
+  @override
+  String get meshOfflineDeleted => 'Offline message deleted';
+
+  @override
+  String get meshOfflineDeleteFailed => 'Couldn\'t delete the offline message.';
+
+  @override
+  String get meshOfflineUpdated => 'Offline message updated';
+
+  @override
+  String get meshOfflineUpdateFailed => 'Couldn\'t update the offline message.';
+
+  @override
+  String get meshDownloadWarningTitle => 'Download this file over mesh?';
+
+  @override
+  String get meshDownloadWarningDescription =>
+      'This file comes from another person on the mesh and hasn\'t been scanned. Only download it if you trust the sender.';
+
+  @override
+  String get meshDownloadWarningAccept => 'Understood';
+
+  @override
+  String get meshDownloadWarningDismiss => 'Close';
+
+  @override
+  String get meshDownloadWarningNeverAsk => 'Don\'t show again';
 
   @override
   String get guildSettingsCategoryDevice => 'This device';

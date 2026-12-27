@@ -1,14 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/core/api/dio_error_message.dart';
 import 'package:fluxer_app/core/api/retry_after.dart';
 import 'package:fluxer_app/core/api/retry_interceptor.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/experiments/experiments_provider.dart';
+import 'package:fluxer_app/core/local_settings/local_setting_keys.dart';
+import 'package:fluxer_app/core/local_settings/local_settings_store.dart';
+import 'package:fluxer_app/core/local_settings/local_settings_store_provider.dart';
+import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
+import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/permissions/channel_effective_permissions.dart';
 import 'package:fluxer_app/core/permissions/channel_permission_cache_provider.dart';
 import 'package:fluxer_app/core/permissions/permission.dart';
@@ -21,6 +29,7 @@ import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart'
 import 'package:fluxer_app/core/push/apns/apns_mobile_device_registration.dart';
 import 'package:fluxer_app/core/push/notification/permission.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
+import 'package:fluxer_app/core/router/shell_navigator_keys.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/core/utils/message_mention_resolver.dart';
 import 'package:fluxer_app/features/channels/data/read_state_utils.dart';
@@ -100,6 +109,8 @@ class MessageSender {
   final UploadKeepAlive _uploadKeepAlive = UploadKeepAlive();
 
   final Set<String> _preparingSendKeys = <String>{};
+
+  bool _pendingMeshBackgroundPrompt = false;
 
   Future<void> sendMessage({
     String? text,
@@ -992,6 +1003,21 @@ class MessageSender {
     bool tts = false,
     PollCreateRequest? poll,
   }) async {
+    if (await _trySendMeshWithoutAttachments(
+      channelId: channelId,
+      outgoingText: outgoingText,
+      replyToId: replyToId,
+      clientNonce: clientNonce,
+      stickerIds: stickerIds,
+      favoriteMemeId: favoriteMemeId,
+      favoriteItemId: favoriteItemId,
+      optimisticMessageId: optimisticMessageId,
+      messageFlags: messageFlags,
+      tts: tts,
+      poll: poll,
+    )) {
+      return;
+    }
     final DateTime sendStartedAt = DateTime.now();
     try {
       final Message sent = await sendWithRateLimitRetry(
@@ -1045,6 +1071,449 @@ class MessageSender {
       }
       _failLocalSend(local, error);
     }
+  }
+
+  static final RegExp _meshSnowflakePattern = RegExp(r'^[1-9]\d{0,19}$');
+
+  bool _isMeshSnowflake(String value) => _meshSnowflakePattern.hasMatch(value);
+
+  Future<bool> _trySendMeshWithoutAttachments({
+    required String channelId,
+    required String outgoingText,
+    required String? replyToId,
+    required String clientNonce,
+    required List<String> stickerIds,
+    required String? favoriteMemeId,
+    required String? favoriteItemId,
+    required String optimisticMessageId,
+    required int? messageFlags,
+    required bool tts,
+    required PollCreateRequest? poll,
+  }) {
+    return _trySendMeshMessage(
+      channelId: channelId,
+      outgoingText: outgoingText,
+      replyToId: replyToId,
+      clientNonce: clientNonce,
+      optimisticMessageId: optimisticMessageId,
+      stickerIds: stickerIds,
+      favoriteMemeId: favoriteMemeId,
+      favoriteItemId: favoriteItemId,
+      messageFlags: messageFlags,
+      tts: tts,
+      poll: poll,
+      pendingAttachments: const <PendingAttachment>[],
+      uploadNotifier: null,
+      guildIdHint: null,
+    );
+  }
+
+  Future<bool> _trySendMeshMessage({
+    required String channelId,
+    required String outgoingText,
+    required String? replyToId,
+    required String clientNonce,
+    required String optimisticMessageId,
+    required List<String> stickerIds,
+    required String? favoriteMemeId,
+    required String? favoriteItemId,
+    required int? messageFlags,
+    required bool tts,
+    required PollCreateRequest? poll,
+    required List<PendingAttachment> pendingAttachments,
+    required CloudUploadController? uploadNotifier,
+    String? guildIdHint,
+  }) async {
+    if (!isFluxerMeshSupported ||
+        !MeshConfig.isConfigured ||
+        stickerIds.isNotEmpty ||
+        favoriteMemeId != null ||
+        favoriteItemId != null ||
+        tts ||
+        poll != null ||
+        !_isMeshSnowflake(channelId) ||
+        !_isMeshSnowflake(clientNonce)) {
+      return false;
+    }
+    final bool hasAttachments = pendingAttachments.isNotEmpty;
+    if (hasAttachments && uploadNotifier == null) {
+      return false;
+    }
+    final String? currentUserId = ref.read(currentUserIdProvider);
+    if (currentUserId == null || !_isMeshSnowflake(currentUserId)) {
+      return false;
+    }
+    try {
+      final db.FluxerDatabase database = ref.read(fluxerDatabaseProvider);
+      final db.User? currentUser = await database.userDao.getUserById(
+        currentUserId,
+      );
+      if (currentUser == null) {
+        return false;
+      }
+      final List<String> recipientUserIds = await _meshRecipientUserIds(
+        database,
+        channelId,
+        currentUserId,
+      );
+      if (recipientUserIds.isEmpty) {
+        return false;
+      }
+      String guildId = guildIdHint ?? '';
+      if (guildId.isEmpty) {
+        guildId =
+            (await database.channelDao.getChannelById(channelId))?.guildId ??
+            '';
+      }
+      final Map<String, Object?> body = <String, Object?>{
+        'content': outgoingText,
+        'author': <String, Object?>{
+          'id': currentUser.id,
+          'username': currentUser.username,
+          'discriminator': currentUser.discriminator,
+          'global_name': currentUser.globalName,
+          'avatar': currentUser.avatar,
+          'avatar_color': currentUser.avatarColor,
+          'flags': 0,
+          'bot': currentUser.bot,
+          'system': currentUser.system,
+        },
+        'flags': messageFlags ?? 0,
+      };
+      if (replyToId != null && _isMeshSnowflake(replyToId)) {
+        body['message_reference'] = <String, Object?>{
+          'channel_id': channelId,
+          'message_id': replyToId,
+          if (guildId.isNotEmpty && _isMeshSnowflake(guildId))
+            'guild_id': guildId,
+          'type': 0,
+        };
+      }
+      final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+      final List<Attachment> meshAttachments = <Attachment>[];
+      int attachmentBytes = 0;
+      if (hasAttachments) {
+        for (final PendingAttachment pending in pendingAttachments) {
+          final String attachmentId = clientNonceGenerator.next();
+          final MeshChatAttachmentDescriptor? descriptor;
+          try {
+            final String sourcePath = pending.file.path.trim();
+            descriptor = sourcePath.isEmpty
+                ? await mesh.seedChatAttachment(
+                    channelId: channelId,
+                    messageId: clientNonce,
+                    attachmentId: attachmentId,
+                    filename: pending.filename,
+                    contentType: pending.contentType,
+                    bytes: await pending.file.readAsBytes(),
+                    galleryAssetId: pending.galleryAssetId,
+                    sourceUri: pending.sourceUri,
+                    guildId: guildId.isEmpty ? null : guildId,
+                  )
+                : await mesh.seedChatAttachment(
+                    channelId: channelId,
+                    messageId: clientNonce,
+                    attachmentId: attachmentId,
+                    filename: pending.filename,
+                    contentType: pending.contentType,
+                    sourcePath: sourcePath,
+                    galleryAssetId: pending.galleryAssetId,
+                    sourceUri: pending.sourceUri,
+                    guildId: guildId.isEmpty ? null : guildId,
+                  );
+          } on Object catch (error, stackTrace) {
+            talker.warning(
+              '[ChatViewModel] mesh attachment seed failed '
+              'attachmentId=$attachmentId',
+              error,
+              stackTrace,
+            );
+            return false;
+          }
+          if (descriptor == null) {
+            return false;
+          }
+          attachmentBytes += descriptor.size;
+          meshAttachments.add(
+            Attachment(
+              id: attachmentId,
+              filename: pending.filename,
+              description: pending.description,
+              url: '',
+              contentType: pending.contentType,
+              size: descriptor.size,
+              width: pending.width,
+              height: pending.height,
+              flags: pending.flags,
+              duration: pending.duration,
+              waveform: pending.waveform,
+            ),
+          );
+        }
+        body['attachments'] = <Map<String, Object?>>[
+          for (final Attachment attachment in meshAttachments)
+            <String, Object?>{
+              'id': attachment.id,
+              'filename': attachment.filename,
+              if (attachment.description != null)
+                'description': attachment.description,
+              'content_type': attachment.contentType,
+              'size': attachment.size,
+              'width': attachment.width,
+              'height': attachment.height,
+              'flags': attachment.flags,
+              if (attachment.duration != null) 'duration': attachment.duration,
+              if (attachment.waveform != null) 'waveform': attachment.waveform,
+            },
+        ];
+      }
+      final String spaceId = 'sp_channel_${channelId.padLeft(16, '0')}';
+      final MeshInboxSentMessage? sent = await mesh.sendOrQueueMeshMessage(
+        channelId: channelId,
+        spaceId: spaceId,
+        recipientUserIds: recipientUserIds,
+        bodyJson: jsonEncode(body),
+        kind: 'message',
+        messageId: clientNonce,
+        attachmentBytes: attachmentBytes,
+      );
+      final Message? local =
+          _ctx.outbox.inFlightOptimisticMessages[clientNonce] ??
+          _ctx.outbox.localSends[clientNonce];
+      if (local == null) {
+        talker.warning(
+          '[ChatViewModel] mesh send lost local state messageId=$clientNonce',
+        );
+        if (hasAttachments) {
+          uploadNotifier!.preserveMessageUpload(clientNonce);
+          _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
+        }
+        return true;
+      }
+      final Message delivered = local.copyWith(
+        attachments: hasAttachments ? meshAttachments : local.attachments,
+        deliveryState: MessageDeliveryState.sent,
+        sendError: null,
+      );
+      _ctx.outbox.retrySendOptions.remove(optimisticMessageId);
+      recordSentExpressions(
+        content: outgoingText,
+        stickerIds: const <String>[],
+        favoriteMemeId: null,
+      );
+      unawaited(
+        recordSlowmodeSendOnSuccess(
+          channelId,
+          delivered.timestamp,
+          DateTime.now(),
+        ),
+      );
+      _ctx.outbox.commitDeliveredOptimisticSend(
+        channelId: channelId,
+        optimisticMessageId: optimisticMessageId,
+        sent: delivered,
+      );
+      try {
+        await database.messageDao.upsertMessage(delivered.toCompanion());
+      } on Object catch (error, st) {
+        talker.warning(
+          '[ChatViewModel] mesh local message persist failed',
+          error,
+          st,
+        );
+      }
+      if (hasAttachments) {
+        uploadNotifier!.preserveMessageUpload(clientNonce);
+        _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
+      }
+      talker.debug(
+        '[ChatViewModel] mesh send '
+        'messageId=${sent?.messageId ?? clientNonce} '
+        'queued=${sent == null} recipients=${recipientUserIds.length} '
+        'attachments=${meshAttachments.length}',
+      );
+      if (sent == null) {
+        unawaited(_handleMeshQueuedSend());
+      }
+      return true;
+    } on Object catch (error, st) {
+      talker.error(
+        '[ChatViewModel] mesh send failed channelId=$channelId',
+        error,
+        st,
+      );
+      if (error is MeshOfflineQueueException &&
+          (error.failure == MeshOfflineQueueFailure.quotaExceeded ||
+              error.failure == MeshOfflineQueueFailure.channelLimitExceeded)) {
+        final FluxerLocalizations l10n = ref.read(appLocalizationsProvider);
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              FluxerToast(
+                message: l10n.meshOfflineDescription,
+                variant: FluxerToastVariant.warning,
+                duration: const Duration(seconds: 6),
+              ),
+            );
+      }
+      if (hasAttachments) {
+        handleSendFailure(optimisticMessageId, error);
+        _parkFailedLocalSend(optimisticMessageId, clientNonce);
+      } else {
+        final Message? local = _ctx.outbox.localSends[clientNonce];
+        if (local != null) {
+          _failLocalSend(local, error);
+        } else {
+          _showUnexpectedSendError();
+        }
+      }
+      return true;
+    }
+  }
+
+  Future<void> _handleMeshQueuedSend() async {
+    if (!ref.mounted || _pendingMeshBackgroundPrompt) {
+      return;
+    }
+    final String? userId = ref.read(currentUserIdProvider);
+    if (userId == null || userId.trim().isEmpty) {
+      _showMeshWaitingToast();
+      return;
+    }
+    final LocalSettingsStore store = ref.read(localSettingsStoreProvider);
+    if (store.read(LocalSettingKeys.meshBackgroundSyncPromptShown)) {
+      _showMeshWaitingToast();
+      return;
+    }
+    _pendingMeshBackgroundPrompt = true;
+    try {
+      final MeshBackgroundSyncState state = await ref
+          .read(meshRuntimeProvider)
+          .backgroundSyncState(userId);
+      if (!ref.mounted) {
+        return;
+      }
+      if (state.optedIn) {
+        store.write(LocalSettingKeys.meshBackgroundSyncPromptShown, true);
+        _showMeshWaitingToast();
+        return;
+      }
+      final BuildContext? context = rootNavigatorKey.currentContext;
+      if (context == null || !context.mounted) {
+        _showMeshWaitingToast();
+        return;
+      }
+      store.write(LocalSettingKeys.meshBackgroundSyncPromptShown, true);
+      final FluxerLocalizations l10n = ref.read(appLocalizationsProvider);
+      await FluxerConfirmModal.show(
+        context,
+        title: l10n.meshWaitingTitle,
+        description: l10n.meshWaitingDescription,
+        confirmLabel: l10n.meshWaitingEnableBackground,
+        onConfirm: () => unawaited(_enableMeshBackgroundSync(userId)),
+      );
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[ChatViewModel] mesh waiting prompt failed',
+        error,
+        stackTrace,
+      );
+    } finally {
+      _pendingMeshBackgroundPrompt = false;
+    }
+  }
+
+  void _showMeshWaitingToast() {
+    if (!ref.mounted) {
+      return;
+    }
+    ref
+        .read(toastProvider.notifier)
+        .show(
+          FluxerToast(
+            message: ref.read(appLocalizationsProvider).meshWaitingQueuedToast,
+            variant: FluxerToastVariant.info,
+          ),
+        );
+  }
+
+  Future<void> _enableMeshBackgroundSync(String userId) async {
+    MeshBackgroundSyncState state;
+    try {
+      state = await ref
+          .read(meshRuntimeProvider)
+          .setBackgroundSyncEnabled(userId: userId, enabled: true);
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[ChatViewModel] mesh background sync enable failed',
+        error,
+        stackTrace,
+      );
+      state = MeshBackgroundSyncState.disabled;
+    }
+    if (!ref.mounted) {
+      return;
+    }
+    if (!state.optedIn) {
+      ref
+          .read(toastProvider.notifier)
+          .show(
+            FluxerToast(
+              message: ref
+                  .read(appLocalizationsProvider)
+                  .meshBackgroundSyncEnableFailed,
+              variant: FluxerToastVariant.warning,
+            ),
+          );
+      return;
+    }
+    if (!state.batteryExempt) {
+      await requestMeshBackgroundSyncBatteryExemption();
+    }
+  }
+
+  Future<List<String>> _meshRecipientUserIds(
+    db.FluxerDatabase database,
+    String channelId,
+    String currentUserId,
+  ) async {
+    final db.DmChannel? dm = await database.dmChannelDao.getDmChannelById(
+      channelId,
+    );
+    if (dm != null) {
+      final Set<String> recipients = <String>{dm.recipientId};
+      try {
+        final Object? decoded = jsonDecode(dm.recipientIds);
+        if (decoded is List<Object?>) {
+          for (final Object? item in decoded) {
+            if (item is String) {
+              recipients.add(item);
+            }
+          }
+        }
+      } on Object {
+        // Keep the primary recipient when stored JSON is malformed.
+      }
+      return recipients
+          .where((String id) => id.isNotEmpty && id != currentUserId)
+          .toList(growable: false);
+    }
+    final db.Channel? channel = await database.channelDao.getChannelById(
+      channelId,
+    );
+    final String guildId = channel?.guildId ?? '';
+    if (guildId.isEmpty) {
+      return const <String>[];
+    }
+    final List<db.Member> members = await database.memberDao.getMembers(
+      guildId,
+    );
+    final Set<String> recipients = <String>{
+      for (final db.Member member in members)
+        if (member.userId.isNotEmpty && member.userId != currentUserId)
+          member.userId,
+    };
+    return recipients.toList(growable: false);
   }
 
   final Map<String, Future<void>> _orderedAttachmentSends =
@@ -1105,6 +1574,34 @@ class MessageSender {
           .chatUploadingAttachmentsSummary(fileCount),
     );
     try {
+      final List<PendingAttachment> meshPendingAttachments =
+          List<PendingAttachment>.of(
+            ref
+                    .read(
+                      messageUploadSessionsProvider(readAccountUserId(ref)),
+                    )[clientNonce]
+                    ?.attachments ??
+                const <PendingAttachment>[],
+          );
+      if (meshPendingAttachments.isNotEmpty &&
+          await _trySendMeshMessage(
+            channelId: channelId,
+            outgoingText: outgoingText,
+            replyToId: replyToId,
+            clientNonce: clientNonce,
+            optimisticMessageId: optimisticMessageId,
+            stickerIds: stickerIds,
+            favoriteMemeId: favoriteMemeId,
+            favoriteItemId: favoriteItemId,
+            messageFlags: messageFlags,
+            tts: tts,
+            poll: null,
+            pendingAttachments: meshPendingAttachments,
+            uploadNotifier: uploadNotifier,
+            guildIdHint: null,
+          )) {
+        return;
+      }
       final prepared = await uploadNotifier.prepareSessionForSend(
         nonce: clientNonce,
         favoriteMemePayload: favoriteMemeId != null || favoriteItemId != null,
