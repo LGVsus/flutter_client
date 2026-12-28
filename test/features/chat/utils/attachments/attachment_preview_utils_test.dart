@@ -35,6 +35,35 @@ void main() {
       );
     });
 
+    test('accepts mesh textual attachments only when mesh source is allowed', () {
+      final Attachment meshNote = _attachment(
+        url: '',
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+      );
+      expect(isTextualAttachment(meshNote), isFalse);
+      expect(isTextualAttachment(meshNote, allowMeshSource: true), isTrue);
+      expect(
+        isTextualAttachment(
+          _attachment(url: '', filename: 'a.pdf', contentType: 'application/pdf'),
+          allowMeshSource: true,
+        ),
+        isFalse,
+      );
+      expect(
+        isTextualAttachment(
+          _attachment(
+            url: '',
+            filename: 'notes.txt',
+            contentType: 'text/plain',
+            expired: true,
+          ),
+          allowMeshSource: true,
+        ),
+        isFalse,
+      );
+    });
+
     test('accepts textual MIME prefixes and exact types', () {
       expect(
         isTextualAttachment(
@@ -76,6 +105,32 @@ void main() {
   });
 
   group('shouldPreviewAttachment', () {
+    test('allows mesh textual previews within size limit', () {
+      final Attachment meshNote = _attachment(
+        url: '',
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+        size: 1024,
+      );
+      expect(shouldPreviewAttachment(meshNote), isFalse);
+      expect(
+        shouldPreviewAttachment(meshNote, allowMeshSource: true),
+        isTrue,
+      );
+      expect(
+        shouldPreviewAttachment(
+          _attachment(
+            url: '',
+            filename: 'notes.txt',
+            contentType: 'text/plain',
+            size: kTextPreviewMaxBytes + 1,
+          ),
+          allowMeshSource: true,
+        ),
+        isFalse,
+      );
+    });
+
     test('rejects files over 128KB', () {
       expect(
         shouldPreviewAttachment(

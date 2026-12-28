@@ -748,7 +748,10 @@ class Pagination {
     final ({String oldest, String newest})? segment =
         await _storedSegmentContaining(channelId, serverBacked.last.id);
     if (segment == null) {
-      return const <Message>[];
+      return <Message>[
+        for (final Message message in cached)
+          if (isLocalOnlyMessage(message)) message,
+      ];
     }
     return <Message>[
       for (final Message message in cached)
@@ -761,7 +764,7 @@ class Pagination {
   Future<bool> loadedWindowIsPresent(List<Message> messages) async {
     final String? tailId = newestServerBackedMessageId(messages);
     if (tailId == null) {
-      return false;
+      return messages.any(isLocalOnlyMessage);
     }
     final ({bool hasMoreNewer, bool needsTailProbe}) consult =
         await hasNewerMessagesThanChannel(tailId);

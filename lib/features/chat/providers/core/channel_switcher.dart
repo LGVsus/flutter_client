@@ -796,14 +796,20 @@ class ChannelSwitcher {
       if (!isCurrentSwitch()) {
         return;
       }
-      final List<Message> queuedSeed = mergeMentionHighlightFlags(
-        queuedSeedRows,
+      final List<Message> localSeed = mergeMentionHighlightFlags(
+        _ctx.outbox.mergeInFlightSends(
+          channelId,
+          mergeMessagesSorted(
+            cached.where(isLocalOnlyMessage).toList(),
+            queuedSeedRows,
+          ),
+        ),
         currentUserId: currentUserId,
       );
-      if (queuedSeed.isNotEmpty) {
+      if (localSeed.isNotEmpty) {
         _replaceLiveWindow(
           channelId: channelId,
-          messages: queuedSeed,
+          messages: localSeed,
           isLoading: true,
           isSyncingMessages: false,
           hasMoreMessages: true,

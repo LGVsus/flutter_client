@@ -185,8 +185,11 @@ String normalizeAttachmentContentType(String? contentType) {
   return (contentType ?? '').toLowerCase().split(';').first.trim();
 }
 
-bool isTextualAttachment(Attachment attachment) {
-  if (!attachmentHasLoadableUrl(attachment)) {
+bool isTextualAttachment(
+  Attachment attachment, {
+  bool allowMeshSource = false,
+}) {
+  if (!allowMeshSource && !attachmentHasLoadableUrl(attachment)) {
     return false;
   }
   if (attachment.expired ?? false) {
@@ -210,8 +213,11 @@ bool isTextualAttachment(Attachment attachment) {
   return false;
 }
 
-bool shouldPreviewAttachment(Attachment attachment) {
-  if (!isTextualAttachment(attachment)) {
+bool shouldPreviewAttachment(
+  Attachment attachment, {
+  bool allowMeshSource = false,
+}) {
+  if (!isTextualAttachment(attachment, allowMeshSource: allowMeshSource)) {
     return false;
   }
   final int? size = attachment.size;

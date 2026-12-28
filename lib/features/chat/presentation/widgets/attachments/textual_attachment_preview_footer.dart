@@ -18,6 +18,7 @@ class TextualAttachmentPreviewFooter extends StatelessWidget {
     required this.onToggleExpanded,
     required this.onSelectLanguage,
     required this.onMoreOptions,
+    this.onDownload,
     this.onOpenFullscreen,
     this.countKind = TextualPreviewCountKind.line,
     this.showLanguageButton = true,
@@ -34,6 +35,7 @@ class TextualAttachmentPreviewFooter extends StatelessWidget {
   final VoidCallback? onOpenFullscreen;
   final VoidCallback onSelectLanguage;
   final VoidCallback onMoreOptions;
+  final VoidCallback? onDownload;
   final TextualPreviewCountKind countKind;
   final bool showLanguageButton;
   final bool showFullscreenButton;
@@ -146,6 +148,17 @@ class TextualAttachmentPreviewFooter extends StatelessWidget {
                   color: colors.textSecondary,
                 ),
               ),
+              if (onDownload != null)
+                IconButton(
+                  tooltip: l10n.chatAttachmentDownload,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onDownload,
+                  icon: PhosphorIcon(
+                    PhosphorIconsBold.downloadSimple,
+                    size: 16,
+                    color: colors.textSecondary,
+                  ),
+                ),
             ],
           ),
           if (canExpand)

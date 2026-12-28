@@ -125,7 +125,7 @@ class MeshRuntime {
   final ValueNotifier<int> meshStorageRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
-  static const Duration _inboxPollInterval = Duration(seconds: 20);
+  static const Duration _inboxPollInterval = Duration(seconds: 2);
   static const Duration _seederCountCacheTtl = Duration(seconds: 2);
   static const Duration _pexCacheTtl = Duration(minutes: 5);
   static const Duration _pexPublishCooldown = Duration(seconds: 20);
@@ -314,16 +314,17 @@ class MeshRuntime {
     if (!_isCurrent(generation) || !_canSendInbox()) {
       return;
     }
+    final Future<void> Function(List<MeshOpenedInboxMessage>)? handler =
+        _inboxMessageHandler;
+    if (handler == null) {
+      return;
+    }
     try {
       final List<MeshOpenedInboxMessage> opened = await pullInboxMessages();
       if (!_isCurrent(generation) || opened.isEmpty) {
         return;
       }
-      final Future<void> Function(List<MeshOpenedInboxMessage>)? handler =
-          _inboxMessageHandler;
-      if (handler != null) {
-        await handler(opened);
-      }
+      await handler(opened);
     } on Object catch (error) {
       _warn('Inbox pull failed: ${_describeError(error)}');
     }
@@ -335,7 +336,15 @@ class MeshRuntime {
       if (!_isCurrent(generation) || !_canSendInbox()) {
         return;
       }
-      unawaited(_enqueue(() => _pullInbox(generation)));
+      unawaited(
+        _enqueue(() async {
+          await _flushOfflineQueue(generation);
+          if (!_isCurrent(generation)) {
+            return;
+          }
+          await _pullInbox(generation);
+        }),
+      );
     });
   }
 
@@ -3406,6 +3415,10 @@ class MeshRuntime {
         return;
       }
       _startInboxPolling(generation);
+      await _pullInbox(generation);
+      if (!_isCurrent(generation)) {
+        return;
+      }
       try {
         final MeshNodeStatus initialStatus = await getMeshNodeStatus();
         if (!_isCurrent(generation)) {

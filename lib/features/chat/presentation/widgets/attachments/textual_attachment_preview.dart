@@ -413,6 +413,16 @@ class _TextualAttachmentPreviewState
             onMoreOptions: () {
               unawaited(_showMoreOptions());
             },
+            onDownload:
+                attachmentEffectiveDownloadUrl(
+                      url: _attachment.url,
+                      isExpired: _attachment.expired ?? false,
+                      proxyUrl: _attachment.proxyUrl,
+                    ) !=
+                        null ||
+                    widget.mesh != null
+                ? () => unawaited(_download())
+                : null,
             countKind: _isCsvPreview
                 ? TextualPreviewCountKind.row
                 : TextualPreviewCountKind.line,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/textual_attachment_preview.dart';
@@ -16,18 +18,23 @@ class AttachmentFile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (shouldPreviewAttachment(attachment)) {
+    if (shouldPreviewAttachment(
+      attachment,
+      allowMeshSource: mesh != null,
+    )) {
       return TextualAttachmentPreview(attachment: attachment, mesh: mesh);
     }
-    return _AttachmentFileChip(attachment: attachment);
+    return _AttachmentFileChip(attachment: attachment, mesh: mesh);
   }
 }
 
 class _AttachmentFileChip extends StatelessWidget {
-  const _AttachmentFileChip({required this.attachment});
+  const _AttachmentFileChip({required this.attachment, this.mesh});
 
   final Attachment attachment;
+  final MeshChatDownloadLocator? mesh;
 
+  static const double _downloadButtonSize = 40;
   static const double _statusBadgeSize = 40;
   static const double _iconTileSize = 48;
 
@@ -39,6 +46,12 @@ class _AttachmentFileChip extends StatelessWidget {
         splitAttachmentFilenameStemAndExtension(displayName);
     final String? sizeLabel = formatAttachmentByteSize(attachment.size);
     final bool isExpired = attachment.expired ?? false;
+    final String? downloadUrl = attachmentEffectiveDownloadUrl(
+      url: attachment.url,
+      isExpired: isExpired,
+      proxyUrl: attachment.proxyUrl,
+    );
+    final bool canDownload = downloadUrl != null || mesh != null;
     final IconData fileIconData = phosphorFillIconForChatAttachmentFilename(
       displayName,
     );
@@ -114,8 +127,8 @@ class _AttachmentFileChip extends StatelessWidget {
               ),
             ),
           ),
-          if (isExpired) ...[
-            const SizedBox(width: 12),
+          const SizedBox(width: 12),
+          if (isExpired)
             Tooltip(
               message: l10n.chatAttachmentExpiredTooltip,
               excludeFromSemantics: true,
@@ -139,8 +152,40 @@ class _AttachmentFileChip extends StatelessWidget {
                   ),
                 ),
               ),
+            )
+          else if (canDownload)
+            SizedBox(
+              width: _downloadButtonSize,
+              height: _downloadButtonSize,
+              child: IconButton(
+                tooltip: l10n.chatAttachmentDownload,
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  backgroundColor: colors.brandPrimary,
+                  foregroundColor: colors.textOnBrandPrimary,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: () {
+                  unawaited(
+                    downloadChatAttachmentFile(
+                      context: context,
+                      url: downloadUrl ?? '',
+                      filename: attachment.filename,
+                      contentType: attachment.contentType,
+                      mesh: mesh,
+                    ),
+                  );
+                },
+                icon: PhosphorIcon(
+                  PhosphorIconsBold.downloadSimple,
+                  size: 20,
+                  color: colors.textOnBrandPrimary,
+                ),
+              ),
             ),
-          ],
         ],
       ),
     );

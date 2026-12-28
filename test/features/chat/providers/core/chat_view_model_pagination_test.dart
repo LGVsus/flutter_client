@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart';
+import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_window.dart';
 import 'package:fluxer_app/features/chat/domain/pagination_pump_policy.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
@@ -1142,4 +1143,42 @@ void main() {
       expect(state.isSyncingMessages, isFalse);
     },
   );
+
+  test('mesh messages survive restart and channel switches', () async {
+    final db = openTestDatabase();
+    for (final String id in <String>['channel-1', 'channel-2']) {
+      await db.channelDao.upsertChannel(
+        ChannelsCompanion.insert(id: id, guildId: 'guild-1', name: id),
+      );
+    }
+    final String meshId = paginationSnowflakeForIndex(1);
+    await db.messageDao.upsertMessage(
+      paginationCachedMessage(
+        id: meshId,
+        channelId: 'channel-1',
+      ).copyWith(deliveryState: const Value(MessageDeliveryState.mesh)),
+    );
+    final adapter = PaginatingAdapter(
+      messagesByChannel: const <String, List<Map<String, Object?>>>{},
+    );
+    final container = paginationContainer(db, adapter);
+    addTearDown(container.dispose);
+
+    final notifier = container.read(chatViewModelProvider.notifier);
+    await notifier.switchChannel('channel-1');
+    await paginationFlushAsync();
+    expect(
+      container.read(chatViewModelProvider).messages.map((m) => m.id),
+      contains(meshId),
+    );
+
+    await notifier.switchChannel('channel-2', loadMessages: false);
+    await paginationFlushAsync();
+    await notifier.switchChannel('channel-1');
+    await paginationFlushAsync();
+    expect(
+      container.read(chatViewModelProvider).messages.map((m) => m.id),
+      contains(meshId),
+    );
+  });
 }

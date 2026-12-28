@@ -102,8 +102,34 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
     await handleExternalLinkTap(context, _playbackUrl);
   }
 
+  Future<void> _download() async {
+    final String? downloadUrl = attachmentEffectiveDownloadUrl(
+      url: widget.attachment.url,
+      isExpired: widget.attachment.expired ?? false,
+      proxyUrl: widget.attachment.proxyUrl,
+    );
+    if (!mounted || (downloadUrl == null && widget.mesh == null)) {
+      return;
+    }
+    await downloadChatAttachmentFile(
+      context: context,
+      url: downloadUrl ?? '',
+      filename: widget.attachment.filename,
+      contentType: widget.attachment.contentType,
+      mesh: widget.mesh,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool canDownload =
+        attachmentEffectiveDownloadUrl(
+          url: widget.attachment.url,
+          isExpired: widget.attachment.expired ?? false,
+          proxyUrl: widget.attachment.proxyUrl,
+        ) !=
+            null ||
+        widget.mesh != null;
     return ListenableBuilder(
       listenable: _controller,
       builder: (BuildContext context, Widget? child) {
@@ -111,6 +137,7 @@ class _AttachmentAudioState extends State<AttachmentAudio> {
           controller: _controller,
           attachment: widget.attachment,
           onTogglePlayback: _togglePlayback,
+          onDownload: canDownload ? _download : null,
           favoriteButton: widget.favoriteButton,
         );
       },
@@ -123,12 +150,14 @@ class _AttachmentAudioBody extends StatelessWidget {
     required this.controller,
     required this.attachment,
     required this.onTogglePlayback,
+    this.onDownload,
     this.favoriteButton,
   });
 
   final ChatAttachmentAudioController controller;
   final Attachment attachment;
   final VoidCallback onTogglePlayback;
+  final VoidCallback? onDownload;
   final Widget? favoriteButton;
 
   @override
@@ -197,6 +226,26 @@ class _AttachmentAudioBody extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onDownload != null) ...[
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: FluxerLocalizations.of(
+                      context,
+                    ).chatAttachmentDownload,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    onPressed: onDownload,
+                    icon: PhosphorIcon(
+                      PhosphorIconsBold.downloadSimple,
+                      size: 18,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 6),
