@@ -3035,30 +3035,6 @@ class MeshRuntime {
     );
   }
 
-  Future<MeshBackgroundSyncState> setBackgroundSyncEnabled({
-    required String userId,
-    required bool enabled,
-  }) async {
-    final String normalizedUserId = userId.trim();
-    if (!isFluxerMeshSupported || normalizedUserId.isEmpty) {
-      return MeshBackgroundSyncState.disabled;
-    }
-    final MeshBackgroundSyncState next = await setMeshBackgroundSyncEnabled(
-      userId: normalizedUserId,
-      enabled: enabled,
-    );
-    if (_disposed || _activeUserId != normalizedUserId) {
-      return next;
-    }
-    if (enabled && next.optedIn) {
-      _scheduleBackgroundSync(normalizedUserId, _generation);
-      unawaited(retrySync());
-    } else if (!enabled) {
-      _cancelBackgroundTimer();
-    }
-    return next;
-  }
-
   Future<void> deactivateBackgroundSync() async {
     _cancelBackgroundTimer();
     await stopMeshBackgroundSync();

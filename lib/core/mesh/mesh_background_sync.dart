@@ -8,6 +8,7 @@ const MethodChannel _meshBackgroundSyncChannel = MethodChannel(
 class MeshBackgroundSyncState {
   const MeshBackgroundSyncState({
     required this.optedIn,
+    required this.backgroundAllowed,
     required this.batteryExempt,
     required this.running,
   });
@@ -15,6 +16,7 @@ class MeshBackgroundSyncState {
   factory MeshBackgroundSyncState.fromMap(Map<Object?, Object?>? map) {
     return MeshBackgroundSyncState(
       optedIn: map?['optedIn'] == true,
+      backgroundAllowed: map?['backgroundAllowed'] != false,
       batteryExempt: map?['batteryExempt'] == true,
       running: map?['running'] == true,
     );
@@ -22,11 +24,13 @@ class MeshBackgroundSyncState {
 
   static const MeshBackgroundSyncState disabled = MeshBackgroundSyncState(
     optedIn: false,
-    batteryExempt: false,
+    backgroundAllowed: true,
+    batteryExempt: true,
     running: false,
   );
 
   final bool optedIn;
+  final bool backgroundAllowed;
   final bool batteryExempt;
   final bool running;
 }
@@ -72,27 +76,6 @@ Future<MeshBackgroundSyncState> syncMeshBackgroundSyncForUser(
   }
 }
 
-Future<MeshBackgroundSyncState> setMeshBackgroundSyncEnabled({
-  required String userId,
-  required bool enabled,
-}) async {
-  if (!_isSupported(userId)) {
-    return MeshBackgroundSyncState.disabled;
-  }
-  try {
-    final Map<String, Object?>? state = await _meshBackgroundSyncChannel
-        .invokeMapMethod<String, Object?>('setEnabled', <String, Object?>{
-          'userId': userId.trim(),
-          'enabled': enabled,
-        });
-    return MeshBackgroundSyncState.fromMap(state);
-  } on PlatformException {
-    return MeshBackgroundSyncState.disabled;
-  } on MissingPluginException {
-    return MeshBackgroundSyncState.disabled;
-  }
-}
-
 Future<void> stopMeshBackgroundSync() async {
   if (!isFluxerMeshSupported) {
     return;
@@ -103,6 +86,22 @@ Future<void> stopMeshBackgroundSync() async {
     return;
   } on MissingPluginException {
     return;
+  }
+}
+
+Future<bool> openMeshBackgroundSyncSettings() async {
+  if (!isFluxerMeshSupported) {
+    return false;
+  }
+  try {
+    final bool? launched = await _meshBackgroundSyncChannel.invokeMethod<bool>(
+      'openBackgroundSettings',
+    );
+    return launched ?? false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
   }
 }
 

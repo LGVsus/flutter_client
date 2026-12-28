@@ -21,6 +21,7 @@ import 'package:fluxer_app/features/channels/data/ack_batcher.dart';
 import 'package:fluxer_app/features/channels/data/read_state_utils.dart';
 import 'package:fluxer_app/features/channels/providers/ack_batcher_provider.dart';
 import 'package:fluxer_app/features/channels/providers/read_state_write_batcher_provider.dart';
+import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_window.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/providers/core/read_viewport_provider.dart';
@@ -114,7 +115,7 @@ void _updateViewport(
         nearLoadedTail: nearLoadedTail,
         distanceFromBottom: distanceFromBottom,
         sampledTailId: chat.channelId == channelId
-            ? newestServerBackedMessageId(chat.messages)
+            ? newestReadTrackableMessageId(chat.messages)
             : null,
         followsLiveTail: followsLiveTail,
       );
@@ -533,6 +534,42 @@ void main() {
       expect(synced.messages.first.id, networkId);
     },
   );
+
+  test('auto ack treats a newest mesh message as the live tail', () async {
+    final db = openTestDatabase();
+    final String meshId = _snowflakeForUtc(DateTime.utc(2026, 5, 6, 12));
+    await db.channelDao.upsertChannel(
+      ChannelsCompanion.insert(
+        id: 'channel-1',
+        guildId: 'guild-1',
+        name: 'general',
+        lastMessageId: Value(meshId),
+      ),
+    );
+    await db.messageDao.upsertMessage(
+      _cachedMessage(
+        id: meshId,
+        channelId: 'channel-1',
+        authorId: 'other',
+      ).copyWith(deliveryState: Value(MessageDeliveryState.mesh.index)),
+    );
+    final adapter = _ChatAdapter();
+    final container = _container(db, adapter);
+    addTearDown(container.dispose);
+
+    final notifier = container.read(chatViewModelProvider.notifier);
+    await notifier.switchChannel('channel-1');
+    _setViewportActive(container, channelId: 'channel-1');
+    await _flushAsync();
+    _updateViewport(container, nearLoadedTail: true);
+    await _flushAsync();
+
+    expect(
+      container.read(chatViewModelProvider).messages.map((m) => m.id),
+      contains(meshId),
+    );
+    expect(adapter.ackedMessageIds, <String>[meshId]);
+  });
 
   test('a duplicate switch joins the running one instead of replacing the '
       'window again', () async {

@@ -5,6 +5,10 @@ object MainEngineState {
     var visible = false
         private set
 
+    @Volatile
+    var activityStarted = false
+        private set
+
     private var started = false
 
     fun onEngineStarted() {
@@ -17,10 +21,12 @@ object MainEngineState {
     }
 
     fun onActivityStarted() {
+        activityStarted = true
         visible = started
     }
 
     fun onActivityStopped() {
+        activityStarted = false
         visible = false
     }
 }

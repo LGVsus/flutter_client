@@ -24116,6 +24116,40 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
       'Couldn\'t start background mesh seeding. Try again.';
 
   @override
+  String get meshBackgroundSetupTitle =>
+      'Mantén Fluxer activo en segundo plano';
+
+  @override
+  String get meshBackgroundSetupDescription =>
+      'Fluxer comparte datos de malla mientras no usas la app. Estos dos ajustes de Android evitan que el sistema detenga la sincronización.';
+
+  @override
+  String get meshBackgroundSetupBackgroundTitle =>
+      'Permitir actividad en segundo plano';
+
+  @override
+  String get meshBackgroundSetupBackgroundDescription =>
+      'En los ajustes de la aplicación, activa Permitir actividad en segundo plano.';
+
+  @override
+  String get meshBackgroundSetupBatteryTitle =>
+      'Optimización de batería: Sin restricciones';
+
+  @override
+  String get meshBackgroundSetupBatteryDescription =>
+      'En los ajustes de batería de la aplicación, elige Sin restricciones.';
+
+  @override
+  String get meshBackgroundSetupReady => 'Listo';
+
+  @override
+  String get meshBackgroundSetupRecheck => 'Comprobar de nuevo';
+
+  @override
+  String get meshBackgroundSetupFooter =>
+      'Completa ambos ajustes para que la malla siga sincronizándose cuando Fluxer no esté abierto.';
+
+  @override
   String get meshWaitingTitle => 'Mensaje esperando destinatarios en la malla';
 
   @override

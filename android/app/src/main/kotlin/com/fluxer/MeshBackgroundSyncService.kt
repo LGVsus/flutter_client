@@ -26,7 +26,13 @@ class MeshBackgroundSyncService : Service() {
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        private var runtimeRequested = false
+
         fun start(context: Context): Boolean {
+            if (MainEngineState.activityStarted) {
+                return false
+            }
             val appContext = context.applicationContext ?: context
             val intent = Intent(appContext, MeshBackgroundSyncService::class.java)
             return runCatching {
@@ -46,10 +52,34 @@ class MeshBackgroundSyncService : Service() {
         }
 
         fun syncForUser(context: Context, userId: String) {
-            if (MeshBackgroundSyncStore.isOptedInFor(context, userId)) {
-                start(context)
-            } else {
+            if (userId.isBlank()) {
+                disable(context)
+                return
+            }
+            MeshBackgroundSyncStore.setActiveFor(context, userId)
+            runtimeRequested = true
+            if (MainEngineState.activityStarted) {
                 stop(context)
+            } else {
+                start(context)
+            }
+        }
+
+        fun disable(context: Context) {
+            runtimeRequested = false
+            MeshBackgroundSyncStore.clear(context)
+            stop(context)
+        }
+
+        fun onAppForeground(context: Context) {
+            if (isRunning) {
+                stop(context)
+            }
+        }
+
+        fun onAppBackground(context: Context) {
+            if (runtimeRequested) {
+                start(context)
             }
         }
     }
@@ -57,7 +87,10 @@ class MeshBackgroundSyncService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (MeshBackgroundSyncStore.optedInUserId(this) == null) {
+        if (
+            MeshBackgroundSyncStore.activeUserId(this) == null ||
+                MainEngineState.activityStarted
+        ) {
             stopSelf(startId)
             return START_NOT_STICKY
         }

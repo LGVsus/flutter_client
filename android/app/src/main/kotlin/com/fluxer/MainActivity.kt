@@ -97,6 +97,7 @@ class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
     override fun onStart() {
         super.onStart()
         MainEngineState.onActivityStarted()
+        MeshBackgroundSyncService.onAppForeground(this)
     }
 
     override fun onPause() {
@@ -106,6 +107,7 @@ class MainActivity : AudioServiceFragmentActivity(), FlutterUiDisplayListener {
 
     override fun onStop() {
         MainEngineState.onActivityStopped()
+        MeshBackgroundSyncService.onAppBackground(this)
         super.onStop()
     }
 

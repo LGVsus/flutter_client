@@ -1156,7 +1156,7 @@ void main() {
       paginationCachedMessage(
         id: meshId,
         channelId: 'channel-1',
-      ).copyWith(deliveryState: const Value(MessageDeliveryState.mesh)),
+      ).copyWith(deliveryState: Value(MessageDeliveryState.mesh.index)),
     );
     final adapter = PaginatingAdapter(
       messagesByChannel: const <String, List<Map<String, Object?>>>{},

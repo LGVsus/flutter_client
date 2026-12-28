@@ -46,6 +46,7 @@ data class MeshRegisteredDevice(
 	val encryptionPublicKey: String,
 	val createdAt: String,
 	val updatedAt: String,
+	val online: Boolean = true,
 )
 
 data class MeshDeviceQueryUser(
@@ -289,6 +290,7 @@ class MeshInboxClient(
 			throw IllegalArgumentException("messageId is invalid")
 		}
 		val targetsByNode = linkedMapOf<String, MeshSealedTarget>()
+		var hasOnlineTarget = false
 		val uniqueRecipients = recipientUserIds.distinct()
 		for (offset in uniqueRecipients.indices step MESH_DEVICE_QUERY_MAX_USERS) {
 			val chunk = uniqueRecipients.subList(
@@ -303,6 +305,7 @@ class MeshInboxClient(
 				for (device in user.devices) {
 					if (device.nodeId == identity.nodeId) continue
 					if (!isValidMeshNodeId(device.nodeId)) continue
+					if (device.online) hasOnlineTarget = true
 					targetsByNode[device.nodeId] = MeshSealedTarget(
 						nodeId = device.nodeId,
 						encryptionPublicKey = device.encryptionPublicKey,
@@ -310,7 +313,7 @@ class MeshInboxClient(
 				}
 			}
 		}
-		if (targetsByNode.isEmpty()) {
+		if (!hasOnlineTarget) {
 			return MeshRelayResult.Failed(
 				MeshRelayError.Rejected(409, "no_target_devices"),
 			)
@@ -519,6 +522,7 @@ private fun parseDevice(value: JsonValue?): MeshRegisteredDevice {
 		encryptionPublicKey = requiredString(obj, "encryption_public_key"),
 		createdAt = requiredString(obj, "created_at"),
 		updatedAt = requiredString(obj, "updated_at"),
+		online = (obj.values["online"] as? JsonValue.Bool)?.value ?: true,
 	)
 }
 

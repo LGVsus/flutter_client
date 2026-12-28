@@ -1,22 +1,28 @@
 package com.fluxer
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 private data class MeshBackgroundSyncState(
     val optedIn: Boolean,
+    val backgroundAllowed: Boolean,
     val batteryExempt: Boolean,
     val running: Boolean,
 ) {
     fun toMap(): Map<String, Any> =
         mapOf(
             "optedIn" to optedIn,
+            "backgroundAllowed" to backgroundAllowed,
             "batteryExempt" to batteryExempt,
             "running" to running,
         )
@@ -36,36 +42,19 @@ class MeshBackgroundSyncBridge(private val context: Context) {
                 METHOD_SYNC_FOR_USER -> {
                     val userId = call.argument<String>("userId")?.trim().orEmpty()
                     if (userId.isEmpty()) {
-                        MeshBackgroundSyncService.stop(context)
+                        MeshBackgroundSyncService.disable(context)
                         result.success(disabledState().toMap())
                         return@setMethodCallHandler
                     }
                     MeshBackgroundSyncService.syncForUser(context, userId)
                     result.success(stateFor(userId).toMap())
                 }
-                METHOD_SET_ENABLED -> {
-                    val userId = call.argument<String>("userId")?.trim().orEmpty()
-                    val enabled = call.argument<Boolean>("enabled") == true
-                    if (userId.isEmpty()) {
-                        result.success(disabledState().toMap())
-                        return@setMethodCallHandler
-                    }
-                    if (enabled) {
-                        MeshBackgroundSyncStore.setEnabledFor(context, userId)
-                        if (!MeshBackgroundSyncService.start(context)) {
-                            MeshBackgroundSyncStore.clear(context)
-                            MeshBackgroundSyncService.stop(context)
-                        }
-                    } else {
-                        MeshBackgroundSyncStore.clear(context)
-                        MeshBackgroundSyncService.stop(context)
-                    }
-                    result.success(stateFor(userId).toMap())
-                }
                 METHOD_STOP -> {
-                    MeshBackgroundSyncService.stop(context)
+                    MeshBackgroundSyncService.disable(context)
                     result.success(null)
                 }
+                METHOD_OPEN_BACKGROUND_SETTINGS ->
+                    result.success(openAppSettings())
                 METHOD_REQUEST_BATTERY_EXEMPTION ->
                     result.success(requestBatteryExemption())
                 else -> result.notImplemented()
@@ -74,30 +63,86 @@ class MeshBackgroundSyncBridge(private val context: Context) {
     }
 
     private fun stateFor(userId: String): MeshBackgroundSyncState {
-        val optedIn =
+        val active =
             userId.isNotEmpty() &&
-                MeshBackgroundSyncStore.isOptedInFor(context, userId)
+                MeshBackgroundSyncStore.isActiveFor(context, userId)
         return MeshBackgroundSyncState(
-            optedIn = optedIn,
+            optedIn = active,
+            backgroundAllowed = isBackgroundAllowed(),
             batteryExempt = isBatteryExempt(),
-            running = optedIn && MeshBackgroundSyncService.isRunning,
+            running = active && MeshBackgroundSyncService.isRunning,
         )
     }
 
     private fun disabledState(): MeshBackgroundSyncState =
         MeshBackgroundSyncState(
             optedIn = false,
+            backgroundAllowed = isBackgroundAllowed(),
             batteryExempt = isBatteryExempt(),
             running = false,
         )
+
+    private fun isBackgroundAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val activityManager =
+                context.getSystemService(ActivityManager::class.java)
+            if (activityManager?.isBackgroundRestricted == true) {
+                return false
+            }
+        }
+        return isRunInBackgroundAllowed()
+    }
+
+    private fun isRunInBackgroundAllowed(): Boolean {
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return true
+        val ops =
+            listOf(
+                "android:run_in_background",
+                "android:run_any_in_background",
+            )
+        return ops.all { op ->
+            val mode =
+                runCatching { appOpsMode(appOps, op) }.getOrNull()
+                    ?: return@all true
+            mode != AppOpsManager.MODE_IGNORED
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appOpsMode(appOps: AppOpsManager, op: String): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(op, Process.myUid(), context.packageName)
+        } else {
+            appOps.checkOpNoThrow(op, Process.myUid(), context.packageName)
+        }
 
     private fun isBatteryExempt(): Boolean {
         val power = context.getSystemService(PowerManager::class.java) ?: return false
         return power.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    private fun openAppSettings(): Boolean {
+        val appContext = context.applicationContext ?: context
+        val direct =
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", appContext.packageName, null),
+            )
+        val fallback = Intent(Settings.ACTION_APPLICATION_SETTINGS)
+        return listOf(direct, fallback).any { intent ->
+            runCatching {
+                appContext.startActivity(
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.isSuccess
+        }
+    }
+
     @SuppressLint("BatteryLife")
     private fun requestBatteryExemption(): Boolean {
+        if (!isBackgroundAllowed()) {
+            return openAppSettings()
+        }
         if (isBatteryExempt()) {
             return true
         }
@@ -121,8 +166,8 @@ class MeshBackgroundSyncBridge(private val context: Context) {
         const val CHANNEL_NAME = "fluxer_app/mesh_background_sync"
         private const val METHOD_GET_STATE = "getState"
         private const val METHOD_SYNC_FOR_USER = "syncForUser"
-        private const val METHOD_SET_ENABLED = "setEnabled"
         private const val METHOD_STOP = "stop"
+        private const val METHOD_OPEN_BACKGROUND_SETTINGS = "openBackgroundSettings"
         private const val METHOD_REQUEST_BATTERY_EXEMPTION = "requestBatteryExemption"
     }
 }

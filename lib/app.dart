@@ -31,6 +31,7 @@ import 'package:fluxer_app/features/settings/providers/preferences/appearance_pr
 import 'package:fluxer_app/features/shell/hosted_ui/iphone_duo_app_background.dart';
 import 'package:fluxer_app/features/shell/presentation/gateway_reconnect_banner.dart';
 import 'package:fluxer_app/features/shell/presentation/instance_compatibility_gate.dart';
+import 'package:fluxer_app/features/shell/presentation/mesh_background_setup_gate.dart';
 import 'package:fluxer_app/features/shell/presentation/native_titlebar.dart';
 import 'package:fluxer_app/features/ui/input/fluxer_clipboard_scope.dart';
 import 'package:fluxer_app/features/ui/toast/fluxer_toast_overlay.dart';
@@ -170,7 +171,9 @@ class _FluxerAppState extends ConsumerState<FluxerApp> {
               return FluxerToastOverlay(
                 child: InAppNotificationOverlay(
                   child: InstanceCompatibilityGate(
-                    child: GatewayReconnectBannerOverlay(child: child),
+                    child: MeshBackgroundSetupGate(
+                      child: GatewayReconnectBannerOverlay(child: child),
+                    ),
                   ),
                 ),
               );

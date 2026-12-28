@@ -792,7 +792,7 @@ class MessageListScrollDriver {
             distanceFromTrailingEdge: distanceFromTrailingEdge,
           ),
       distanceFromBottom: distanceFromTrailingEdge,
-      sampledTailId: newestServerBackedMessageId(chatState.messages),
+      sampledTailId: newestReadTrackableMessageId(chatState.messages),
       followsLiveTail:
           !jumpOwnsViewport && _ctx.pin.pinned && !_ctx.followDisarmed,
     );

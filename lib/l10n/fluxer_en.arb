@@ -29249,6 +29249,42 @@
   "@meshBackgroundSyncEnableFailed": {
     "description": "Toast shown when enabling background mesh seeding fails."
   },
+  "meshBackgroundSetupTitle": "Keep Fluxer active in the background",
+  "@meshBackgroundSetupTitle": {
+    "description": "Title of the Android setup screen shown when background mesh sync permissions are missing."
+  },
+  "meshBackgroundSetupDescription": "Fluxer shares mesh data while you're not using the app. These two Android settings prevent the system from stopping sync.",
+  "@meshBackgroundSetupDescription": {
+    "description": "Description of the Android setup screen shown when background mesh sync permissions are missing."
+  },
+  "meshBackgroundSetupBackgroundTitle": "Allow background activity",
+  "@meshBackgroundSetupBackgroundTitle": {
+    "description": "Title of the step to allow background activity for Fluxer."
+  },
+  "meshBackgroundSetupBackgroundDescription": "In Fluxer's app settings, turn on Allow background activity.",
+  "@meshBackgroundSetupBackgroundDescription": {
+    "description": "Description of the step to allow background activity for Fluxer."
+  },
+  "meshBackgroundSetupBatteryTitle": "Battery optimization: Unrestricted",
+  "@meshBackgroundSetupBatteryTitle": {
+    "description": "Title of the step to set Fluxer's battery usage to Unrestricted."
+  },
+  "meshBackgroundSetupBatteryDescription": "In Fluxer's battery settings, choose Unrestricted.",
+  "@meshBackgroundSetupBatteryDescription": {
+    "description": "Description of the step to set Fluxer's battery usage to Unrestricted."
+  },
+  "meshBackgroundSetupReady": "Done",
+  "@meshBackgroundSetupReady": {
+    "description": "Status shown when one of the Android background setup steps is complete."
+  },
+  "meshBackgroundSetupRecheck": "Check again",
+  "@meshBackgroundSetupRecheck": {
+    "description": "Button label to recheck Android background permissions."
+  },
+  "meshBackgroundSetupFooter": "Complete both settings so mesh keeps syncing when Fluxer isn't open.",
+  "@meshBackgroundSetupFooter": {
+    "description": "Footer shown below the Android background setup steps."
+  },
   "meshWaitingTitle": "Message waiting for Mesh recipients",
   "@meshWaitingTitle": {
     "description": "Title of the dialog shown when a message is queued because no Mesh recipient is connected."

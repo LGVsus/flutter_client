@@ -37929,6 +37929,30 @@ abstract class FluxerLocalizations {
   /// **'Couldn\'t start background mesh seeding. Try again.'**
   String get meshBackgroundSyncEnableFailed;
 
+  String get meshBackgroundSetupTitle =>
+      'Keep Fluxer active in the background';
+
+  String get meshBackgroundSetupDescription =>
+      'Fluxer shares mesh data while you\'re not using the app. These two Android settings prevent the system from stopping sync.';
+
+  String get meshBackgroundSetupBackgroundTitle => 'Allow background activity';
+
+  String get meshBackgroundSetupBackgroundDescription =>
+      'In Fluxer\'s app settings, turn on Allow background activity.';
+
+  String get meshBackgroundSetupBatteryTitle =>
+      'Battery optimization: Unrestricted';
+
+  String get meshBackgroundSetupBatteryDescription =>
+      'In Fluxer\'s battery settings, choose Unrestricted.';
+
+  String get meshBackgroundSetupReady => 'Done';
+
+  String get meshBackgroundSetupRecheck => 'Check again';
+
+  String get meshBackgroundSetupFooter =>
+      'Complete both settings so mesh keeps syncing when Fluxer isn\'t open.';
+
   String get meshWaitingTitle => 'Message waiting for Mesh recipients';
 
   String get meshWaitingDescription =>

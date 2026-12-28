@@ -9,11 +9,7 @@ import 'package:fluxer_app/core/api/retry_after.dart';
 import 'package:fluxer_app/core/api/retry_interceptor.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/experiments/experiments_provider.dart';
-import 'package:fluxer_app/core/local_settings/local_setting_keys.dart';
-import 'package:fluxer_app/core/local_settings/local_settings_store.dart';
-import 'package:fluxer_app/core/local_settings/local_settings_store_provider.dart';
 import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
-import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_message_tail.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
@@ -32,7 +28,6 @@ import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart'
 import 'package:fluxer_app/core/push/apns/apns_mobile_device_registration.dart';
 import 'package:fluxer_app/core/push/notification/permission.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
-import 'package:fluxer_app/core/router/shell_navigator_keys.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/core/utils/message_mention_resolver.dart';
 import 'package:fluxer_app/features/channels/data/read_state_utils.dart';
@@ -112,8 +107,6 @@ class MessageSender {
   final UploadKeepAlive _uploadKeepAlive = UploadKeepAlive();
 
   final Set<String> _preparingSendKeys = <String>{};
-
-  bool _pendingMeshBackgroundPrompt = false;
 
   bool get _meshOnly => isFluxerMeshSupported && MeshConfig.isConfigured;
 
@@ -1508,7 +1501,7 @@ class MessageSender {
         'attachments=${meshAttachments.length}',
       );
       if (sent == null) {
-        unawaited(_handleMeshQueuedSend());
+        _showMeshWaitingToast();
       }
       return true;
     } on Object catch (error, st) {
@@ -1549,62 +1542,6 @@ class MessageSender {
     }
   }
 
-  Future<void> _handleMeshQueuedSend() async {
-    if (!ref.mounted) {
-      return;
-    }
-    if (_pendingMeshBackgroundPrompt) {
-      _showMeshWaitingToast();
-      return;
-    }
-    final String? userId = ref.read(currentUserIdProvider);
-    if (userId == null || userId.trim().isEmpty) {
-      _showMeshWaitingToast();
-      return;
-    }
-    final LocalSettingsStore store = ref.read(localSettingsStoreProvider);
-    if (store.read(LocalSettingKeys.meshBackgroundSyncPromptShown)) {
-      _showMeshWaitingToast();
-      return;
-    }
-    _pendingMeshBackgroundPrompt = true;
-    try {
-      final MeshBackgroundSyncState state = await ref
-          .read(meshRuntimeProvider)
-          .backgroundSyncState(userId);
-      if (!ref.mounted) {
-        return;
-      }
-      if (state.optedIn) {
-        store.write(LocalSettingKeys.meshBackgroundSyncPromptShown, true);
-        _showMeshWaitingToast();
-        return;
-      }
-      final BuildContext? context = rootNavigatorKey.currentContext;
-      if (context == null || !context.mounted) {
-        _showMeshWaitingToast();
-        return;
-      }
-      store.write(LocalSettingKeys.meshBackgroundSyncPromptShown, true);
-      final FluxerLocalizations l10n = ref.read(appLocalizationsProvider);
-      await FluxerConfirmModal.show(
-        context,
-        title: l10n.meshWaitingTitle,
-        description: l10n.meshWaitingDescription,
-        confirmLabel: l10n.meshWaitingEnableBackground,
-        onConfirm: () => unawaited(_enableMeshBackgroundSync(userId)),
-      );
-    } on Object catch (error, stackTrace) {
-      talker.warning(
-        '[ChatViewModel] mesh waiting prompt failed',
-        error,
-        stackTrace,
-      );
-    } finally {
-      _pendingMeshBackgroundPrompt = false;
-    }
-  }
-
   void _showMeshWaitingToast() {
     if (!ref.mounted) {
       return;
@@ -1618,41 +1555,6 @@ class MessageSender {
             duration: const Duration(seconds: 6),
           ),
         );
-  }
-
-  Future<void> _enableMeshBackgroundSync(String userId) async {
-    MeshBackgroundSyncState state;
-    try {
-      state = await ref
-          .read(meshRuntimeProvider)
-          .setBackgroundSyncEnabled(userId: userId, enabled: true);
-    } on Object catch (error, stackTrace) {
-      talker.warning(
-        '[ChatViewModel] mesh background sync enable failed',
-        error,
-        stackTrace,
-      );
-      state = MeshBackgroundSyncState.disabled;
-    }
-    if (!ref.mounted) {
-      return;
-    }
-    if (!state.optedIn) {
-      ref
-          .read(toastProvider.notifier)
-          .show(
-            FluxerToast(
-              message: ref
-                  .read(appLocalizationsProvider)
-                  .meshBackgroundSyncEnableFailed,
-              variant: FluxerToastVariant.warning,
-            ),
-          );
-      return;
-    }
-    if (!state.batteryExempt) {
-      await requestMeshBackgroundSyncBatteryExemption();
-    }
   }
 
   final Map<String, Future<void>> _orderedAttachmentSends =
