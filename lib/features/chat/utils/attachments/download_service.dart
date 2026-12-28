@@ -558,6 +558,20 @@ Future<Uint8List?> downloadAttachmentRangeBytesForMesh(
   }
 }
 
+Future<Uint8List?> fetchMeshAttachmentBytes({
+  required BuildContext context,
+  required MeshChatDownloadLocator locator,
+  String? url,
+  String? filename,
+}) {
+  return _downloadMeshAttachmentBytes(
+    context,
+    locator,
+    url: url ?? '',
+    filename: filename,
+  );
+}
+
 Future<Uint8List?> _downloadMeshAttachmentBytes(
   BuildContext context,
   MeshChatDownloadLocator locator, {

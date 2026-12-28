@@ -39,6 +39,14 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   String get _playbackUrl =>
       buildMediaProxyUrl(attachmentEffectiveUrl(widget.attachment));
 
+  String get _controllerKey {
+    final MeshChatDownloadLocator? mesh = widget.mesh;
+    if (mesh != null && _playbackUrl.isEmpty) {
+      return 'mesh:${mesh.channelId}:${mesh.messageId}:${mesh.attachmentId}';
+    }
+    return _playbackUrl;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -78,10 +86,11 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   ChatAttachmentAudioController _controllerForAttachment() {
     return ChatAttachmentAudioController(
       sourceUrl: _playbackUrl,
+      sourceKey: _controllerKey,
       attachment: widget.attachment,
       title: () =>
           _sessionTitle.isNotEmpty ? _sessionTitle : widget.attachment.filename,
-      localSourceResolver: _prepareLocalSource,
+      localSourceResolver: widget.mesh == null ? null : _prepareLocalSource,
     );
   }
 
@@ -114,11 +123,8 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   }
 
   Future<void> _togglePlayback() async {
-    if (!attachmentHasLoadableUrl(widget.attachment)) {
-      return;
-    }
     final bool prepared = await _controller.togglePlayback();
-    if (prepared || !mounted) {
+    if (prepared || !mounted || _playbackUrl.isEmpty) {
       return;
     }
     await handleExternalLinkTap(context, _playbackUrl);

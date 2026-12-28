@@ -385,7 +385,7 @@ void main() {
 
     expect(
       (await db.messageDao.getMessage('ch', idA))?.deliveryState,
-      MessageDeliveryState.sent.index,
+      MessageDeliveryState.mesh.index,
     );
     expect(await db.messageDao.getMessage('ch', idB), isNull);
     expect(await db.messageDao.getMessage('ch', idC), isNotNull);

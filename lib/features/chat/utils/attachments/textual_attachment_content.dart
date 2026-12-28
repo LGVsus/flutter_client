@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:fluxer_app/core/api/attachment_request_auth.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
@@ -38,14 +41,8 @@ Future<TextualAttachmentContentResult> fetchTextualAttachmentContent({
   required Attachment attachment,
   CancelToken? cancelToken,
   Dio? dio,
+  Future<Uint8List?> Function()? fetchBytes,
 }) async {
-  if (!attachmentHasLoadableUrl(attachment)) {
-    return const TextualAttachmentContentResult.error(
-      TextualAttachmentPreviewError(
-        type: TextualAttachmentPreviewErrorType.network,
-      ),
-    );
-  }
   final int? size = attachment.size;
   if (size != null && size > kTextPreviewMaxBytes) {
     return const TextualAttachmentContentResult.error(
@@ -53,6 +50,41 @@ Future<TextualAttachmentContentResult> fetchTextualAttachmentContent({
         type: TextualAttachmentPreviewErrorType.size,
       ),
     );
+  }
+  if (!attachmentHasLoadableUrl(attachment)) {
+    if (fetchBytes == null) {
+      return const TextualAttachmentContentResult.error(
+        TextualAttachmentPreviewError(
+          type: TextualAttachmentPreviewErrorType.network,
+        ),
+      );
+    }
+    try {
+      final Uint8List? bytes = await fetchBytes();
+      if (bytes == null) {
+        return const TextualAttachmentContentResult.error(
+          TextualAttachmentPreviewError(
+            type: TextualAttachmentPreviewErrorType.network,
+          ),
+        );
+      }
+      if (bytes.length > kTextPreviewMaxBytes) {
+        return const TextualAttachmentContentResult.error(
+          TextualAttachmentPreviewError(
+            type: TextualAttachmentPreviewErrorType.size,
+          ),
+        );
+      }
+      return TextualAttachmentContentResult.loaded(
+        utf8.decode(bytes, allowMalformed: true),
+      );
+    } on Object {
+      return const TextualAttachmentContentResult.error(
+        TextualAttachmentPreviewError(
+          type: TextualAttachmentPreviewErrorType.network,
+        ),
+      );
+    }
   }
 
   final Dio client = dio ?? _textualPreviewDio;

@@ -4,7 +4,7 @@ import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 
-bool attachmentHasMeshMediaSource({
+bool attachmentHasMeshSource({
   required Attachment attachment,
   required String? channelId,
   required String? messageId,
@@ -21,7 +21,20 @@ bool attachmentHasMeshMediaSource({
   if (attachment.id.trim().isEmpty || attachmentHasLoadableUrl(attachment)) {
     return false;
   }
-  return attachment.isPreviewMedia;
+  return true;
+}
+
+bool attachmentHasMeshMediaSource({
+  required Attachment attachment,
+  required String? channelId,
+  required String? messageId,
+}) {
+  return attachment.isPreviewMedia &&
+      attachmentHasMeshSource(
+        attachment: attachment,
+        channelId: channelId,
+        messageId: messageId,
+      );
 }
 
 bool attachmentCanUseMeshTransfer(Attachment attachment) {

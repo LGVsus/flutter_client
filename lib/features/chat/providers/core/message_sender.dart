@@ -1432,7 +1432,7 @@ class MessageSender {
         attachments: hasAttachments ? meshAttachments : local.attachments,
         deliveryState: sent == null
             ? MessageDeliveryState.queued
-            : MessageDeliveryState.sent,
+            : MessageDeliveryState.mesh,
         sendError: null,
       );
       _ctx.outbox.retrySendOptions.remove(optimisticMessageId);
@@ -1515,7 +1515,11 @@ class MessageSender {
   }
 
   Future<void> _handleMeshQueuedSend() async {
-    if (!ref.mounted || _pendingMeshBackgroundPrompt) {
+    if (!ref.mounted) {
+      return;
+    }
+    if (_pendingMeshBackgroundPrompt) {
+      _showMeshWaitingToast();
       return;
     }
     final String? userId = ref.read(currentUserIdProvider);
@@ -1575,7 +1579,8 @@ class MessageSender {
         .show(
           FluxerToast(
             message: ref.read(appLocalizationsProvider).meshWaitingQueuedToast,
-            variant: FluxerToastVariant.info,
+            variant: FluxerToastVariant.warning,
+            duration: const Duration(seconds: 6),
           ),
         );
   }

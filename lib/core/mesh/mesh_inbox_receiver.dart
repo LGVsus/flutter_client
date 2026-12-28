@@ -252,6 +252,7 @@ class MeshInboxReceiver {
       messageReference: messageReference,
       type: messageReference == null ? messageTypeDefault : messageTypeReply,
       flags: flags,
+      deliveryState: MessageDeliveryState.mesh,
     );
 
     await _ref

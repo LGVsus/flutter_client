@@ -70,7 +70,7 @@ class AttachmentRenderer extends ConsumerWidget {
     );
     final String? channelId = this.channelId;
     final String? messageId = this.messageId;
-    final bool hasMeshSource = attachmentHasMeshMediaSource(
+    final bool hasMeshSource = attachmentHasMeshSource(
       attachment: attachment,
       channelId: channelId,
       messageId: messageId,
@@ -80,22 +80,16 @@ class AttachmentRenderer extends ConsumerWidget {
       inlineAttachmentMedia: inlineAttachmentMedia,
       hasMeshSource: hasMeshSource,
     );
-    final MeshChatDownloadLocator? mesh =
-        channelId != null &&
-            messageId != null &&
-            attachmentCanUseMeshTransfer(attachment)
+    final MeshChatDownloadLocator? mesh = hasMeshSource
         ? MeshChatDownloadLocator(
-            channelId: channelId,
-            messageId: messageId,
+            channelId: channelId!,
+            messageId: messageId!,
             attachmentId: attachment.id,
             authorId: authorId,
           )
         : null;
     final bool showMeshControls =
-        channelId != null &&
-        messageId != null &&
-        attachmentCanUseMeshTransfer(attachment) &&
-        !isUploadingPlaceholderAttachment(attachment);
+        hasMeshSource && !isUploadingPlaceholderAttachment(attachment);
     final Widget content = _buildContent(
       renderState,
       advanced: advanced,
@@ -129,7 +123,8 @@ class AttachmentRenderer extends ConsumerWidget {
               filename: attachment.filename,
               contentType: attachment.contentType,
               authorId: authorId,
-              showDownload: !attachmentHasLoadableUrl(attachment),
+              showDownload:
+                  !hasMeshSource && !attachmentHasLoadableUrl(attachment),
             ),
           if (expiryFootnoteText != null &&
               advanced.showAttachmentExpiryIndicator)

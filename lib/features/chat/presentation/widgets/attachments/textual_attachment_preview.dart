@@ -167,6 +167,24 @@ class _TextualAttachmentPreviewState
       final TextualAttachmentContentLoader loader =
           widget.contentLoader ??
           ({required Attachment attachment, CancelToken? cancelToken}) {
+            final MeshChatDownloadLocator? mesh = widget.mesh;
+            if (mesh != null && !attachmentHasLoadableUrl(attachment)) {
+              return fetchTextualAttachmentContent(
+                attachment: attachment,
+                cancelToken: cancelToken,
+                dio: widget.dio,
+                fetchBytes: () => fetchMeshAttachmentBytes(
+                  context: context,
+                  locator: mesh,
+                  url: attachmentEffectiveDownloadUrl(
+                    url: attachment.url,
+                    isExpired: attachment.expired ?? false,
+                    proxyUrl: attachment.proxyUrl,
+                  ),
+                  filename: attachment.filename,
+                ),
+              );
+            }
             return fetchTextualAttachmentContent(
               attachment: attachment,
               cancelToken: cancelToken,

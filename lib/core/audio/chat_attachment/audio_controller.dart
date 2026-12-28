@@ -10,11 +10,13 @@ import 'package:fluxer_app/features/chat/domain/message.dart';
 class ChatAttachmentAudioController extends ChangeNotifier {
   factory ChatAttachmentAudioController({
     required String sourceUrl,
+    String? sourceKey,
     required Attachment attachment,
     required String Function() title,
     Future<String?> Function()? localSourceResolver,
   }) {
-    final ChatAttachmentAudioController? existing = _controllers[sourceUrl];
+    final String key = sourceKey ?? sourceUrl;
+    final ChatAttachmentAudioController? existing = _controllers[key];
     if (existing != null && !existing._disposed) {
       existing
         .._attachment = attachment
@@ -25,16 +27,18 @@ class ChatAttachmentAudioController extends ChangeNotifier {
     final ChatAttachmentAudioController controller =
         ChatAttachmentAudioController._(
           sourceUrl: sourceUrl,
+          sourceKey: key,
           attachment: attachment,
           title: title,
           localSourceResolver: localSourceResolver,
         );
-    _controllers[sourceUrl] = controller;
+    _controllers[key] = controller;
     return controller;
   }
 
   ChatAttachmentAudioController._({
     required this.sourceUrl,
+    required this.sourceKey,
     required Attachment attachment,
     required String Function() title,
     Future<String?> Function()? localSourceResolver,
@@ -42,7 +46,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
        _title = title,
        _localSourceResolver = localSourceResolver {
     _binding = ChatAttachmentAudioBinding(
-      hostId: sourceUrl,
+      hostId: sourceKey,
       pausePlayback: pause,
       resumePlayback: resume,
       seekPlayback: _seekFromMediaSession,
@@ -80,6 +84,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
   }
 
   final String sourceUrl;
+  final String sourceKey;
   Attachment _attachment;
   String Function() _title;
   Future<String?> Function()? _localSourceResolver;
@@ -142,8 +147,11 @@ class ChatAttachmentAudioController extends ChangeNotifier {
     _discard();
   }
 
+  bool get _hasPlayableSource =>
+      sourceUrl.isNotEmpty || _localSourceResolver != null;
+
   Future<bool> togglePlayback() async {
-    if (_disposed || _isLoading || sourceUrl.isEmpty) {
+    if (_disposed || _isLoading || !_hasPlayableSource) {
       return true;
     }
     if (_isPlaying) {
@@ -194,7 +202,7 @@ class ChatAttachmentAudioController extends ChangeNotifier {
   }
 
   Future<void> resume() async {
-    if (_disposed || _isLoading || sourceUrl.isEmpty) {
+    if (_disposed || _isLoading || !_hasPlayableSource) {
       return;
     }
     _orphanReleaseTimer?.cancel();
@@ -320,6 +328,9 @@ class ChatAttachmentAudioController extends ChangeNotifier {
       _hasLocalSource = true;
       _hasPreparedSource = true;
       return;
+    }
+    if (sourceUrl.isEmpty) {
+      throw StateError('Attachment audio has no playable source');
     }
     final AttachmentFileTokenUrl source =
         await AttachmentRequestAuth.fileTokenSource(sourceUrl);
@@ -449,8 +460,8 @@ class ChatAttachmentAudioController extends ChangeNotifier {
   }
 
   void _removeFromRegistry() {
-    if (_controllers[sourceUrl] == this) {
-      _controllers.remove(sourceUrl);
+    if (_controllers[sourceKey] == this) {
+      _controllers.remove(sourceKey);
     }
   }
 

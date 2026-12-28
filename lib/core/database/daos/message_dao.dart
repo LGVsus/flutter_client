@@ -668,7 +668,7 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
         ))
         .write(
           MessagesCompanion(
-            deliveryState: Value(MessageDeliveryState.sent.index),
+            deliveryState: Value(MessageDeliveryState.mesh.index),
           ),
         );
   }

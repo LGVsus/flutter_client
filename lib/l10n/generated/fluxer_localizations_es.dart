@@ -24283,7 +24283,7 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
 
   @override
   String get meshOfflineDescription =>
-      'Mensajes guardados en este dispositivo esperando a alguien conectado a la malla. El límite global es de 3 KB y hasta 50 mensajes por canal; al alcanzarlo no podrás enviar hasta borrar o editar un mensaje.';
+      'Mensajes guardados en este dispositivo esperando a alguien conectado a la malla. El límite global es de 256 KB y hasta 50 mensajes por canal; al alcanzarlo no podrás enviar hasta borrar o editar un mensaje.';
 
   @override
   String get meshOfflineUsageLabel => 'Espacio usado';

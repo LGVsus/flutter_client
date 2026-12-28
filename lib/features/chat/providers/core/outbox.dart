@@ -342,7 +342,7 @@ class Outbox {
     }
     final List<Message> nextMessages = List<Message>.of(state.messages);
     nextMessages[index] = nextMessages[index].copyWith(
-      deliveryState: MessageDeliveryState.sent,
+      deliveryState: MessageDeliveryState.mesh,
     );
     state = state.copyWith(
       write: (messages: nextMessages, origin: MessagesOrigin.localMutation),

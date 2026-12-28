@@ -9,6 +9,14 @@ const Attachment _attachment = Attachment(
   size: 1024,
 );
 
+const Attachment _meshAttachment = Attachment(
+  id: 'mesh-audio-id',
+  url: '',
+  filename: 'voice.ogg',
+  contentType: 'audio/ogg',
+  size: 1024,
+);
+
 ChatAttachmentAudioController _controller() {
   return ChatAttachmentAudioController(
     sourceUrl: _attachment.url,
@@ -25,6 +33,23 @@ void main() {
     final ChatAttachmentAudioController second = _controller();
 
     expect(identical(first, second), isTrue);
+  });
+
+  test('factory separates mesh sources with empty urls by source key', () {
+    final ChatAttachmentAudioController first = ChatAttachmentAudioController(
+      sourceUrl: '',
+      sourceKey: 'mesh:channel:message:one',
+      attachment: _meshAttachment,
+      title: () => _meshAttachment.filename,
+    );
+    final ChatAttachmentAudioController second = ChatAttachmentAudioController(
+      sourceUrl: '',
+      sourceKey: 'mesh:channel:message:two',
+      attachment: _meshAttachment,
+      title: () => _meshAttachment.filename,
+    );
+
+    expect(identical(first, second), isFalse);
   });
 
   test('detach drops an idle controller', () {

@@ -166,5 +166,22 @@ void main() {
       expect(state.canRenderInlineMedia, isFalse);
       expect(state.shouldRenderAsFile, isTrue);
     });
+
+    test('renders a URL-less Mesh audio attachment inline', () {
+      const Attachment attachment = Attachment(
+        id: 'mesh-audio',
+        filename: 'voice.ogg',
+        url: '',
+        contentType: 'audio/ogg',
+      );
+      final AttachmentRenderState state = buildAttachmentRenderState(
+        attachment: attachment,
+        inlineAttachmentMedia: true,
+        hasMeshSource: true,
+      );
+      expect(state.type, AttachmentRenderType.audio);
+      expect(state.canRenderInlineMedia, isTrue);
+      expect(state.shouldRenderAsFile, isFalse);
+    });
   });
 }
