@@ -123,8 +123,8 @@ class AttachmentRenderer extends ConsumerWidget {
           ),
           if (showMeshControls)
             MeshAttachmentControls(
-              channelId: channelId,
-              messageId: messageId,
+              channelId: channelId!,
+              messageId: messageId!,
               attachmentId: attachment.id,
               filename: attachment.filename,
               contentType: attachment.contentType,

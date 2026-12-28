@@ -81,19 +81,17 @@ class AttachmentImage extends ConsumerWidget {
     required HdrDisplayMode hdrDisplayMode,
     required FluxerMediaDimensions dimensions,
   }) {
-    Size? displaySize = constrainMediaSize(
+    final Size? constrainedSize = constrainMediaSize(
       dimensions: dimensions,
       width: attachment.width,
       height: attachment.height,
     );
-    if (displaySize == null &&
-        mesh != null &&
-        !attachmentHasLoadableUrl(attachment)) {
-      displaySize = _meshFallbackDisplaySize(dimensions);
-    }
-    if (displaySize == null) {
+    if (constrainedSize == null &&
+        (mesh == null || attachmentHasLoadableUrl(attachment))) {
       return const SizedBox.shrink();
     }
+    final Size displaySize =
+        constrainedSize ?? _meshFallbackDisplaySize(dimensions);
     final List<Attachment> gallery = _buildGallery();
     final bool animate = attachment.isAnimated;
     final String effectiveUrl = attachmentEffectiveUrl(attachment);
