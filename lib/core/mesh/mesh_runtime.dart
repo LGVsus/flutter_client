@@ -50,13 +50,13 @@ typedef MeshChatFallbackRangeDownload = Future<Uint8List?> Function(
   int offset,
   int length,
 );
-typedef MeshOfflineRecipientResolver =
-    Future<List<String>> Function(String channelId);
-typedef MeshOfflineMessageRemovedHandler =
-    Future<void> Function(
-      List<MeshOfflineQueuedMessage> messages,
-      MeshOfflineQueueRemovalReason reason,
-    );
+typedef MeshOfflineRecipientResolver = Future<List<String>> Function(
+  String channelId,
+);
+typedef MeshOfflineMessageRemovedHandler = Future<void> Function(
+  List<MeshOfflineQueuedMessage> messages,
+  MeshOfflineQueueRemovalReason reason,
+);
 
 enum MeshOfflineQueueRemovalReason { delivered, expired, deleted }
 
@@ -445,18 +445,15 @@ class MeshRuntime {
     final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
     final MeshOfflineQueueSnapshot before = await queue.load();
     final MeshOfflineQueuedMessage? existing = before.items
-        .where(
-          (MeshOfflineQueuedMessage item) => item.messageId == messageId,
-        )
+        .where((MeshOfflineQueuedMessage item) => item.messageId == messageId)
         .firstOrNull;
     final MeshOfflineQueueMutationResult result = await queue.removeMessage(
       messageId,
     );
     if (result.ok && existing != null) {
-      await _notifyOfflineMessagesRemoved(
-        <MeshOfflineQueuedMessage>[existing],
-        MeshOfflineQueueRemovalReason.deleted,
-      );
+      await _notifyOfflineMessagesRemoved(<MeshOfflineQueuedMessage>[
+        existing,
+      ], MeshOfflineQueueRemovalReason.deleted);
     }
     _notifyMeshStorageChanged();
     return result;
@@ -488,9 +485,6 @@ class MeshRuntime {
     );
     final MeshOfflineQueueStore queue = _offlineQueueFor(userId);
     final MeshOfflineQueueSnapshot before = await queue.load();
-    final bool hasOtherRecipients = recipients.any(
-      (String id) => id.trim().isNotEmpty && id.trim() != userId,
-    );
     final MeshOfflineQueuedMessage? existing = before.items
         .where(
           (MeshOfflineQueuedMessage item) =>
@@ -507,7 +501,7 @@ class MeshRuntime {
         throw MeshOfflineQueueException(updated.failure!);
       }
     }
-    if (hasOtherRecipients && _canSendInbox()) {
+    if (_canSendInbox()) {
       try {
         final MeshInboxSentMessage sent = await sendMeshInboxMessage(
           spaceId: spaceId,
@@ -582,8 +576,7 @@ class MeshRuntime {
     bool changed = false;
     final List<MeshOfflineQueuedMessage> delivered =
         <MeshOfflineQueuedMessage>[];
-    final List<MeshOfflineQueuedMessage> expired =
-        <MeshOfflineQueuedMessage>[];
+    final List<MeshOfflineQueuedMessage> expired = <MeshOfflineQueuedMessage>[];
     for (final MeshOfflineQueuedMessage item in snapshot.items) {
       if (!_isCurrent(generation)) {
         break;
@@ -594,10 +587,7 @@ class MeshRuntime {
         changed = true;
         continue;
       }
-      final List<String> recipients = await _offlineRecipientsFor(
-        item,
-        userId,
-      );
+      final List<String> recipients = await _offlineRecipientsFor(item, userId);
       if (recipients.isEmpty) {
         continue;
       }
@@ -650,30 +640,41 @@ class MeshRuntime {
     MeshOfflineQueuedMessage item,
     String userId,
   ) async {
-    final List<String> stored = item.recipientUserIds
-        .map((String id) => id.trim())
-        .where((String id) => id.isNotEmpty && id != userId)
-        .toList(growable: false);
+    bool hadSelfRecipient = false;
+    final List<String> stored = <String>[];
+    for (final String id in item.recipientUserIds) {
+      final String trimmed = id.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      if (trimmed == userId) {
+        hadSelfRecipient = true;
+        continue;
+      }
+      stored.add(trimmed);
+    }
     if (stored.isNotEmpty) {
       return stored;
     }
     final MeshOfflineRecipientResolver? resolver = _offlineRecipientResolver;
-    if (resolver == null) {
-      return const <String>[];
+    if (resolver != null) {
+      try {
+        final List<String> resolved = await resolver(item.channelId);
+        final List<String> recipients = resolved
+            .map((String id) => id.trim())
+            .where((String id) => id.isNotEmpty && id != userId)
+            .toList(growable: false);
+        if (recipients.isNotEmpty) {
+          return recipients;
+        }
+      } on Object catch (error) {
+        _warn(
+          'Offline recipient resolve failed channel=${item.channelId}: '
+          '${_describeError(error)}',
+        );
+      }
     }
-    try {
-      final List<String> resolved = await resolver(item.channelId);
-      return resolved
-          .map((String id) => id.trim())
-          .where((String id) => id.isNotEmpty && id != userId)
-          .toList(growable: false);
-    } on Object catch (error) {
-      _warn(
-        'Offline recipient resolve failed channel=${item.channelId}: '
-        '${_describeError(error)}',
-      );
-      return const <String>[];
-    }
+    return hadSelfRecipient ? <String>[userId] : const <String>[];
   }
 
   Future<void> _notifyOfflineMessagesRemoved(

@@ -255,9 +255,9 @@ class DmRepository {
   }) async {
     final channelIds = rows.map((r) => r.id).toList();
     final Map<String, db.Message> lastMessagesForUnread = await _db.messageDao
-        .getLastMessageForChannels(channelIds);
+        .getLastMessageForChannels(channelIds, settledOnly: true);
     final Map<String, db.Message> lastMessages = includeLastMessages
-        ? lastMessagesForUnread
+        ? await _db.messageDao.getLastMessageForChannels(channelIds)
         : const <String, db.Message>{};
     final readStates = channelIds.isEmpty
         ? <db.ReadState>[]
@@ -436,9 +436,8 @@ class DmRepository {
           ..sort((db.DmChannel a, db.DmChannel b) {
             final String aSnowflake = a.lastMessageId ?? a.id;
             final String bSnowflake = b.lastMessageId ?? b.id;
-            return dateTimeFromSnowflakeAsLocalOrNow(
-              bSnowflake,
-            ).compareTo(dateTimeFromSnowflakeAsLocalOrNow(aSnowflake));
+            return dateTimeFromSnowflakeAsLocalOrNow(bSnowflake)
+                .compareTo(dateTimeFromSnowflakeAsLocalOrNow(aSnowflake));
           });
     return (await _buildConversations(matches)).conversations.values.toList();
   }

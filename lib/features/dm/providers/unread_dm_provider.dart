@@ -199,7 +199,10 @@ class UnreadDmChannels extends _$UnreadDmChannels {
           final Map<String, Message> lastMessages;
           final List<ReadState> readStates;
           try {
-            lastMessages = await db.messageDao.getLastMessageForChannels(ids);
+            lastMessages = await db.messageDao.getLastMessageForChannels(
+              ids,
+              settledOnly: true,
+            );
             readStates = await db.readStateDao
                 .watchReadStatesForChannels(ids)
                 .first;

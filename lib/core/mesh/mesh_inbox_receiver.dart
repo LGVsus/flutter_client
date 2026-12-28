@@ -1,15 +1,32 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
+import 'package:fluxer_app/core/gateway/channel_last_message_index.dart';
+import 'package:fluxer_app/core/mesh/mesh_message_tail.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
+import 'package:fluxer_app/core/providers/app/ui_lifecycle_provider.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
+import 'package:fluxer_app/core/providers/gateway/performance_providers.dart';
+import 'package:fluxer_app/core/push/android/local_notifications.dart';
+import 'package:fluxer_app/core/push/push_message.dart';
 import 'package:fluxer_app/core/talker.dart';
+import 'package:fluxer_app/core/utils/message_mention_resolver.dart';
+import 'package:fluxer_app/features/channels/data/read_state_repository.dart';
+import 'package:fluxer_app/features/channels/data/read_state_utils.dart';
+import 'package:fluxer_app/features/channels/data/read_state_write_batcher.dart';
+import 'package:fluxer_app/features/channels/data/unread_settings_resolver.dart';
+import 'package:fluxer_app/features/channels/providers/read_state_repository_provider.dart';
+import 'package:fluxer_app/features/channels/providers/read_state_write_batcher_provider.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
+import 'package:fluxer_app/features/chat/utils/messages/accessibility_summary.dart';
+import 'package:fluxer_app/features/notifications/providers/mention_filters_provider.dart';
+import 'package:fluxer_app/l10n/app_locale_provider.dart';
 import 'package:fluxer_app/shared/utils/guild_user_display.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 
@@ -18,10 +35,10 @@ final RegExp _kMeshChannelDigits = RegExp(r'^\d{16,20}$');
 
 final Provider<MeshInboxReceiver> meshInboxReceiverProvider =
     Provider<MeshInboxReceiver>((Ref ref) {
-  final MeshInboxReceiver receiver = MeshInboxReceiver(ref);
-  ref.onDispose(receiver.dispose);
-  return receiver;
-});
+      final MeshInboxReceiver receiver = MeshInboxReceiver(ref);
+      ref.onDispose(receiver.dispose);
+      return receiver;
+    });
 
 class MeshInboxReceiver {
   MeshInboxReceiver(this._ref) : _runtime = _ref.read(meshRuntimeProvider) {
@@ -42,6 +59,13 @@ class MeshInboxReceiver {
     _runtime.setInboxMessageHandler(null);
     _runtime.setOfflineRecipientResolver(null);
     _runtime.setOfflineMessageRemovedHandler(null);
+  }
+
+  ChannelLastMessageIndex? _channelLastMessageIndex() {
+    final String? userId = accountUserIdOrNull(_ref);
+    return userId == null
+        ? null
+        : _ref.read(channelLastMessageIndexProvider(userId));
   }
 
   Future<List<String>> _resolveOfflineRecipients(String channelId) async {
@@ -71,6 +95,21 @@ class MeshInboxReceiver {
     final messageDao = database.messageDao;
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
       await messageDao.markQueuedMessagesDelivered(ids);
+      final ChannelLastMessageIndex? index = _channelLastMessageIndex();
+      for (final MeshOfflineQueuedMessage queued in messages) {
+        final db.Message? stored = await messageDao.getMessage(
+          queued.channelId,
+          queued.messageId,
+        );
+        if (stored == null) {
+          continue;
+        }
+        await publishMeshMessageTail(
+          database,
+          message: Message.fromRow(stored),
+          channelLastMessageIndex: index,
+        );
+      }
     } else {
       await messageDao.deleteQueuedMessages(ids);
     }
@@ -79,8 +118,14 @@ class MeshInboxReceiver {
     }
     final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
-      for (final String id in ids) {
-        chat.markLocalMessageDelivered(id);
+      final String activeChannelId = _ref.read(chatViewModelProvider).channelId;
+      for (final MeshOfflineQueuedMessage message in messages) {
+        chat.markLocalMessageDelivered(message.messageId);
+        if (message.channelId != activeChannelId) {
+          await _ref
+              .read(readStateRepositoryProvider)
+              .ackUpTo(message.channelId, message.messageId);
+        }
       }
       return;
     }
@@ -198,11 +243,13 @@ class MeshInboxReceiver {
       throw const FormatException('Invalid mesh author system flag');
     }
     final Object? authorFlagsRaw = author['flags'];
-    final int authorFlags =
-        authorFlagsRaw is int && authorFlagsRaw >= 0 ? authorFlagsRaw : 0;
+    final int authorFlags = authorFlagsRaw is int && authorFlagsRaw >= 0
+        ? authorFlagsRaw
+        : 0;
     final Object? flagsRaw = decoded['flags'];
     final int flags = flagsRaw is int && flagsRaw >= 0 ? flagsRaw : 0;
-    final DateTime createdAt = DateTime.tryParse(opened.createdAt) ??
+    final DateTime createdAt =
+        DateTime.tryParse(opened.createdAt) ??
         (throw const FormatException('Invalid mesh message timestamp'));
 
     MessageReference? messageReference;
@@ -235,6 +282,27 @@ class MeshInboxReceiver {
       }
     }
 
+    final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
+    final String? currentUserId = accountUserIdOrNull(_ref);
+    final parsedMentions = parseMessageMentionsFromContent(contentRaw);
+    final bool mentionsCurrentUser = await resolveMessageMentionsUser(
+      database,
+      currentUserId: currentUserId,
+      channelId: channelId,
+      authorId: authorId,
+      mentionedUserIds: parsedMentions.userIds,
+      mentionEveryone: parsedMentions.mentionEveryone,
+      mentionRoleIds: parsedMentions.roleIds,
+    );
+    final int messageType = messageReference == null
+        ? messageTypeDefault
+        : messageTypeReply;
+    final bool isOwn = countsAsOwnMessage(
+      authorId: authorId,
+      type: messageType,
+      currentUserId: currentUserId,
+    );
+    final bool isMentioned = !isOwn && mentionsCurrentUser;
     final Message message = Message(
       id: opened.messageId,
       channelId: channelId,
@@ -250,18 +318,182 @@ class MeshInboxReceiver {
       timestamp: createdAt,
       replyToId: replyToId,
       messageReference: messageReference,
-      type: messageReference == null ? messageTypeDefault : messageTypeReply,
+      type: messageType,
       flags: flags,
       deliveryState: MessageDeliveryState.mesh,
+      isMentioned: isMentioned,
+      mentionEveryone: parsedMentions.mentionEveryone,
+      mentionedUserIds: parsedMentions.userIds,
+      mentionRoles: parsedMentions.roleIds,
     );
 
-    await _ref
-        .read(fluxerDatabaseProvider)
-        .messageDao
-        .upsertMessage(message.toCompanion());
-    if (_ref.read(chatViewModelProvider).channelId == channelId) {
-      _ref.read(chatViewModelProvider.notifier).insertLocalMessage(message);
+    await database.messageDao.upsertMessage(message.toCompanion());
+    await publishMeshMessageTail(
+      database,
+      message: message,
+      channelLastMessageIndex: _channelLastMessageIndex(),
+    );
+    if (_disposed) {
+      return;
     }
+    final db.Channel? channel = await database.channelDao.getChannelById(
+      channelId,
+    );
+    final bool isDm = channel == null || channel.guildId.isEmpty;
+    final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
+    final bool isActiveChannel =
+        _ref.read(chatViewModelProvider).channelId == channelId;
+    if (!isOwn) {
+      final ReadStateWriteBatcher batcher = _ref.read(
+        readStateWriteBatcherProvider,
+      );
+      final ReadStateAckCursor cursor = await batcher.ensureCursor(channelId);
+      final bool shouldMention = isDm
+          ? !await _isDmMuted(database, channelId)
+          : isMentioned;
+      final String? seedAckCandidate = cursor.lastMessageId == null && !isDm
+          ? snowflakeAtPreviousMillisecond(message.id)
+          : null;
+      batcher.enqueueUnread(
+        channelId: channelId,
+        messageId: message.id,
+        shouldMention: shouldMention,
+        isDm: isDm,
+        seedAckCandidate: seedAckCandidate,
+      );
+      if (isMentioned && !isDm) {
+        final filters = _ref.read(mentionFiltersPreferencesProvider);
+        if (filters.includes(
+          inGuild: true,
+          mentionsEveryone: parsedMentions.mentionEveryone,
+          mentionsRoles: parsedMentions.roleIds.isNotEmpty,
+        )) {
+          _ref
+              .read(mentionFeedWriteBatcherProvider)
+              .enqueue(messageId: message.id, channelId: channelId);
+        }
+      }
+    }
+    if (isActiveChannel) {
+      chat.insertLocalMessage(message);
+    }
+    if (isOwn) {
+      if (isActiveChannel) {
+        unawaited(chat.ackCurrentChannel(force: true));
+      } else {
+        await _ref
+            .read(readStateRepositoryProvider)
+            .ackUpTo(channelId, message.id);
+      }
+    } else if (!_ref.read(appUiForegroundProvider)) {
+      unawaited(
+        _notifyMeshMessage(
+          database: database,
+          message: message,
+          channel: channel,
+          currentUserId: currentUserId,
+        ).catchError((Object error, StackTrace stackTrace) {
+          talker.warning(
+            '[FluxerMesh] Failed to show mesh notification: $error',
+            error,
+            stackTrace,
+          );
+        }),
+      );
+    }
+  }
+
+  Future<void> _notifyMeshMessage({
+    required db.FluxerDatabase database,
+    required Message message,
+    required db.Channel? channel,
+    required String? currentUserId,
+  }) async {
+    final DateTime now = DateTime.now();
+    final bool isDm = channel == null || channel.guildId.isEmpty;
+    if (channel != null) {
+      final settingsRow = await database.userGuildSettingsDao.getByGuildId(
+        isDm ? '@me' : channel.guildId,
+      );
+      final settingsRowValue = settingsRow;
+      final settings = settingsRowValue == null
+          ? null
+          : decodeUserGuildSettings(settingsRowValue.data);
+      if (isGuildOrCategoryOrChannelMuted(
+        channel: channel,
+        guildSettings: settings,
+        now: now,
+      )) {
+        return;
+      }
+      final resolved = resolveChannelUnreadSettings(
+        channel: channel,
+        guildSettings: settings,
+        now: now,
+      );
+      final treatAsMention = message.isMentioned || isDm;
+      final allowed = treatAsMention
+          ? resolved.allowsMentionUnread
+          : resolved.allowsMessageUnread;
+      if (!allowed) {
+        return;
+      }
+    }
+    final mentionNames = <String, String>{};
+    if (message.mentionedUserIds.isNotEmpty) {
+      final users = await database.userDao.getUsersByIds(
+        message.mentionedUserIds,
+      );
+      for (final user in users) {
+        final globalName = user.globalName?.trim();
+        mentionNames[user.id] = (globalName != null && globalName.isNotEmpty)
+            ? globalName
+            : user.username;
+      }
+    }
+    final l10n = _ref.read(appLocalizationsProvider);
+    var plainBody = plainTextFromMessageContent(
+      message.content,
+      l10n,
+      userName: (id) => mentionNames[id],
+    ).trim();
+    if (plainBody.isEmpty) {
+      plainBody = message.attachments.isNotEmpty
+          ? message.attachments.first.filename
+          : l10n.notificationNewMessageFallback;
+    }
+    final String body = truncateAccessibilitySummary(plainBody);
+    String title = message.authorName;
+    if (channel != null && !isDm) {
+      final server = await database.guildDao.getServerById(channel.guildId);
+      final serverName = server?.name.trim();
+      title = (serverName == null || serverName.isEmpty)
+          ? '${message.authorName} (#${channel.name})'
+          : '${message.authorName} (#${channel.name}, $serverName)';
+    }
+    final payload = <String, String>{
+      'channel_id': message.channelId,
+      'message_id': message.id,
+      'author_id': message.authorId,
+      if (channel != null) 'channel_name': channel.name,
+      if (!isDm) 'guild_id': channel.guildId,
+      if (currentUserId != null && currentUserId.isNotEmpty)
+        'target_user_id': currentUserId,
+    };
+    await LocalPushNotifications().showPushMessage(
+      PushMessage(id: message.id, title: title, body: body, payload: payload),
+    );
+  }
+
+  Future<bool> _isDmMuted(db.FluxerDatabase database, String channelId) async {
+    final settingsRow = await database.userGuildSettingsDao.getByGuildId('@me');
+    final settings = settingsRow == null
+        ? null
+        : decodeUserGuildSettings(settingsRow.data);
+    return isChannelOverrideMuted(
+      settings?.channelOverrides?[channelId],
+      now: DateTime.now(),
+    );
   }
 
   List<Attachment> _parseAttachments(Object? raw) {

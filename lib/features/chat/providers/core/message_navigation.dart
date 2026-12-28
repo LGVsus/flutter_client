@@ -298,7 +298,7 @@ class MessageNavigation {
       return;
     }
     final String? nearestNewer = oldestUnreadMessageId(
-      messageIds: _ctx.reads.serverBackedMessageIds(),
+      messageIds: _ctx.reads.readTrackableMessageIds(),
       ackLastMessageId: ack,
     );
     if (nearestNewer != null) {

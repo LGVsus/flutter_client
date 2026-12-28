@@ -42,6 +42,8 @@ class ReadTracker {
 
   String? _ackRerunChannelId;
 
+  bool _ackRerunForce = false;
+
   bool _viewportWasAtTail = false;
 
   final Set<String> _loadedUnreadBoundaryKeys = <String>{};
@@ -69,7 +71,7 @@ class ReadTracker {
           viewport: viewport,
           channelId: state.channelId,
           hasMoreNewerMessages: state.hasMoreNewerMessages,
-          currentTailId: newestServerBackedMessageId(state.messages),
+          currentTailId: newestReadTrackableMessageId(state.messages),
         );
     final bool becameEligible = nextEligible && !_autoAckEligible;
     _autoAckEligible = nextEligible;
@@ -84,8 +86,8 @@ class ReadTracker {
     if (state.hasMoreNewerMessages) {
       return;
     }
-    final String? previousTailId = newestServerBackedMessageId(state.messages);
-    final String? nextTailId = newestServerBackedMessageId(nextMessages);
+    final String? previousTailId = newestReadTrackableMessageId(state.messages);
+    final String? nextTailId = newestReadTrackableMessageId(nextMessages);
     if (nextTailId == null ||
         compareSnowflakeIds(nextTailId, previousTailId) <= 0) {
       return;
@@ -118,7 +120,7 @@ class ReadTracker {
       return;
     }
     final String? currentUserId = ref.read(currentUserIdProvider);
-    final String? visibleTailId = newestServerBackedMessageId(state.messages);
+    final String? visibleTailId = newestReadTrackableMessageId(state.messages);
     final ChatReadViewportState viewport = ref.read(chatReadViewportProvider);
     final bool viewportCanAck = viewport.canAutoAck;
     final bool liveTail = isAtLiveTail(
@@ -177,8 +179,9 @@ class ReadTracker {
       );
       if (retryDelay != null && retryDelay > Duration.zero) {
         _scheduleReadAckRetry(retryDelay);
-      } else if (!force && _readAckGate.isAttemptInFlight(channelId)) {
+      } else if (_readAckGate.isAttemptInFlight(channelId)) {
         _ackRerunChannelId = channelId;
+        _ackRerunForce = _ackRerunForce || force;
       }
       return;
     }
@@ -194,7 +197,7 @@ class ReadTracker {
       if (!force &&
           state.channelId == channelId &&
           (state.hasMoreNewerMessages ||
-              newestServerBackedMessageId(state.messages) != visibleTailId)) {
+              newestReadTrackableMessageId(state.messages) != visibleTailId)) {
         return;
       }
       if (!force && cursor.manual) {
@@ -261,16 +264,19 @@ class ReadTracker {
     } finally {
       _readAckGate.markAttemptFinished(channelId);
       final bool rerunRequested = _ackRerunChannelId == channelId;
+      final bool rerunForce = rerunRequested && _ackRerunForce;
       if (rerunRequested) {
         _ackRerunChannelId = null;
+        _ackRerunForce = false;
       }
-      if (!force &&
-          ref.mounted &&
+      if (ref.mounted &&
           state.channelId == channelId &&
-          _autoAckEligible &&
           (rerunRequested ||
-              newestServerBackedMessageId(state.messages) != visibleTailId)) {
-        unawaited(ackCurrentChannel());
+              (!force &&
+                  _autoAckEligible &&
+                  newestReadTrackableMessageId(state.messages) !=
+                      visibleTailId))) {
+        unawaited(ackCurrentChannel(force: rerunForce));
       }
     }
   }
@@ -348,7 +354,7 @@ class ReadTracker {
     }
 
     final String latestLoadedId =
-        newestServerBackedMessageId(state.messages) ?? state.messages.last.id;
+        newestReadTrackableMessageId(state.messages) ?? state.messages.last.id;
     if (compareSnowflakeIds(ackMessageId, latestLoadedId) >= 0) {
       return;
     }
@@ -410,13 +416,13 @@ class ReadTracker {
       return null;
     }
     return oldestUnreadMessageId(
-      messageIds: serverBackedMessageIds(),
+      messageIds: readTrackableMessageIds(),
       ackLastMessageId: ack,
     );
   }
 
-  Iterable<String> serverBackedMessageIds() => state.messages
-      .where((Message message) => !isLocalOnlyMessage(message))
+  Iterable<String> readTrackableMessageIds() => state.messages
+      .where(isReadTrackableMessage)
       .map((Message message) => message.id);
 
   String? stickyUnreadIdForCurrentMessages({required db.ReadState? readState}) {
@@ -427,7 +433,7 @@ class ReadTracker {
     }
     final String? currentUserId = ref.read(currentUserIdProvider);
     for (final Message message in state.messages) {
-      if (isLocalOnlyMessage(message) ||
+      if (!isReadTrackableMessage(message) ||
           compareSnowflakeIds(message.id, ack) <= 0 ||
           countsAsOwnMessage(
             authorId: message.authorId,

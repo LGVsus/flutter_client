@@ -115,9 +115,8 @@ class UnreadInboxCalculator {
         return joinTimeMsByGuildId[guildId]!;
       }
       int resolved = 0;
-      final DateTime? joinedAt = (await permissions.ownMember(
-        guildId,
-      ))?.joinedAt;
+      final DateTime? joinedAt = (await permissions.ownMember(guildId))
+          ?.joinedAt;
       if (joinedAt != null) {
         resolved = joinedAt.millisecondsSinceEpoch;
       }
@@ -252,6 +251,7 @@ class UnreadInboxCalculator {
     final List<DmChannel> dms = await db.dmChannelDao.getDmChannels();
     final dmLastMessages = await db.messageDao.getLastMessageForChannels(
       dms.map((dm) => dm.id).toList(),
+      settledOnly: true,
     );
     final dmSettings = guildSettingsByGuild['@me'];
     for (final DmChannel dm in dms) {

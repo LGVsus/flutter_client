@@ -167,6 +167,57 @@ void main() {
     expect(await db.messageDao.newestServerMessageId('other-ch'), null);
   });
 
+  test(
+    'last message queries ignore local-only rows but include mesh',
+    () async {
+      final db = await seed(<String>[idA]);
+      final String queuedId = _snowflakeForUtc(DateTime.utc(2026, 5, 10, 12));
+      final String meshId = _snowflakeForUtc(DateTime.utc(2026, 5, 10, 13));
+      await db.messageDao.upsertMessage(
+        _msg(
+          queuedId,
+          deliveryState: MessageDeliveryState.queued,
+        ).toCompanion(),
+      );
+
+      expect(await db.messageDao.getLastMessageId('ch'), idA);
+      expect((await db.messageDao.getLastMessage('ch'))?.id, idA);
+      expect(
+        (await db.messageDao.getLastMessageIds(<String>['ch']))['ch'],
+        idA,
+      );
+      expect(
+        (await db.messageDao.getLastMessageForChannels(<String>[
+          'ch',
+        ], settledOnly: true))['ch']?.id,
+        idA,
+      );
+      expect(
+        (await db.messageDao.getLastMessageForChannels(<String>[
+          'ch',
+        ]))['ch']?.id,
+        queuedId,
+      );
+
+      await db.messageDao.upsertMessage(
+        _msg(meshId, deliveryState: MessageDeliveryState.mesh).toCompanion(),
+      );
+
+      expect(await db.messageDao.getLastMessageId('ch'), meshId);
+      expect((await db.messageDao.getLastMessage('ch'))?.id, meshId);
+      expect(
+        (await db.messageDao.getLastMessageIds(<String>['ch']))['ch'],
+        meshId,
+      );
+      expect(
+        (await db.messageDao.getLastMessageForChannels(<String>[
+          'ch',
+        ], settledOnly: true))['ch']?.id,
+        meshId,
+      );
+    },
+  );
+
   test('getLastMessageIds matches getLastMessage per channel', () async {
     final db = await seed([idA, idB]);
     final DateTime tied = DateTime.utc(2026, 5, 10, 11);
@@ -368,26 +419,29 @@ void main() {
     });
   });
 
-  test('queued rows can be promoted or deleted without touching others', () async {
-    final db = openTestDatabase();
-    await db.messageDao.upsertMessage(
-      _msg(idA, deliveryState: MessageDeliveryState.queued).toCompanion(),
-    );
-    await db.messageDao.upsertMessage(
-      _msg(idB, deliveryState: MessageDeliveryState.queued).toCompanion(),
-    );
-    await db.messageDao.upsertMessage(
-      _msg(idC, deliveryState: MessageDeliveryState.sending).toCompanion(),
-    );
+  test(
+    'queued rows can be promoted or deleted without touching others',
+    () async {
+      final db = openTestDatabase();
+      await db.messageDao.upsertMessage(
+        _msg(idA, deliveryState: MessageDeliveryState.queued).toCompanion(),
+      );
+      await db.messageDao.upsertMessage(
+        _msg(idB, deliveryState: MessageDeliveryState.queued).toCompanion(),
+      );
+      await db.messageDao.upsertMessage(
+        _msg(idC, deliveryState: MessageDeliveryState.sending).toCompanion(),
+      );
 
-    await db.messageDao.markQueuedMessagesDelivered(<String>[idA]);
-    await db.messageDao.deleteQueuedMessages(<String>[idB, idC]);
+      await db.messageDao.markQueuedMessagesDelivered(<String>[idA]);
+      await db.messageDao.deleteQueuedMessages(<String>[idB, idC]);
 
-    expect(
-      (await db.messageDao.getMessage('ch', idA))?.deliveryState,
-      MessageDeliveryState.mesh.index,
-    );
-    expect(await db.messageDao.getMessage('ch', idB), isNull);
-    expect(await db.messageDao.getMessage('ch', idC), isNotNull);
-  });
+      expect(
+        (await db.messageDao.getMessage('ch', idA))?.deliveryState,
+        MessageDeliveryState.mesh.index,
+      );
+      expect(await db.messageDao.getMessage('ch', idB), isNull);
+      expect(await db.messageDao.getMessage('ch', idC), isNotNull);
+    },
+  );
 }

@@ -128,7 +128,7 @@ class MessageListStreamCache {
     }
     final ChatUnreadSummary summary = computeChatUnreadSummary(
       messages: messages
-          .where((Message message) => !isLocalOnlyMessage(message))
+          .where(isReadTrackableMessage)
           .map(
             (Message message) => ChatUnreadMessageRef(
               id: message.id,

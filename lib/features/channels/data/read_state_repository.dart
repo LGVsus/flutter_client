@@ -46,6 +46,26 @@ class ReadStateRepository {
     await sendAckHttp(channelId, messageId);
   }
 
+  Future<void> ackUpTo(String channelId, String messageId) async {
+    final prior = await _db.readStateDao.getReadState(channelId);
+    final hadMentions = (prior?.mentionCount ?? 0) > 0;
+    final ackId = await applyLocalAckUpTo(channelId, messageId);
+    if (ackId == null) {
+      return;
+    }
+    final batcher = _batcher;
+    if (batcher != null) {
+      batcher.queue(
+        channelId: channelId,
+        messageId: ackId,
+        immediate: false,
+        hadMentions: hadMentions,
+      );
+      return;
+    }
+    await sendAckHttp(channelId, ackId);
+  }
+
   Future<void> clearSticky(String channelId) =>
       _db.readStateDao.clearStickyUnread(channelId);
 

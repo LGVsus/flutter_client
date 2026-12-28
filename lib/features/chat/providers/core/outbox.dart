@@ -215,6 +215,9 @@ class Outbox {
       write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
       pendingAutoAckMessageId: _ctx.reads.pendingAutoAckCovering(sent.id),
     );
+    if (sent.deliveryState == MessageDeliveryState.mesh) {
+      unawaited(_ctx.reads.ackCurrentChannel(force: true));
+    }
   }
 
   List<Message> mergeInFlightSends(String channelId, List<Message> messages) {
@@ -310,12 +313,15 @@ class Outbox {
         state.messages.any((Message m) => m.id == message.id)) {
       return false;
     }
+    final List<Message> nextMessages = <Message>[...state.messages, message];
     state = state.copyWith(
       write: (
-        messages: <Message>[...state.messages, message],
+        messages: nextMessages,
         origin: MessagesOrigin.localMutation,
       ),
     );
+    _ctx.reads.followLiveTailAppend(nextMessages);
+    unawaited(_ctx.reads.ackCurrentChannel());
     return true;
   }
 
@@ -347,6 +353,8 @@ class Outbox {
     state = state.copyWith(
       write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
     );
+    _ctx.reads.followLiveTailAppend(nextMessages);
+    unawaited(_ctx.reads.ackCurrentChannel(force: true));
   }
 
   void dismissClientSystemMessage(String messageId) {

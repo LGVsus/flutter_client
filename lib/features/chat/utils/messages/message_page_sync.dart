@@ -162,6 +162,12 @@ bool isLocalOnlyMessage(Message message) =>
     message.deliveryState == MessageDeliveryState.queued ||
     message.deliveryState == MessageDeliveryState.mesh;
 
+bool isReadTrackableMessage(Message message) =>
+    !message.isClientSystemMessage &&
+    !message.isLocalStageLine &&
+    (message.deliveryState == MessageDeliveryState.mesh ||
+        !isLocalOnlyMessage(message));
+
 bool isLocalSendPlaceholder(Message message) =>
     message.deliveryState == MessageDeliveryState.sending ||
     message.deliveryState == MessageDeliveryState.failed;
@@ -309,6 +315,16 @@ String? newestServerBackedMessageId(List<Message> messages) {
   for (var i = messages.length - 1; i >= 0; i--) {
     final Message message = messages[i];
     if (!isLocalOnlyMessage(message)) {
+      return message.id;
+    }
+  }
+  return null;
+}
+
+String? newestReadTrackableMessageId(List<Message> messages) {
+  for (var i = messages.length - 1; i >= 0; i--) {
+    final Message message = messages[i];
+    if (isReadTrackableMessage(message)) {
       return message.id;
     }
   }

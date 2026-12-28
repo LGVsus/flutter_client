@@ -15,6 +15,7 @@ import 'package:fluxer_app/core/local_settings/local_settings_store_provider.dar
 import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
 import 'package:fluxer_app/core/mesh/mesh_background_sync.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
+import 'package:fluxer_app/core/mesh/mesh_message_tail.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
@@ -25,6 +26,7 @@ import 'package:fluxer_app/core/permissions/thread_permissions.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/connection_provider.dart';
+import 'package:fluxer_app/core/providers/gateway/performance_providers.dart';
 import 'package:fluxer_app/core/providers/gateway/session_recovery_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/push/apns/apns_mobile_device_registration.dart';
@@ -1279,12 +1281,11 @@ class MessageSender {
       if (currentUser == null) {
         return false;
       }
-      final List<String> recipientUserIds =
-          await resolveMeshRecipientUserIds(
-            database,
-            channelId: channelId,
-            currentUserId: currentUserId,
-          );
+      final List<String> recipientUserIds = await resolveMeshRecipientUserIds(
+        database,
+        channelId: channelId,
+        currentUserId: currentUserId,
+      );
       String guildId = guildIdHint ?? '';
       if (guildId.isEmpty) {
         guildId =
@@ -1424,7 +1425,10 @@ class MessageSender {
         );
         if (hasAttachments) {
           uploadNotifier!.preserveMessageUpload(clientNonce);
-          _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
+          _ctx.outbox.finishAttachmentUploadSession(
+            clientNonce,
+            uploadNotifier,
+          );
         }
         return true;
       }
@@ -1448,11 +1452,6 @@ class MessageSender {
           DateTime.now(),
         ),
       );
-      _ctx.outbox.commitDeliveredOptimisticSend(
-        channelId: channelId,
-        optimisticMessageId: optimisticMessageId,
-        sent: delivered,
-      );
       try {
         await database.messageDao.upsertMessage(delivered.toCompanion());
       } on Object catch (error, st) {
@@ -1461,6 +1460,42 @@ class MessageSender {
           error,
           st,
         );
+      }
+      if (delivered.deliveryState == MessageDeliveryState.mesh) {
+        try {
+          await publishMeshMessageTail(
+            database,
+            message: delivered,
+            channelLastMessageIndex: ref.read(
+              channelLastMessageIndexProvider(currentUserId),
+            ),
+          );
+        } on Object catch (error, st) {
+          talker.warning(
+            '[ChatViewModel] mesh message tail publish failed',
+            error,
+            st,
+          );
+        }
+      }
+      _ctx.outbox.commitDeliveredOptimisticSend(
+        channelId: channelId,
+        optimisticMessageId: optimisticMessageId,
+        sent: delivered,
+      );
+      if (delivered.deliveryState == MessageDeliveryState.mesh &&
+          state.channelId != channelId) {
+        try {
+          await ref
+              .read(readStateRepositoryProvider)
+              .ackUpTo(channelId, delivered.id);
+        } on Object catch (error, st) {
+          talker.warning(
+            '[ChatViewModel] mesh delivered message ack failed',
+            error,
+            st,
+          );
+        }
       }
       if (hasAttachments) {
         uploadNotifier!.preserveMessageUpload(clientNonce);
@@ -1739,11 +1774,12 @@ class MessageSender {
       );
       if (isFluxerMeshSupported && MeshConfig.isConfigured) {
         try {
-          seedGuildId = (await ref
-                  .read(fluxerDatabaseProvider)
-                  .channelDao
-                  .getChannelById(channelId))
-              ?.guildId;
+          seedGuildId =
+              (await ref
+                      .read(fluxerDatabaseProvider)
+                      .channelDao
+                      .getChannelById(channelId))
+                  ?.guildId;
         } on Object catch (error, st) {
           talker.warning('[ChatViewModel] mesh guild lookup failed', error, st);
         }

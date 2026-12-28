@@ -375,11 +375,19 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
           .watchSingleOrNull()
           .suppressDriftCancellation;
 
+  static final List<int> _settledDeliveryStates = <int>[
+    MessageDeliveryState.sent.index,
+    MessageDeliveryState.mesh.index,
+  ];
+
   Future<String?> getLastMessageId(String channelId) {
     final GeneratedColumn<String> idColumn = messages.id;
     return (selectOnly(messages)
           ..addColumns([idColumn])
-          ..where(messages.channelId.equals(channelId))
+          ..where(
+            messages.channelId.equals(channelId) &
+                messages.deliveryState.isIn(_settledDeliveryStates),
+          )
           ..orderBy([
             OrderingTerm.desc(messages.id.cast<int>()),
             OrderingTerm.desc(messages.timestamp),
@@ -391,7 +399,11 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
 
   Future<Message?> getLastMessage(String channelId) =>
       (select(messages)
-            ..where((m) => m.channelId.equals(channelId))
+            ..where(
+              (m) =>
+                  m.channelId.equals(channelId) &
+                  m.deliveryState.isIn(_settledDeliveryStates),
+            )
             ..orderBy([
               (m) => OrderingTerm.desc(m.id.cast<int>()),
               (m) => OrderingTerm.desc(m.timestamp),
@@ -481,6 +493,8 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
       'WITH ids(channel_id) AS (VALUES $values) '
       'SELECT ids.channel_id AS channel_id, ( '
       'SELECT m.id FROM "messages" m WHERE m.channel_id = ids.channel_id '
+      'AND m.delivery_state IN (${MessageDeliveryState.sent.index}, '
+      '${MessageDeliveryState.mesh.index}) '
       'ORDER BY CAST(m.id AS INTEGER) DESC, m.timestamp DESC LIMIT 1 '
       ') AS last_id FROM ids',
       variables: <Variable<Object>>[
@@ -876,21 +890,30 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
   }
 
   Future<Map<String, Message>> getLastMessageForChannels(
-    List<String> channelIds,
-  ) async {
+    List<String> channelIds, {
+    bool settledOnly = false,
+  }) async {
     return <String, Message>{
       for (final List<String> chunk in _chunked(channelIds))
-        ...await _getLastMessageForChannelsChunk(chunk),
+        ...await _getLastMessageForChannelsChunk(
+          chunk,
+          settledOnly: settledOnly,
+        ),
     };
   }
 
   Future<Map<String, Message>> _getLastMessageForChannelsChunk(
-    List<String> channelIds,
-  ) async {
+    List<String> channelIds, {
+    required bool settledOnly,
+  }) async {
     final String placeholders = List.filled(channelIds.length, '?').join(', ');
     final List<Variable<String>> channelVariables = channelIds
         .map(Variable<String>.new)
         .toList();
+    final String settledFilter = settledOnly
+        ? 'AND delivery_state IN (${MessageDeliveryState.sent.index}, '
+              '${MessageDeliveryState.mesh.index}) '
+        : '';
     final List<Message> latestMessages = await customSelect(
       '''
       SELECT m.channel_id, m.id, m.content, m.type, m.author_id,
@@ -901,6 +924,7 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
         SELECT channel_id, MAX(CAST(id AS INTEGER)) AS max_snowflake
         FROM messages
         WHERE channel_id IN ($placeholders)
+        $settledFilter
         GROUP BY channel_id
       ) latest
         ON m.channel_id = latest.channel_id

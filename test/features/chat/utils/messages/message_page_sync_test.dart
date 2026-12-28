@@ -37,6 +37,31 @@ void main() {
   final String idC = _snowflakeForUtc(DateTime.utc(2026, 5, 10, 12));
   final String idD = _snowflakeForUtc(DateTime.utc(2026, 5, 10, 13));
 
+  test('read-trackable predicate includes mesh and excludes local-only', () {
+    expect(
+      isReadTrackableMessage(
+        _message(idA, deliveryState: MessageDeliveryState.mesh),
+      ),
+      isTrue,
+    );
+    expect(
+      isReadTrackableMessage(
+        _message(idA, deliveryState: MessageDeliveryState.sent),
+      ),
+      isTrue,
+    );
+    for (final state in [
+      MessageDeliveryState.queued,
+      MessageDeliveryState.sending,
+      MessageDeliveryState.failed,
+    ]) {
+      expect(
+        isReadTrackableMessage(_message(idA, deliveryState: state)),
+        isFalse,
+      );
+    }
+  });
+
   test('removes deleted message in network page window', () {
     final List<Message> current = [_message(idA), _message(idB), _message(idC)];
     final List<Message> networkPage = [

@@ -79,6 +79,26 @@ void main() {
     mentionRoleIds: mentionRoleIds,
   );
 
+  group('parseMessageMentionsFromContent', () {
+    test('parses user and role mentions and @everyone', () {
+      final parsed = parseMessageMentionsFromContent(
+        'hey <@123> and <@!456>, <@&789> @everyone',
+      );
+      expect(parsed.userIds, ['123', '456']);
+      expect(parsed.roleIds, ['789']);
+      expect(parsed.mentionEveryone, isTrue);
+    });
+
+    test('deduplicates and ignores bare @ symbols', () {
+      final parsed = parseMessageMentionsFromContent(
+        '<@123> <@123> @someone foo@everyone',
+      );
+      expect(parsed.userIds, ['123']);
+      expect(parsed.roleIds, isEmpty);
+      expect(parsed.mentionEveryone, isFalse);
+    });
+  });
+
   group('messageMentionsUser (pure)', () {
     const ctx = MessageMentionContext(
       currentUserId: 'me',

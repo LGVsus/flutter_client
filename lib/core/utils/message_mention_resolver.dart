@@ -26,6 +26,40 @@ class MessageMentionContext {
   final bool threadNonMember;
 }
 
+
+final RegExp _contentUserMentionPattern = RegExp(r'<@!?(\d+)>');
+final RegExp _contentRoleMentionPattern = RegExp(r'<@&(\d+)>');
+final RegExp _contentEveryoneMentionPattern = RegExp(r'(?<![\w@])@everyone\b');
+
+({
+  List<String> userIds,
+  List<String> roleIds,
+  bool mentionEveryone,
+})
+parseMessageMentionsFromContent(String content) {
+  final Set<String> userIds = <String>{};
+  for (final RegExpMatch match
+      in _contentUserMentionPattern.allMatches(content)) {
+    final String? id = match.group(1);
+    if (id != null && id.isNotEmpty) {
+      userIds.add(id);
+    }
+  }
+  final Set<String> roleIds = <String>{};
+  for (final RegExpMatch match
+      in _contentRoleMentionPattern.allMatches(content)) {
+    final String? id = match.group(1);
+    if (id != null && id.isNotEmpty) {
+      roleIds.add(id);
+    }
+  }
+  return (
+    userIds: List<String>.unmodifiable(userIds),
+    roleIds: List<String>.unmodifiable(roleIds),
+    mentionEveryone: _contentEveryoneMentionPattern.hasMatch(content),
+  );
+}
+
 Future<bool> isThreadNonMember(FluxerDatabase db, Channel channel) async =>
     isThreadChannelType(channel.type) &&
     await db.threadDao.getMember(channel.id) == null;
