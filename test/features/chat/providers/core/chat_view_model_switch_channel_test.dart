@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' hide Message;
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
@@ -206,6 +207,120 @@ void main() {
     await open;
     await paginationFlushAsync();
   });
+
+  test('preloading a channel parks cached history with queued rows', () async {
+    final (ProviderContainer container, ChatViewModel vm, _) =
+        await setUpTwoChannels();
+    final db = container.read(fluxerDatabaseProvider);
+    final String tailId = paginationSnowflakeForIndex(119);
+    final String queuedId = paginationSnowflakeForIndex(300);
+    await db.channelDao.upsertChannel(
+      ChannelsCompanion.insert(
+        id: 'channel-2',
+        guildId: 'guild-1',
+        name: 'two',
+        lastMessageId: Value(tailId),
+      ),
+    );
+    await db.readStateDao.upsertReadState(
+      ReadStatesCompanion.insert(
+        channelId: 'channel-2',
+        lastMessageId: Value(tailId),
+      ),
+    );
+    await db.messageDao.upsertMessage(
+      Message(
+        id: queuedId,
+        channelId: 'channel-2',
+        authorId: 'me',
+        authorName: 'Me',
+        content: 'queued mesh',
+        timestamp: DateTime.utc(2026, 6, 1),
+        deliveryState: MessageDeliveryState.queued,
+      ).toCompanion(),
+    );
+    await vm.switchChannel('channel-1');
+    await vm.preloadChannel('channel-2');
+
+    final Future<void> open = vm.switchChannel('channel-2');
+    final ChatViewState first = container.read(chatViewModelProvider);
+    expect(
+      first.messages.any(
+        (Message message) => message.id == paginationSnowflakeForIndex(100),
+      ),
+      isTrue,
+    );
+    expect(
+      first.messages.any((Message message) => message.id == queuedId),
+      isTrue,
+    );
+    await open;
+    await paginationFlushAsync();
+  });
+
+  test(
+    'switching to a cached channel keeps history and queued rows offline',
+    () async {
+      final (ProviderContainer container, ChatViewModel vm, _) =
+          await setUpTwoChannels();
+      final db = container.read(fluxerDatabaseProvider);
+      final adapter =
+          container.read(fluxerDioProvider).httpClientAdapter
+              as PaginatingAdapter;
+      final String tailId = paginationSnowflakeForIndex(19);
+      final String queuedId = paginationSnowflakeForIndex(200);
+      await db.channelDao.upsertChannel(
+        ChannelsCompanion.insert(
+          id: 'channel-1',
+          guildId: 'guild-1',
+          name: 'one',
+          lastMessageId: Value(tailId),
+        ),
+      );
+      await db.readStateDao.upsertReadState(
+        ReadStatesCompanion.insert(
+          channelId: 'channel-1',
+          lastMessageId: Value(tailId),
+        ),
+      );
+      await db.messageDao.upsertMessage(
+        Message(
+          id: queuedId,
+          channelId: 'channel-1',
+          authorId: 'me',
+          authorName: 'Me',
+          content: 'queued mesh',
+          timestamp: DateTime.utc(2026, 6, 1),
+          deliveryState: MessageDeliveryState.queued,
+        ).toCompanion(),
+      );
+      adapter.latestMessageFetchFailuresRemaining = 100;
+
+      await vm.switchChannel('channel-1');
+      await paginationFlushAsync();
+
+      final ChatViewState state = container.read(chatViewModelProvider);
+      expect(state.channelId, 'channel-1');
+      expect(
+        state.messages.any(
+          (Message message) => message.id == paginationSnowflakeForIndex(0),
+        ),
+        isTrue,
+      );
+      expect(
+        state.messages.any((Message message) => message.id == tailId),
+        isTrue,
+      );
+      expect(
+        state.messages.where(
+          (Message message) =>
+              message.deliveryState == MessageDeliveryState.queued,
+        ),
+        hasLength(1),
+      );
+      expect(state.messages.last.id, queuedId);
+    },
+  );
 
   test('a message created while parked shows on return', () async {
     final (ProviderContainer container, ChatViewModel vm, _) =

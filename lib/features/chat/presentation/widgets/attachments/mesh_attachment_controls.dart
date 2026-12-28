@@ -25,12 +25,20 @@ class MeshAttachmentControls extends ConsumerStatefulWidget {
     required this.channelId,
     required this.messageId,
     required this.attachmentId,
+    this.filename,
+    this.contentType,
+    this.authorId,
+    this.showDownload = true,
     super.key,
   });
 
   final String channelId;
   final String messageId;
   final String attachmentId;
+  final String? filename;
+  final String? contentType;
+  final String? authorId;
+  final bool showDownload;
 
   @override
   ConsumerState<MeshAttachmentControls> createState() =>
@@ -187,6 +195,32 @@ class _MeshAttachmentControlsState
     }
   }
 
+  Future<void> _downloadAttachment() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await downloadChatAttachmentFile(
+        context: context,
+        url: '',
+        filename: widget.filename,
+        contentType: widget.contentType,
+        mesh: MeshChatDownloadLocator(
+          channelId: widget.channelId,
+          messageId: widget.messageId,
+          attachmentId: widget.attachmentId,
+          authorId: widget.authorId,
+        ),
+      );
+      await _refresh();
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_enabled) {
@@ -229,6 +263,14 @@ class _MeshAttachmentControlsState
         Text(
           l10n.meshAttachmentLeecherCount(state.leechers),
           style: statusStyle,
+        ),
+      );
+    }
+    if (widget.showDownload) {
+      children.add(
+        _MeshAttachmentActionButton(
+          label: l10n.chatAttachmentDownload,
+          onPressed: _busy ? null : () => unawaited(_downloadAttachment()),
         ),
       );
     }
@@ -446,11 +488,12 @@ class _MeshImageDownloadOverlayState
   }
 
   Future<String?> _guildIdForChannel(String channelId) async {
-    final String? guildId = (await ref
-            .read(fluxerDatabaseProvider)
-            .channelDao
-            .getChannelById(channelId))
-        ?.guildId;
+    final String? guildId =
+        (await ref
+                .read(fluxerDatabaseProvider)
+                .channelDao
+                .getChannelById(channelId))
+            ?.guildId;
     return guildId == null || guildId.isEmpty ? null : guildId;
   }
 
@@ -554,9 +597,7 @@ class _MeshImageDownloadOverlayState
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _busy
-                ? () {}
-                : () => unawaited(_download(manual: true)),
+            onTap: _busy ? () {} : () => unawaited(_download(manual: true)),
             child: Center(
               child: autoDownloading
                   ? const SizedBox.square(

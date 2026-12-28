@@ -232,12 +232,12 @@ class _TextualAttachmentPreviewState
       isExpired: _attachment.expired ?? false,
       proxyUrl: _attachment.proxyUrl,
     );
-    if (downloadUrl == null || !mounted) {
+    if (!mounted || (downloadUrl == null && widget.mesh == null)) {
       return;
     }
     await downloadChatAttachmentFile(
       context: context,
-      url: downloadUrl,
+      url: downloadUrl ?? '',
       filename: _attachment.filename,
       contentType: _attachment.contentType,
       mesh: widget.mesh,

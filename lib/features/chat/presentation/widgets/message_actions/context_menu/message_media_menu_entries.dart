@@ -5,6 +5,7 @@ import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_media_kind.dart';
 import 'package:fluxer_app/features/chat/domain/message_media_menu_target.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/mesh_attachment_storage.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
@@ -23,8 +24,10 @@ import 'package:fluxer_app/shared/external_links/external_link_handler.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:fluxer_app/shared/utils/clipboard_utils.dart';
 
-typedef MessageMenuHostTask =
-    Future<void> Function(BuildContext hostContext, WidgetRef hostRef);
+typedef MessageMenuHostTask = Future<void> Function(
+  BuildContext hostContext,
+  WidgetRef hostRef,
+);
 
 typedef MessageMenuHostAction = void Function(MessageMenuHostTask task);
 
@@ -84,6 +87,8 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
   final String url = target.url.trim();
   final String downloadUrl = target.downloadUrl?.trim() ?? '';
   final Attachment? attachment = target.attachment;
+  final bool canMeshTransfer =
+      attachment != null && attachmentCanUseMeshTransfer(attachment);
   final MeshAttachmentStorageTarget? storageTarget =
       attachment != null && attachment.id.isNotEmpty
       ? MeshAttachmentStorageTarget(
@@ -134,6 +139,7 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
     favoritesEnabled: favoritesEnabled,
     primary: <MessageMediaMenuEntry>[
       if (!downloadsHidden &&
+          url.isNotEmpty &&
           (!favoritesEnabled || target.kind == MessageMediaKind.image))
         MessageMediaMenuEntry(
           label: l10n.chatMediaCopy(kind),
@@ -146,7 +152,7 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
                 : FluxerLocalizations.of(host).chatMediaUrlCopied,
           ),
         ),
-      if (!downloadsHidden && downloadUrl.isNotEmpty)
+      if (!downloadsHidden && (downloadUrl.isNotEmpty || canMeshTransfer))
         MessageMediaMenuEntry(
           label: l10n.chatMediaDownload(kind),
           icon: PhosphorIconsFill.downloadSimple,
@@ -157,26 +163,28 @@ MessageMediaMenuEntries watchMessageMediaMenuEntries({
                 url: downloadUrl,
                 filename: target.filename,
                 contentType: attachment?.contentType,
-                mesh: attachment == null
-                    ? null
-                    : MeshChatDownloadLocator(
+                mesh: canMeshTransfer
+                    ? MeshChatDownloadLocator(
                         channelId: message.channelId,
                         messageId: message.id,
                         attachmentId: attachment.id,
                         authorId: message.authorId,
-                      ),
+                      )
+                    : null,
               ),
         ),
     ],
     links: <MessageMediaMenuEntry>[
-      if (!downloadsHidden && target.kind != MessageMediaKind.file)
+      if (!downloadsHidden &&
+          target.kind != MessageMediaKind.file &&
+          url.isNotEmpty)
         MessageMediaMenuEntry(
           label: l10n.chatMediaCopyLink(kind),
           icon: PhosphorIconsBold.link,
           task: (BuildContext host, WidgetRef _) =>
               copyToClipboard(context: host, value: url),
         ),
-      if (!downloadsHidden)
+      if (!downloadsHidden && url.isNotEmpty)
         MessageMediaMenuEntry(
           label: l10n.chatMediaOpenLink(kind),
           icon: PhosphorIconsFill.arrowSquareOut,

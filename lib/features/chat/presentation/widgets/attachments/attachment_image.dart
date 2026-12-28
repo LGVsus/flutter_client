@@ -81,11 +81,16 @@ class AttachmentImage extends ConsumerWidget {
     required HdrDisplayMode hdrDisplayMode,
     required FluxerMediaDimensions dimensions,
   }) {
-    final Size? displaySize = constrainMediaSize(
+    Size? displaySize = constrainMediaSize(
       dimensions: dimensions,
       width: attachment.width,
       height: attachment.height,
     );
+    if (displaySize == null &&
+        mesh != null &&
+        !attachmentHasLoadableUrl(attachment)) {
+      displaySize = _meshFallbackDisplaySize(dimensions);
+    }
     if (displaySize == null) {
       return const SizedBox.shrink();
     }
@@ -101,7 +106,7 @@ class AttachmentImage extends ConsumerWidget {
       effectiveUrl: effectiveUrl,
       localPath: null,
     );
-    final Widget withMesh = mesh == null
+    final Widget withMesh = mesh == null || attachmentHasLoadableUrl(attachment)
         ? image
         : MeshImageDownloadOverlay(
             mesh: mesh,
@@ -243,9 +248,11 @@ class AttachmentImage extends ConsumerWidget {
         File(localPath),
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        errorBuilder:
-            (BuildContext context, Object error, StackTrace? stackTrace) =>
-                const MediaLoadErrorPlaceholder(),
+        errorBuilder: (
+          BuildContext context,
+          Object error,
+          StackTrace? stackTrace,
+        ) => const MediaLoadErrorPlaceholder(),
       );
     }
     if (effectiveUrl.trim().isEmpty) {
@@ -314,7 +321,21 @@ class AttachmentImage extends ConsumerWidget {
     );
   }
 
+  Size _meshFallbackDisplaySize(FluxerMediaDimensions dimensions) {
+    const double aspectRatio = 4 / 3;
+    double width = dimensions.maxWidth;
+    double height = width / aspectRatio;
+    if (height > dimensions.maxHeight) {
+      height = dimensions.maxHeight;
+      width = height * aspectRatio;
+    }
+    return Size(width, height);
+  }
+
   List<Attachment> _buildGallery() {
+    if (!attachmentHasLoadableUrl(attachment) && mesh != null) {
+      return const <Attachment>[];
+    }
     if (imageGallery != null && imageGallery!.isNotEmpty) {
       return imageGallery!;
     }

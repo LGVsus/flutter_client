@@ -48,24 +48,26 @@ class AttachmentListRenderer extends StatelessWidget {
     if (attachments.isEmpty) {
       return const SizedBox.shrink();
     }
+    bool isMediaAttachment(Attachment attachment) {
+      return inlineAttachmentMedia &&
+          ((attachment.isInlineMedia && attachmentHasLoadableUrl(attachment)) ||
+              attachmentHasMeshMediaSource(
+                attachment: attachment,
+                channelId: channelId,
+                messageId: messageId,
+              ));
+    }
+
     final List<Attachment> mediaAttachments = attachments
-        .where(
-          (Attachment attachment) =>
-              inlineAttachmentMedia &&
-              attachment.isInlineMedia &&
-              attachmentHasLoadableUrl(attachment),
-        )
+        .where(isMediaAttachment)
         .toList();
     final bool shouldRenderMediaGrid = mediaAttachments.length > 1;
     final String syncScope = spoilerSyncScope ?? messageId ?? '';
     bool hasRenderedGrid = false;
     final List<Widget> children = <Widget>[];
     for (final Attachment attachment in attachments) {
-      final bool isMediaAttachment =
-          inlineAttachmentMedia &&
-          attachment.isInlineMedia &&
-          attachmentHasLoadableUrl(attachment);
-      if (shouldRenderMediaGrid && isMediaAttachment) {
+      final bool attachmentIsMedia = isMediaAttachment(attachment);
+      if (shouldRenderMediaGrid && attachmentIsMedia) {
         if (!hasRenderedGrid) {
           children.add(
             Padding(
@@ -99,7 +101,7 @@ class AttachmentListRenderer extends StatelessWidget {
             attachment: attachment,
           ),
           imageGallery: mediaAttachments,
-          imageGalleryIndex: isMediaAttachment
+          imageGalleryIndex: attachmentIsMedia
               ? mediaAttachments.indexOf(attachment)
               : 0,
           messageId: messageId,

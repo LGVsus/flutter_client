@@ -8,6 +8,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/media/menu_target/
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/media/dimension_utils.dart';
+import 'package:fluxer_app/features/chat/utils/media/video_playback_utils.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/chat_preferences_provider.dart';
 import 'package:fluxer_app/material_ui.dart';
 
@@ -31,7 +32,9 @@ class AttachmentVideo extends StatelessWidget {
 
   Future<String?> _preparePlaybackUrl(BuildContext context) async {
     final MeshChatDownloadLocator? mesh = this.mesh;
-    if (mesh == null || !context.mounted) {
+    if (mesh == null ||
+        attachmentHasLoadableUrl(attachment) ||
+        !context.mounted) {
       return null;
     }
     return downloadMeshAttachmentFile(
@@ -57,11 +60,21 @@ class AttachmentVideo extends StatelessWidget {
           layoutDimensions: dimensions,
           actionScope: videoActionScope,
         );
-    final Size? displaySize = constrainMediaSize(
-      dimensions: dimensions,
-      width: attachment.width,
-      height: attachment.height,
-    );
+    final bool usesMeshPlayback =
+        mesh != null && !attachmentHasLoadableUrl(attachment);
+    final Size? displaySize =
+        constrainMediaSize(
+          dimensions: dimensions,
+          width: attachment.width,
+          height: attachment.height,
+        ) ??
+        (usesMeshPlayback
+            ? chatVideoDisplaySize(
+                dimensions: dimensions,
+                width: attachment.width,
+                height: attachment.height,
+              )
+            : null);
     return MessageMediaMenuRegion(
       target: messageMediaMenuTargetForAttachment(attachment),
       child: Padding(
@@ -104,9 +117,9 @@ class AttachmentVideo extends StatelessWidget {
                     launchContext: launchContext,
                     dimensionSize: dimensionSize,
                     controlsBuilder: controlsBuilder,
-                    preparePlaybackUrl: mesh == null
-                        ? null
-                        : () => _preparePlaybackUrl(context),
+                    preparePlaybackUrl: usesMeshPlayback
+                        ? () => _preparePlaybackUrl(context)
+                        : null,
                   ),
                 ),
               ),

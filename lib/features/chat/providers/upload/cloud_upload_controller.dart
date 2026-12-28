@@ -30,6 +30,7 @@ import 'package:fluxer_app/features/chat/utils/attachments/file_upload_validator
         FileUploadValidationResult,
         FileUploadValidator;
 import 'package:fluxer_app/features/chat/utils/attachments/filename_utils.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/media_dimension_probe.dart';
 import 'package:fluxer_app/features/chat/utils/composer/upload_file.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
@@ -104,6 +105,8 @@ class CloudUploadController extends _$CloudUploadController {
     if (!validation.isValid) {
       return validation;
     }
+    final bool deferUploadsForMesh =
+        isFluxerMeshSupported && MeshConfig.isConfigured;
     final List<PendingAttachment> created = <PendingAttachment>[];
     for (final ComposerUploadFile uploadFile in files) {
       final XFile resolved = privateStorage
@@ -121,6 +124,13 @@ class CloudUploadController extends _$CloudUploadController {
             filename: resolved.name,
             mimeType: resolved.mimeType,
           );
+      final ({int width, int height})? dimensions = deferUploadsForMesh
+          ? await probePendingImageDimensions(
+              file: resolved,
+              filename: resolved.name,
+              contentType: contentType,
+            )
+          : null;
       created.add(
         PendingAttachment(
           id: _nextAttachmentId++,
@@ -131,6 +141,8 @@ class CloudUploadController extends _$CloudUploadController {
           contentType: contentType,
           status: PendingAttachmentStatus.pending,
           uploadProgress: 0,
+          width: dimensions?.width,
+          height: dimensions?.height,
           galleryAssetId: uploadFile.galleryAssetId,
           sourceUri: uploadFile.sourceUri,
         ),
@@ -140,8 +152,6 @@ class CloudUploadController extends _$CloudUploadController {
       ...state.items,
       ...created,
     ]);
-    final bool deferUploadsForMesh =
-        isFluxerMeshSupported && MeshConfig.isConfigured;
     if (directUploads &&
         !deferUploadsForMesh &&
         ref.read(advancedPreferencesProvider).preuploadMessageAttachments) {

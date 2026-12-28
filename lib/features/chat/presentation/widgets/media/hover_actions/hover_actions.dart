@@ -5,6 +5,7 @@ import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/menu_target/message_media_menu_region.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/message_action_bar.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_state.dart';
@@ -157,12 +158,13 @@ class _MediaHoverToolbar extends ConsumerWidget {
     final Attachment? attachment = this.attachment;
     final bool canDelete =
         showDelete && attachment != null && scope.canDeleteAttachments;
-    final String? downloadUrl = this.downloadUrl;
+    final String downloadUrl = this.downloadUrl?.trim() ?? '';
+    final bool canMeshTransfer =
+        attachment != null && attachmentCanUseMeshTransfer(attachment);
     final bool canDownload =
         showDownload &&
         !downloadsHidden &&
-        downloadUrl != null &&
-        downloadUrl.trim().isNotEmpty;
+        (downloadUrl.isNotEmpty || canMeshTransfer);
     final MessageMediaFavoriteTarget? favoriteTarget =
         showFavorite && !matureHidden
         ? favoriteTargetForMessageMedia(
@@ -209,14 +211,14 @@ class _MediaHoverToolbar extends ConsumerWidget {
                 url: downloadUrl,
                 filename: filename.isEmpty ? null : filename,
                 contentType: attachment?.contentType,
-                mesh: attachment == null
-                    ? null
-                    : MeshChatDownloadLocator(
+                mesh: canMeshTransfer
+                    ? MeshChatDownloadLocator(
                         channelId: message.channelId,
                         messageId: message.id,
                         attachmentId: attachment.id,
                         authorId: message.authorId,
-                      ),
+                      )
+                    : null,
               ),
             ),
             child: const PhosphorIcon(PhosphorIconsBold.downloadSimple),

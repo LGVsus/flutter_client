@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-const int kMeshOfflineGlobalQuotaBytes = 3 * 1024;
+const int kMeshOfflineGlobalQuotaBytes = 256 * 1024;
 const int kMeshOfflineMaxMessagesPerChannel = 50;
 const Duration kMeshOfflineMessageTtl = Duration(days: 30);
 

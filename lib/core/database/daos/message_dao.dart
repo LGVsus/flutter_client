@@ -642,6 +642,20 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
     )..where((m) => m.channelId.equals(channelId) & m.id.isIn(ids))).go();
   }
 
+  Future<List<Message>> getQueuedMessages(String channelId) async {
+    final query = select(messages)
+      ..where(
+        (m) =>
+            m.channelId.equals(channelId) &
+            m.deliveryState.equals(MessageDeliveryState.queued.index),
+      )
+      ..orderBy([
+        (m) => OrderingTerm.asc(m.id.cast<int>()),
+        (m) => OrderingTerm.asc(m.timestamp),
+      ]);
+    return query.get();
+  }
+
   Future<void> markQueuedMessagesDelivered(Iterable<String> ids) {
     final List<String> messageIds = ids.toList(growable: false);
     if (messageIds.isEmpty) {

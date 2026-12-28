@@ -55,7 +55,7 @@ void main() {
 
   test('global quota still limits queued message metadata', () async {
     final String oversizedBody = jsonEncode(<String, Object?>{
-      'content': List<String>.filled(400, 'xxxxxxxxxx').join(),
+      'content': 'x' * (kMeshOfflineGlobalQuotaBytes + 1024),
     });
     final MeshOfflineQueueMutationResult result = await store.enqueue(
       _queuedMessage(bodyJson: oversizedBody),

@@ -158,6 +158,11 @@ class MessageRepository {
     return await Message.fromRowsAsync(rows);
   }
 
+  Future<List<Message>> getQueuedMessages(String channelId) async {
+    final rows = await _db.messageDao.getQueuedMessages(channelId);
+    return Message.fromRowsAsync(rows);
+  }
+
   Future<List<Message>> getCachedMessagesBefore(
     String channelId,
     String beforeId, {

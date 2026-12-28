@@ -8,29 +8,36 @@ class AttachmentRenderState {
     required this.attachment,
     required this.type,
     required this.canRenderInlineMedia,
+    this.hasMeshSource = false,
   });
 
   final Attachment attachment;
   final AttachmentRenderType type;
   final bool canRenderInlineMedia;
+  final bool hasMeshSource;
 
   bool get shouldRenderAsFile =>
-      !canRenderInlineMedia || !attachmentHasLoadableUrl(attachment);
+      !canRenderInlineMedia ||
+      (!attachmentHasLoadableUrl(attachment) && !hasMeshSource);
 }
 
 AttachmentRenderState buildAttachmentRenderState({
   required Attachment attachment,
   required bool inlineAttachmentMedia,
+  bool hasMeshSource = false,
 }) {
   final bool hasUrl = attachmentHasLoadableUrl(attachment);
-  final bool canRenderInlineMedia = inlineAttachmentMedia && hasUrl;
+  final bool hasMediaSource = hasUrl || hasMeshSource;
+  final bool canRenderInlineMedia = inlineAttachmentMedia && hasMediaSource;
   final bool canRenderInlineVisualMedia =
-      canRenderInlineMedia && attachment.hasRenderableDimensions;
+      canRenderInlineMedia &&
+      (attachment.hasRenderableDimensions || hasMeshSource);
   if (attachment.isImage) {
     return AttachmentRenderState(
       attachment: attachment,
       type: AttachmentRenderType.image,
       canRenderInlineMedia: canRenderInlineVisualMedia,
+      hasMeshSource: hasMeshSource,
     );
   }
   if (attachment.isVideo) {
@@ -38,6 +45,7 @@ AttachmentRenderState buildAttachmentRenderState({
       attachment: attachment,
       type: AttachmentRenderType.video,
       canRenderInlineMedia: canRenderInlineVisualMedia,
+      hasMeshSource: hasMeshSource,
     );
   }
   if (_isAudioAttachment(attachment)) {
@@ -45,12 +53,14 @@ AttachmentRenderState buildAttachmentRenderState({
       attachment: attachment,
       type: AttachmentRenderType.audio,
       canRenderInlineMedia: canRenderInlineMedia,
+      hasMeshSource: hasMeshSource,
     );
   }
   return AttachmentRenderState(
     attachment: attachment,
     type: AttachmentRenderType.file,
     canRenderInlineMedia: false,
+    hasMeshSource: hasMeshSource,
   );
 }
 

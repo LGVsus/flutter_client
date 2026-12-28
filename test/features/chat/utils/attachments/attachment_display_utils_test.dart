@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/attachments/attachment_render_state.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 
 void main() {
@@ -115,6 +116,55 @@ void main() {
         isFalse,
       );
       expect(isVideoAttachment(filename: 'attachment'), isFalse);
+    });
+  });
+
+  group('buildAttachmentRenderState with Mesh media', () {
+    test('renders a URL-less Mesh image inline without dimensions', () {
+      const Attachment attachment = Attachment(
+        id: 'mesh-image',
+        filename: 'photo.png',
+        url: '',
+      );
+      final AttachmentRenderState state = buildAttachmentRenderState(
+        attachment: attachment,
+        inlineAttachmentMedia: true,
+        hasMeshSource: true,
+      );
+      expect(state.type, AttachmentRenderType.image);
+      expect(state.canRenderInlineMedia, isTrue);
+      expect(state.shouldRenderAsFile, isFalse);
+    });
+
+    test('renders a URL-less Mesh video inline without dimensions', () {
+      const Attachment attachment = Attachment(
+        id: 'mesh-video',
+        filename: 'clip.mp4',
+        url: '',
+      );
+      final AttachmentRenderState state = buildAttachmentRenderState(
+        attachment: attachment,
+        inlineAttachmentMedia: true,
+        hasMeshSource: true,
+      );
+      expect(state.type, AttachmentRenderType.video);
+      expect(state.canRenderInlineMedia, isTrue);
+      expect(state.shouldRenderAsFile, isFalse);
+    });
+
+    test('keeps a URL-less attachment without Mesh as a file', () {
+      const Attachment attachment = Attachment(
+        id: 'mesh-image',
+        filename: 'photo.png',
+        url: '',
+      );
+      final AttachmentRenderState state = buildAttachmentRenderState(
+        attachment: attachment,
+        inlineAttachmentMedia: true,
+      );
+      expect(state.type, AttachmentRenderType.image);
+      expect(state.canRenderInlineMedia, isFalse);
+      expect(state.shouldRenderAsFile, isTrue);
     });
   });
 }

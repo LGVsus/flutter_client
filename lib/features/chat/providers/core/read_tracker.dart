@@ -347,7 +347,8 @@ class ReadTracker {
       return;
     }
 
-    final latestLoadedId = state.messages.last.id;
+    final String latestLoadedId =
+        newestServerBackedMessageId(state.messages) ?? state.messages.last.id;
     if (compareSnowflakeIds(ackMessageId, latestLoadedId) >= 0) {
       return;
     }

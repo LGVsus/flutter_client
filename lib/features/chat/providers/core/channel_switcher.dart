@@ -269,9 +269,9 @@ class ChannelSwitcher {
     final ResyncGenerations verifiedAt = _ctx.sync.currentResyncGenerations();
     bool parked = false;
     try {
+      final repo = ref.read(messageRepositoryProvider);
       final (List<Message> cachedRows, bool hasUnread) = await (
-        ref
-            .read(messageRepositoryProvider)
+        repo
             .getCachedMessages(channelId, limit: _kInitialPageSize)
             .then(
               (List<Message> rows) =>
@@ -282,10 +282,18 @@ class ChannelSwitcher {
       if (!ref.mounted || hasUnread || cachedRows.isEmpty) {
         return;
       }
+      final List<Message> queuedRows = await repo.getQueuedMessages(channelId);
+      if (!ref.mounted) {
+        return;
+      }
       final List<Message> cached = mergeMentionHighlightFlags(
-        cachedRows,
+        mergeMessagesSorted(cachedRows, queuedRows),
         currentUserId: currentUserId,
       );
+      final String? cachedServerTailId = newestServerBackedMessageId(cached);
+      if (cachedServerTailId == null) {
+        return;
+      }
       final (String? lastMessageId, _) = await (
         _ctx.pagination.channelLastMessagePointer(channelId),
         _ctx.realtime.warmWindowDisplay(channelId, cached),
@@ -293,7 +301,7 @@ class ChannelSwitcher {
       final bool present =
           lastMessageId != null &&
           lastMessageId.isNotEmpty &&
-          compareSnowflakeIds(lastMessageId, cached.last.id) == 0;
+          compareSnowflakeIds(lastMessageId, cachedServerTailId) == 0;
       if (!ref.mounted ||
           !present ||
           state.channelId == channelId ||
@@ -586,25 +594,43 @@ class ChannelSwitcher {
             (List<Message> rows) =>
                 _ctx.pagination.contiguousCachedTail(channelId, rows),
           );
+      List<Message>? queuedRows;
+      Future<List<Message>> loadQueuedRows() async {
+        final List<Message>? cachedQueued = queuedRows;
+        if (cachedQueued != null) {
+          return cachedQueued;
+        }
+        final List<Message> loaded = await repo.getQueuedMessages(channelId);
+        queuedRows = loaded;
+        return loaded;
+      }
+
       final Future<db.Channel?> channelRowFuture = ref
           .read(fluxerDatabaseProvider)
           .channelDao
           .getChannelById(channelId);
       final ParkedChannelWindow? parked = _ctx.parked.parkedWindows[channelId];
       if (parked != null && parked.messages.isNotEmpty) {
-        final Future<void> parkedWarm = _ctx.realtime.warmWindowDisplay(
-          channelId,
-          parked.messages,
-        );
-        final bool hasUnread = await unreadFuture;
+        final (List<Message> queued, bool hasUnread) = await (
+          loadQueuedRows(),
+          unreadFuture,
+        ).wait;
         if (!isCurrentSwitch()) {
           return;
         }
+        final List<Message> parkedMessages = mergeMentionHighlightFlags(
+          mergeMessagesSorted(parked.messages, queued),
+          currentUserId: currentUserId,
+        );
+        final Future<void> parkedWarm = _ctx.realtime.warmWindowDisplay(
+          channelId,
+          parkedMessages,
+        );
         if (!hasUnread) {
           mark('reads');
           final bool restoreParked =
               _ctx.parked.canRestoreParkedWindow(parked, channelId) ||
-              await _ctx.pagination.loadedWindowIsPresent(parked.messages);
+              await _ctx.pagination.loadedWindowIsPresent(parkedMessages);
           if (!isCurrentSwitch()) {
             return;
           }
@@ -631,7 +657,7 @@ class ChannelSwitcher {
                 channelId: channelId,
                 messages: _ctx.mutations.finalizeLoadedMessages(
                   channelId,
-                  parked.messages,
+                  parkedMessages,
                   cacheOrdinal,
                 ),
                 isLoading: false,
@@ -642,7 +668,7 @@ class ChannelSwitcher {
               _ctx.sync.invalidateMessageCacheTrust();
               _deferMessageReferencesLoaded(
                 channelId: channelId,
-                messages: parked.messages,
+                messages: parkedMessages,
               );
             } else if (willRefresh && !state.isSyncingMessages) {
               state = state.copyWith(isSyncingMessages: true);
@@ -670,8 +696,12 @@ class ChannelSwitcher {
         return;
       }
       mark('reads');
+      final List<Message> queued = await loadQueuedRows();
+      if (!isCurrentSwitch()) {
+        return;
+      }
       final cached = mergeMentionHighlightFlags(
-        cachedRows,
+        mergeMessagesSorted(cachedRows, queued),
         currentUserId: currentUserId,
       );
       if (cached.isNotEmpty && !hasUnread) {
@@ -762,7 +792,24 @@ class ChannelSwitcher {
         await draftApplied;
         return;
       }
-      if (!_isBlankLoadingFor(channelId)) {
+      final List<Message> queuedSeedRows = await loadQueuedRows();
+      if (!isCurrentSwitch()) {
+        return;
+      }
+      final List<Message> queuedSeed = mergeMentionHighlightFlags(
+        queuedSeedRows,
+        currentUserId: currentUserId,
+      );
+      if (queuedSeed.isNotEmpty) {
+        _replaceLiveWindow(
+          channelId: channelId,
+          messages: queuedSeed,
+          isLoading: true,
+          isSyncingMessages: false,
+          hasMoreMessages: true,
+          hasMoreNewerMessages: false,
+        );
+      } else if (!_isBlankLoadingFor(channelId)) {
         _replaceLiveWindow(
           channelId: channelId,
           messages: const <Message>[],

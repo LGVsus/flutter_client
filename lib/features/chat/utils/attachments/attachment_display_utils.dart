@@ -1,6 +1,35 @@
 import 'package:flutter/widgets.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart';
+
+bool attachmentHasMeshMediaSource({
+  required Attachment attachment,
+  required String? channelId,
+  required String? messageId,
+}) {
+  if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
+    return false;
+  }
+  if (channelId == null ||
+      channelId.isEmpty ||
+      messageId == null ||
+      messageId.isEmpty) {
+    return false;
+  }
+  if (attachment.id.trim().isEmpty || attachmentHasLoadableUrl(attachment)) {
+    return false;
+  }
+  return attachment.isPreviewMedia;
+}
+
+bool attachmentCanUseMeshTransfer(Attachment attachment) {
+  return isFluxerMeshSupported &&
+      MeshConfig.isConfigured &&
+      attachment.id.trim().isNotEmpty &&
+      !attachmentHasLoadableUrl(attachment);
+}
 
 const Set<String> kImageAttachmentExtensions = <String>{
   'png',

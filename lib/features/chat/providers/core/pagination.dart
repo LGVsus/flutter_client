@@ -759,11 +759,12 @@ class Pagination {
   }
 
   Future<bool> loadedWindowIsPresent(List<Message> messages) async {
-    if (messages.isEmpty) {
+    final String? tailId = newestServerBackedMessageId(messages);
+    if (tailId == null) {
       return false;
     }
     final ({bool hasMoreNewer, bool needsTailProbe}) consult =
-        await hasNewerMessagesThanChannel(messages.last.id);
+        await hasNewerMessagesThanChannel(tailId);
     return !consult.hasMoreNewer;
   }
 

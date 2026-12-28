@@ -19,8 +19,15 @@ class MessageMediaMenuRegion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final MessageMediaMenuTarget? target = this.target;
+    final bool hasMeshSource =
+        target != null &&
+        target.attachment != null &&
+        attachmentCanUseMeshTransfer(target.attachment!);
     return MetaData(
-      metaData: target != null && target.url.trim().isNotEmpty ? target : null,
+      metaData:
+          target != null && (target.url.trim().isNotEmpty || hasMeshSource)
+          ? target
+          : null,
       behavior: HitTestBehavior.translucent,
       child: child,
     );

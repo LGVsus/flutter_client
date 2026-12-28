@@ -43,10 +43,15 @@ class ParkedWindows {
     final Message msg = _ctx
         .toDomain(ev.event.message)
         .copyWith(isMentioned: ev.snapshot.mentionsCurrentUser);
-    if (compareSnowflakeIds(msg.id, parked.messages.last.id) <= 0) {
+    final String? newestServerId = newestServerBackedMessageId(parked.messages);
+    if (newestServerId != null &&
+        compareSnowflakeIds(msg.id, newestServerId) <= 0) {
       return;
     }
-    final List<Message> appended = <Message>[...parked.messages, msg];
+    final List<Message> appended = mergeMessagesSorted(
+      parked.messages,
+      <Message>[msg],
+    );
     final bool trimOldest = appended.length > kTrimmedMessageWindowSize;
     parkedWindows[channelId] = ParkedChannelWindow(
       messages: List<Message>.unmodifiable(

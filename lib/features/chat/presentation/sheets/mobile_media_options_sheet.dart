@@ -11,6 +11,7 @@ import 'package:fluxer_app/features/chat/presentation/sheets/attachment_alt_text
 import 'package:fluxer_app/features/chat/presentation/sheets/delete_message_confirm_sheet.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/message_actions/message_bottom_sheet.dart';
+import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/mesh_attachment_storage.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
@@ -122,6 +123,11 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
             actionScope.message,
             launchContext.attachmentId,
           );
+    final bool hasMeshDownloadSource =
+        !downloadsHidden &&
+        attachment != null &&
+        actionScope != null &&
+        attachmentCanUseMeshTransfer(attachment);
     final MessageMediaFavoriteTarget? favoriteTarget = matureMediaHidden
         ? null
         : favoriteTargetForMessageMedia(
@@ -179,11 +185,11 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
           label: l10n.mediaViewerOpenInBrowser,
           onTap: () => unawaited(_openInBrowser(linkUrl)),
         ),
-      if (downloadUrl != null)
+      if (downloadUrl != null || hasMeshDownloadSource)
         FluxerBottomSheetMenuItem(
           icon: PhosphorIconsFill.downloadSimple,
           label: l10n.chatAttachmentDownload,
-          onTap: () => unawaited(_download(downloadUrl)),
+          onTap: () => unawaited(_download(downloadUrl ?? '')),
         ),
       ?storageMoveItem,
       if (reverseImageSearchUrl.isNotEmpty)
@@ -198,7 +204,8 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
     ];
     final VoidCallback? onViewPost = launchContext.onViewPost;
     final Widget? meshControls =
-        attachment != null &&
+        hasMeshDownloadSource &&
+            attachment != null &&
             actionScope != null &&
             attachment.id.isNotEmpty
         ? Padding(
@@ -210,6 +217,10 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
               channelId: actionScope.message.channelId,
               messageId: actionScope.message.id,
               attachmentId: attachment.id,
+              filename: attachment.filename,
+              contentType: attachment.contentType,
+              authorId: actionScope.message.authorId,
+              showDownload: false,
             ),
           )
         : null;
@@ -364,10 +375,14 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
     }
     final MessageMediaActionScope? actionScope = launchContext.actionScope;
     final String? attachmentId = launchContext.attachmentId;
+    final Attachment? attachment = actionScope != null && attachmentId != null
+        ? resolveMessageAttachment(actionScope.message, attachmentId)
+        : null;
     final MeshChatDownloadLocator? mesh =
         actionScope != null &&
             attachmentId != null &&
-            resolveMessageAttachment(actionScope.message, attachmentId) != null
+            attachment != null &&
+            attachmentCanUseMeshTransfer(attachment)
         ? MeshChatDownloadLocator(
             channelId: actionScope.message.channelId,
             messageId: actionScope.message.id,
@@ -380,12 +395,7 @@ class _MobileMediaOptionsSheetBody extends ConsumerWidget {
       ref: hostRef,
       url: downloadUrl,
       filename: launchContext.downloadFilename,
-      contentType: actionScope != null && attachmentId != null
-          ? resolveMessageAttachment(
-              actionScope.message,
-              attachmentId,
-            )?.contentType
-          : null,
+      contentType: attachment?.contentType,
       mesh: mesh,
     );
   }

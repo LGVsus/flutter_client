@@ -166,6 +166,7 @@ class PaginatingAdapter implements HttpClientAdapter {
   bool holdAfterFetch = false;
   bool holdAroundFetch = false;
   int beforeFetchFailuresRemaining = 0;
+  int latestMessageFetchFailuresRemaining = 0;
   int aroundFetchCount = 0;
   int afterFetchCount = 0;
   int beforeFetchCount = 0;
@@ -214,9 +215,8 @@ class PaginatingAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    final match = RegExp(
-      r'/channels/([^/]+)/messages$',
-    ).firstMatch(options.uri.path);
+    final match = RegExp(r'/channels/([^/]+)/messages$')
+        .firstMatch(options.uri.path);
     if (options.method == 'GET' && match != null) {
       messageFetchCount++;
       final channelId = match.group(1)!;
@@ -277,6 +277,14 @@ class PaginatingAdapter implements HttpClientAdapter {
           page = all.sublist(start, end);
         }
       } else {
+        if (latestMessageFetchFailuresRemaining > 0) {
+          latestMessageFetchFailuresRemaining--;
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.badResponse,
+            response: Response(requestOptions: options, statusCode: 500),
+          );
+        }
         page = all.length <= pageLimit
             ? all
             : all.sublist(all.length - pageLimit);

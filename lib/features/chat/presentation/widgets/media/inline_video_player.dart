@@ -123,7 +123,8 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
     final ChatFullscreenVideoLaunchContext baseLaunchContext =
         widget.launchContext ??
         ChatFullscreenVideoLaunchContext(source: widget.source);
-    if (!baseLaunchContext.source.hasPlayableContent) {
+    if (!baseLaunchContext.source.hasPlayableContent &&
+        widget.preparePlaybackUrl == null) {
       return;
     }
     setState(() => _isLoading = true);
@@ -180,7 +181,10 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
   }
 
   Future<void> _startPlayback() async {
-    if (_isLoading || !widget.source.hasPlayableContent || _playbackFailed) {
+    if (_isLoading ||
+        (!widget.source.hasPlayableContent &&
+            widget.preparePlaybackUrl == null) ||
+        _playbackFailed) {
       return;
     }
     setState(() {

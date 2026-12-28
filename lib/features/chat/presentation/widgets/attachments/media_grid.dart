@@ -287,9 +287,9 @@ class AttachmentMediaGrid extends ConsumerWidget {
     bool wrapMeshOverlay = true,
   }) {
     final bool isVideo = attachment.isVideo;
-    final HdrDisplayMode hdrDisplayMode = ProviderScope.containerOf(
-      context,
-    ).read(appearancePreferencesProvider).hdrDisplayMode;
+    final HdrDisplayMode hdrDisplayMode = ProviderScope.containerOf(context)
+        .read(appearancePreferencesProvider)
+        .hdrDisplayMode;
     final double devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final FluxerMediaDimensions dimensions = mediaDimensionsForSize(
       dimensionSize,
@@ -370,12 +370,11 @@ class AttachmentMediaGrid extends ConsumerWidget {
                             gaplessPlayback: true,
                             cacheWidth: cache.width,
                             cacheHeight: cache.height,
-                            errorBuilder:
-                                (
-                                  BuildContext context,
-                                  Object error,
-                                  StackTrace? stackTrace,
-                                ) => const MediaLoadErrorPlaceholder(),
+                            errorBuilder: (
+                              BuildContext context,
+                              Object error,
+                              StackTrace? stackTrace,
+                            ) => const MediaLoadErrorPlaceholder(),
                           )
                         else if (displayUrl.isEmpty)
                           const MediaLoadErrorPlaceholder()
@@ -434,7 +433,10 @@ class AttachmentMediaGrid extends ConsumerWidget {
   MeshChatDownloadLocator? _meshFor(Attachment attachment) {
     final String? channelId = this.channelId;
     final String? messageId = this.messageId;
-    if (channelId == null || messageId == null || attachment.id.isEmpty) {
+    if (channelId == null ||
+        messageId == null ||
+        attachment.id.isEmpty ||
+        !attachmentCanUseMeshTransfer(attachment)) {
       return null;
     }
     return MeshChatDownloadLocator(
