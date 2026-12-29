@@ -2,11 +2,15 @@ import 'package:dio/dio.dart';
 import 'package:fluxer_app/core/api/fluxer_api_features.dart';
 import 'package:fluxer_app/core/api/session_authorization_header.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/push/notification/localization.dart';
 import 'package:fluxer_app/core/push/notification/payload.dart';
 import 'package:fluxer_app/features/auth/data/token_storage.dart';
 import 'package:fluxer_app/features/chat/data/message_repository.dart';
 import 'package:fluxer_app/features/chat/utils/composer/mention_reply_preference_utils.dart';
+import 'package:fluxer_app/features/chat/utils/messages/client_nonce.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart' show isFluxerMeshSupported;
 
 const String kPushReplyActionId = 'fluxer_reply';
 
@@ -71,6 +75,137 @@ AndroidNotificationReplyTarget? androidNotificationReplyTarget(
     messageId: messageId,
     userId: userId,
   );
+}
+
+final RegExp _meshSnowflakePattern = RegExp(r'^[1-9]\d{0,19}$');
+
+bool _isMeshSnowflake(String value) => _meshSnowflakePattern.hasMatch(value);
+
+class PushReplyMeshContext {
+  const PushReplyMeshContext({
+    required this.relayUrl,
+    required this.spaceId,
+    required this.outgoingMessageId,
+    required this.guildId,
+    required this.recipientUserIds,
+    required this.authorId,
+    required this.authorUsername,
+    required this.authorDiscriminator,
+    required this.authorGlobalName,
+    required this.authorAvatar,
+    required this.authorAvatarColor,
+    required this.authorBot,
+    required this.authorSystem,
+  });
+
+  final String relayUrl;
+  final String spaceId;
+  final String outgoingMessageId;
+  final String? guildId;
+  final List<String> recipientUserIds;
+  final String authorId;
+  final String authorUsername;
+  final String authorDiscriminator;
+  final String? authorGlobalName;
+  final String? authorAvatar;
+  final int? authorAvatarColor;
+  final bool authorBot;
+  final bool authorSystem;
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    'relayUrl': relayUrl,
+    'spaceId': spaceId,
+    'outgoingMessageId': outgoingMessageId,
+    'guildId': guildId,
+    'recipientUserIds': recipientUserIds,
+    'author': <String, Object?>{
+      'id': authorId,
+      'username': authorUsername,
+      'discriminator': authorDiscriminator,
+      'globalName': authorGlobalName,
+      'avatar': authorAvatar,
+      'avatarColor': authorAvatarColor,
+      'bot': authorBot,
+      'system': authorSystem,
+    },
+  };
+}
+
+Future<PushReplyMeshContext?> resolvePushReplyMeshContext(
+  Map<String, String> payload, {
+  bool? meshEnabled,
+  String? relayUrlOverride,
+  FluxerDatabase? databaseOverride,
+  String Function()? nextMessageId,
+}) async {
+  final bool enabled =
+      meshEnabled ?? (isFluxerMeshSupported && MeshConfig.isConfigured);
+  if (!enabled) {
+    return null;
+  }
+  final AndroidNotificationReplyTarget? target = androidNotificationReplyTarget(
+    payload,
+  );
+  if (target == null) {
+    return null;
+  }
+  if (!_isMeshSnowflake(target.channelId) ||
+      !_isMeshSnowflake(target.messageId) ||
+      !_isMeshSnowflake(target.userId)) {
+    return null;
+  }
+  final FluxerDatabase? providedDatabase = databaseOverride;
+  final FluxerDatabase database =
+      providedDatabase ?? FluxerDatabase.shortLived();
+  try {
+    final User? user = await database.userDao.getUserById(target.userId);
+    if (user == null) {
+      return null;
+    }
+    final List<String> recipientUserIds = await resolveMeshRecipientUserIds(
+      database,
+      channelId: target.channelId,
+      currentUserId: target.userId,
+    );
+    if (recipientUserIds.isEmpty) {
+      return null;
+    }
+    final Channel? channel = await database.channelDao.getChannelById(
+      target.channelId,
+    );
+    final String rawGuildId = channel?.guildId ?? '';
+    final String? guildId = _isMeshSnowflake(rawGuildId) ? rawGuildId : null;
+    final String outgoingMessageId =
+        (nextMessageId ?? clientNonceGenerator.next)();
+    if (!_isMeshSnowflake(outgoingMessageId)) {
+      return null;
+    }
+    final String relayUrl = (relayUrlOverride ?? MeshConfig.relayUrl).trim();
+    if (relayUrl.isEmpty) {
+      return null;
+    }
+    return PushReplyMeshContext(
+      relayUrl: relayUrl,
+      spaceId: 'sp_channel_${target.channelId.padLeft(16, '0')}',
+      outgoingMessageId: outgoingMessageId,
+      guildId: guildId,
+      recipientUserIds: List<String>.unmodifiable(recipientUserIds),
+      authorId: user.id,
+      authorUsername: user.username,
+      authorDiscriminator: user.discriminator,
+      authorGlobalName: user.globalName,
+      authorAvatar: user.avatar,
+      authorAvatarColor: user.avatarColor,
+      authorBot: user.bot,
+      authorSystem: user.system,
+    );
+  } on Object {
+    return null;
+  } finally {
+    if (providedDatabase == null) {
+      await database.close();
+    }
+  }
 }
 
 String pushReplyActionTitle() {

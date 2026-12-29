@@ -35,14 +35,16 @@ internal class MeshIdentityVault(
     private val preferences =
         appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
+    fun load(userId: String): StoredMeshIdentity? {
+        val encoded = preferences.getString(preferenceKey(userId), null) ?: return null
+        val loaded = decode(encoded) ?: return null
+        return loaded.takeIf { it.userId == userId }
+    }
+
     fun loadOrCreate(userId: String): StoredMeshIdentity {
         val key = preferenceKey(userId)
-        val encoded = preferences.getString(key, null)
-        if (encoded != null) {
-            val loaded = decode(encoded)
-            if (loaded != null && loaded.userId == userId) {
-                return loaded
-            }
+        load(userId)?.let { return it }
+        if (preferences.contains(key)) {
             preferences.edit().remove(key).apply()
         }
         val signing = generateMeshSigningIdentity()

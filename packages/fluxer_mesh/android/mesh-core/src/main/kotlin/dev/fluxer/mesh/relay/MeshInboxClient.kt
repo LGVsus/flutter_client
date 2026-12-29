@@ -281,6 +281,8 @@ class MeshInboxClient(
 		kind: String = "message",
 		messageId: String? = null,
 		ttlMs: Long = MESH_INBOX_DEFAULT_TTL_MS,
+		includeSenderNode: Boolean = false,
+		allowOfflineTargets: Boolean = false,
 	): MeshRelayResult<MeshInboxSendResult> {
 		require(spaceId.isNotBlank()) { "spaceId must not be blank" }
 		require(recipientUserIds.isNotEmpty()) { "recipientUserIds must not be empty" }
@@ -303,9 +305,10 @@ class MeshInboxClient(
 			}
 			for (user in queried) {
 				for (device in user.devices) {
-					if (device.nodeId == identity.nodeId) continue
+					val isOwnNode = device.nodeId == identity.nodeId
+					if (isOwnNode && !includeSenderNode) continue
 					if (!isValidMeshNodeId(device.nodeId)) continue
-					if (device.online) hasOnlineTarget = true
+					if (!isOwnNode && device.online) hasOnlineTarget = true
 					targetsByNode[device.nodeId] = MeshSealedTarget(
 						nodeId = device.nodeId,
 						encryptionPublicKey = device.encryptionPublicKey,
@@ -313,7 +316,7 @@ class MeshInboxClient(
 				}
 			}
 		}
-		if (!hasOnlineTarget) {
+		if (targetsByNode.isEmpty() || (!allowOfflineTargets && !hasOnlineTarget)) {
 			return MeshRelayResult.Failed(
 				MeshRelayError.Rejected(409, "no_target_devices"),
 			)

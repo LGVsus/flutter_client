@@ -28,6 +28,7 @@ class FluxerNotificationReplyReceiver : BroadcastReceiver() {
                 accounts = SecureAuthTokenReader(context),
                 poster = HttpNotificationReplyPoster(),
                 ui = ui,
+                meshPoster = AndroidNotificationReplyMeshPoster(context),
             ).dispatch(input)
         }
 
@@ -51,6 +52,7 @@ class FluxerNotificationReplyReceiver : BroadcastReceiver() {
                 tag = tag?.takeIf { it.isNotEmpty() },
                 replyMention = intent.getBooleanExtra(EXTRA_REPLY_MENTION, true),
                 features = intent.getStringExtra(EXTRA_FEATURES),
+                meshContext = notificationReplyMeshContextFromIntent(intent),
             )
         }
     }

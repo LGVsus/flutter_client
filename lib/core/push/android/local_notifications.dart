@@ -238,6 +238,9 @@ final class LocalPushNotifications {
     if (target == null) {
       return;
     }
+    final PushReplyMeshContext? meshContext = await resolvePushReplyMeshContext(
+      payload,
+    );
     await attachAndroidNotificationReply(
       id: id,
       tag: tag,
@@ -251,6 +254,7 @@ final class LocalPushNotifications {
       markReadTitle: pushMarkReadActionTitle(),
       markReadFailureBody: pushMarkReadFailedBody(),
       replyMention: await resolvePushReplyMention(payload),
+      meshContext: meshContext?.toMap(),
     );
   }
 

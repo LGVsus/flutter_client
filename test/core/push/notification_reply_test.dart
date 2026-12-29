@@ -1,8 +1,12 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/api/fluxer_api_features.dart';
+import 'package:fluxer_app/core/database/fluxer_database.dart';
 import 'package:fluxer_app/core/push/notification/reply.dart';
 import 'package:fluxer_app/features/auth/data/token_storage.dart';
 import 'package:fluxer_dart/export.dart' show MentionReplyPreferences;
+
+import '../../helpers/open_test_database.dart';
 
 void main() {
   group('pushNotificationCanReply', () {
@@ -362,6 +366,185 @@ void main() {
         await lookupPushReplyAccount(
           'user-b',
           tokenStorage: MapAuthTokenStorage(),
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('resolvePushReplyMeshContext', () {
+    const String selfId = '100000000000000001';
+    const String otherId = '100000000000000002';
+    const String channelId = '200000000000000001';
+    const String messageId = '200000000000000010';
+    const String guildId = '300000000000000001';
+    const String outgoingId = '900000000000000001';
+    const Map<String, String> payload = <String, String>{
+      'channel_id': channelId,
+      'message_id': messageId,
+      'target_user_id': selfId,
+    };
+
+    Future<void> seedUser(
+      FluxerDatabase database, {
+      String id = selfId,
+      String username = 'me',
+      String discriminator = '0042',
+      String? globalName = 'Me',
+      String? avatar = 'avatar-1',
+      int? avatarColor = 16711680,
+      bool bot = false,
+      bool system = true,
+    }) {
+      return database.userDao.upsertUser(
+        UsersCompanion.insert(
+          id: id,
+          username: username,
+          discriminator: Value<String>(discriminator),
+          globalName: Value<String?>(globalName),
+          avatar: Value<String?>(avatar),
+          avatarColor: Value<int?>(avatarColor),
+          bot: Value<bool>(bot),
+          system: Value<bool>(system),
+        ),
+      );
+    }
+
+    test('resolves a DM reply from local mesh state', () async {
+      final FluxerDatabase database = openTestDatabase();
+      await seedUser(database);
+      await database.dmChannelDao.upsertDmChannels(<DmChannelsCompanion>[
+        DmChannelsCompanion.insert(id: channelId, recipientId: otherId),
+      ]);
+
+      final PushReplyMeshContext? context = await resolvePushReplyMeshContext(
+        payload,
+        meshEnabled: true,
+        relayUrlOverride: 'https://relay.example',
+        databaseOverride: database,
+        nextMessageId: () => outgoingId,
+      );
+
+      expect(context?.relayUrl, 'https://relay.example');
+      expect(context?.spaceId, 'sp_channel_$channelId');
+      expect(context?.outgoingMessageId, outgoingId);
+      expect(context?.guildId, isNull);
+      expect(context?.recipientUserIds, <String>[otherId]);
+      expect(context?.toMap(), <String, Object?>{
+        'relayUrl': 'https://relay.example',
+        'spaceId': 'sp_channel_$channelId',
+        'outgoingMessageId': outgoingId,
+        'guildId': null,
+        'recipientUserIds': <String>[otherId],
+        'author': <String, Object?>{
+          'id': selfId,
+          'username': 'me',
+          'discriminator': '0042',
+          'globalName': 'Me',
+          'avatar': 'avatar-1',
+          'avatarColor': 16711680,
+          'bot': false,
+          'system': true,
+        },
+      });
+    });
+
+    test('resolves guild recipients and guild reference id', () async {
+      final FluxerDatabase database = openTestDatabase();
+      await seedUser(database);
+      await database.channelDao.upsertChannel(
+        ChannelsCompanion.insert(
+          id: channelId,
+          guildId: guildId,
+          name: 'general',
+        ),
+      );
+      await database.memberDao.upsertMembers(<MembersCompanion>[
+        MembersCompanion.insert(userId: selfId, guildId: guildId),
+        MembersCompanion.insert(userId: otherId, guildId: guildId),
+      ]);
+
+      final PushReplyMeshContext? context = await resolvePushReplyMeshContext(
+        payload,
+        meshEnabled: true,
+        relayUrlOverride: 'https://relay.example',
+        databaseOverride: database,
+        nextMessageId: () => outgoingId,
+      );
+
+      expect(context?.guildId, guildId);
+      expect(context?.recipientUserIds, <String>[otherId]);
+    });
+
+    test('keeps nullable author fields nullable', () async {
+      final FluxerDatabase database = openTestDatabase();
+      await seedUser(
+        database,
+        globalName: null,
+        avatar: null,
+        avatarColor: null,
+        bot: true,
+        system: false,
+      );
+      await database.dmChannelDao.upsertDmChannels(<DmChannelsCompanion>[
+        DmChannelsCompanion.insert(id: channelId, recipientId: otherId),
+      ]);
+
+      final PushReplyMeshContext? context = await resolvePushReplyMeshContext(
+        payload,
+        meshEnabled: true,
+        relayUrlOverride: 'https://relay.example',
+        databaseOverride: database,
+        nextMessageId: () => outgoingId,
+      );
+
+      expect(context?.authorGlobalName, isNull);
+      expect(context?.authorAvatar, isNull);
+      expect(context?.authorAvatarColor, isNull);
+      expect(context?.authorBot, isTrue);
+      expect(context?.authorSystem, isFalse);
+    });
+
+    test('returns null when mesh is disabled or state is missing', () async {
+      final FluxerDatabase database = openTestDatabase();
+      await seedUser(database);
+
+      expect(
+        await resolvePushReplyMeshContext(
+          payload,
+          meshEnabled: false,
+          relayUrlOverride: 'https://relay.example',
+          databaseOverride: database,
+        ),
+        isNull,
+      );
+      expect(
+        await resolvePushReplyMeshContext(
+          payload,
+          meshEnabled: true,
+          relayUrlOverride: 'https://relay.example',
+          databaseOverride: database,
+          nextMessageId: () => outgoingId,
+        ),
+        isNull,
+      );
+      expect(
+        await resolvePushReplyMeshContext(
+          <String, String>{...payload, 'target_user_id': otherId},
+          meshEnabled: true,
+          relayUrlOverride: 'https://relay.example',
+          databaseOverride: database,
+          nextMessageId: () => outgoingId,
+        ),
+        isNull,
+      );
+      expect(
+        await resolvePushReplyMeshContext(
+          <String, String>{...payload, 'channel_id': 'channel-1'},
+          meshEnabled: true,
+          relayUrlOverride: 'https://relay.example',
+          databaseOverride: database,
+          nextMessageId: () => outgoingId,
         ),
         isNull,
       );

@@ -19,27 +19,31 @@ Future<bool> attachAndroidNotificationReply({
   required String markReadFailureBody,
   required bool replyMention,
   String? tag,
+  Map<String, Object?>? meshContext,
 }) async {
   if (defaultTargetPlatform != TargetPlatform.android) {
     return false;
   }
   try {
-    final bool? attached = await _kNotificationReplyChannel
-        .invokeMethod<bool>('attachReplyAction', <String, Object?>{
-          'id': id,
-          'tag': tag,
-          'channelId': channelId,
-          'messageId': messageId,
-          'userId': userId,
-          'title': title,
-          'hint': hint,
-          'failureTitle': failureTitle,
-          'failureBody': failureBody,
-          'markReadTitle': markReadTitle,
-          'markReadFailureBody': markReadFailureBody,
-          'replyMention': replyMention,
-          'features': buildFluxerApiFeaturesHeaderValue(),
-        });
+    final bool? attached = await _kNotificationReplyChannel.invokeMethod<bool>(
+      'attachReplyAction',
+      <String, Object?>{
+        'id': id,
+        'tag': tag,
+        'channelId': channelId,
+        'messageId': messageId,
+        'userId': userId,
+        'title': title,
+        'hint': hint,
+        'failureTitle': failureTitle,
+        'failureBody': failureBody,
+        'markReadTitle': markReadTitle,
+        'markReadFailureBody': markReadFailureBody,
+        'replyMention': replyMention,
+        'features': buildFluxerApiFeaturesHeaderValue(),
+        'meshContext': meshContext,
+      },
+    );
     return attached ?? false;
   } on MissingPluginException {
     return false;

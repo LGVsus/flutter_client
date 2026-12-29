@@ -89,7 +89,7 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
           message,
           guildId: guildId == null || guildId.isEmpty ? null : guildId,
           channelName: channel?.name,
-          channelType: channel?.typeWire,
+          channelType: channel?.type,
         ),
       );
     }
@@ -104,7 +104,7 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
       message,
       guildId: guildId == null || guildId.isEmpty ? null : guildId,
       channelName: channel?.name,
-      channelType: channel?.typeWire,
+      channelType: channel?.type,
     );
     if (ref.mounted) {
       upsert(item);

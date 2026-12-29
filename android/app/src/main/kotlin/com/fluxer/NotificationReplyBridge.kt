@@ -64,6 +64,8 @@ class NotificationReplyBridge(
                 failureBody = call.argument<String>("failureBody"),
                 markReadTitle = markReadTitle,
                 markReadFailureBody = call.argument<String>("markReadFailureBody"),
+                meshContext =
+                    call.argument<Map<*, *>>("meshContext")?.let(::notificationReplyMeshContextFromMap),
             )
         }
 
@@ -136,6 +138,7 @@ class NotificationReplyBridge(
                 putTarget(action)
                 putExtra(EXTRA_REPLY_MENTION, action.replyMention)
                 putExtra(EXTRA_FAILURE_BODY, action.failureBody)
+                putMeshContext(action.meshContext)
             }
             var flags = PendingIntent.FLAG_UPDATE_CURRENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -205,4 +208,5 @@ private data class NotificationReplyAction(
     val failureBody: String?,
     val markReadTitle: String,
     val markReadFailureBody: String?,
+    val meshContext: NotificationReplyMeshContext?,
 )

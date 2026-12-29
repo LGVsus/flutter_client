@@ -169,6 +169,130 @@ class NotificationReplyTest {
         assertFalse(ui.failed)
     }
 
+    @Test
+    fun buildsMeshReplyRequestWithReplyReference() {
+        val request = buildNotificationReplyMeshRequest(
+            account = NotificationReplyAccount(
+                token = "Bearer session-token",
+                apiBaseUrl = "https://api.fluxer.app/v1/",
+            ),
+            input = sampleInput().copy(
+                channelId = "200000000000000002",
+                messageId = "100000000000000001",
+                meshContext = sampleMeshContext(),
+            ),
+            content = "hello \"mesh\"",
+        )
+
+        assertEquals("https://api.fluxer.app/v1", request?.apiBaseUrl)
+        assertEquals("https://relay.example", request?.relayUrl)
+        assertEquals("session-token", request?.authToken)
+        assertEquals("user-b", request?.userId)
+        assertEquals("sp_channel_200000000000000002", request?.spaceId)
+        assertEquals("200000000000000002", request?.channelId)
+        assertEquals("900000000000000009", request?.messageId)
+        assertEquals(listOf("user-a"), request?.recipientUserIds)
+        assertEquals(
+            """{"content":"hello \"mesh\"","author":{"id":"user-b","username":"me","discriminator":"0","global_name":null,"avatar":"avatar-1","avatar_color":16711680,"flags":0,"bot":false,"system":false},"flags":0,"message_reference":{"channel_id":"200000000000000002","message_id":"100000000000000001","guild_id":"300000000000000003","type":0}}""",
+            request?.body,
+        )
+    }
+
+    @Test
+    fun meshReplyDispatchesThroughMeshPosterOnly() {
+        var httpPosted = false
+        var meshRequest: NotificationReplyMeshRequest? = null
+        val ui = RecordingReplyUi()
+        val outcome = NotificationReplyDispatcher(
+            accounts = NotificationReplyAccountLookup {
+                NotificationReplyAccount("Bearer token", "https://api.example/v1")
+            },
+            poster = NotificationReplyPoster {
+                httpPosted = true
+                true
+            },
+            meshPoster = NotificationReplyMeshPoster {
+                meshRequest = it
+                true
+            },
+            ui = ui,
+        ).dispatch(sampleInput().copy(meshContext = sampleMeshContext()))
+
+        assertEquals(NotificationReplyOutcome.Sent, outcome)
+        assertFalse(httpPosted)
+        assertEquals("900000000000000009", meshRequest?.messageId)
+        assertEquals(42, ui.cancelledId)
+        assertFalse(ui.failed)
+    }
+
+    @Test
+    fun meshReplyWithoutMeshPosterFailsWithoutHttpFallback() {
+        var httpPosted = false
+        val ui = RecordingReplyUi()
+        val outcome = NotificationReplyDispatcher(
+            accounts = NotificationReplyAccountLookup {
+                NotificationReplyAccount("token", "https://api.example/v1")
+            },
+            poster = NotificationReplyPoster {
+                httpPosted = true
+                true
+            },
+            ui = ui,
+        ).dispatch(sampleInput().copy(meshContext = sampleMeshContext()))
+
+        assertEquals(NotificationReplyOutcome.Failed, outcome)
+        assertFalse(httpPosted)
+        assertTrue(ui.failed)
+        assertNull(ui.cancelledId)
+    }
+
+    @Test
+    fun parsesMeshContextFromBridgeMap() {
+        val mesh =
+            notificationReplyMeshContextFromMap(
+                mapOf(
+                    "relayUrl" to "https://relay.example",
+                    "spaceId" to "sp_channel_200000000000000002",
+                    "outgoingMessageId" to "900000000000000009",
+                    "guildId" to null,
+                    "recipientUserIds" to listOf("user-a", "user-a"),
+                    "author" to
+                        mapOf(
+                            "id" to "user-b",
+                            "username" to "me",
+                            "discriminator" to "0",
+                            "globalName" to null,
+                            "avatar" to null,
+                            "avatarColor" to null,
+                            "bot" to false,
+                            "system" to true,
+                        ),
+                ),
+            )
+
+        assertEquals("https://relay.example", mesh?.relayUrl)
+        assertEquals("900000000000000009", mesh?.outgoingMessageId)
+        assertEquals(listOf("user-a"), mesh?.recipientUserIds)
+        assertNull(mesh?.guildId)
+        assertNull(mesh?.authorAvatarColor)
+        assertEquals(true, mesh?.authorSystem)
+    }
+
+    @Test
+    fun rejectsIncompleteMeshContextMaps() {
+        assertNull(
+            notificationReplyMeshContextFromMap(
+                mapOf(
+                    "relayUrl" to "https://relay.example",
+                    "spaceId" to "space",
+                    "outgoingMessageId" to "message",
+                    "recipientUserIds" to emptyList<String>(),
+                    "author" to mapOf("id" to "user", "username" to "me", "discriminator" to "0"),
+                ),
+            ),
+        )
+    }
+
     private fun dispatcher(
         account: NotificationReplyAccount?,
         posted: Boolean,
@@ -190,6 +314,24 @@ class NotificationReplyTest {
             notificationId = 42,
             tag = "channel:c:m",
             replyMention = true,
+        )
+    }
+
+    private fun sampleMeshContext(): NotificationReplyMeshContext {
+        return NotificationReplyMeshContext(
+            relayUrl = "https://relay.example",
+            spaceId = "sp_channel_200000000000000002",
+            outgoingMessageId = "900000000000000009",
+            guildId = "300000000000000003",
+            recipientUserIds = listOf("user-a"),
+            authorId = "user-b",
+            authorUsername = "me",
+            authorDiscriminator = "0",
+            authorGlobalName = null,
+            authorAvatar = "avatar-1",
+            authorAvatarColor = 0xFF0000,
+            authorBot = false,
+            authorSystem = false,
         )
     }
 }
