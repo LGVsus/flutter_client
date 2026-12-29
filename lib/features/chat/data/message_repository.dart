@@ -11,6 +11,7 @@ import 'package:fluxer_app/core/database/daos/message_dao.dart' show MessageKey;
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/gateway/message_mention_context_cache.dart';
 import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/core/utils/message_mention_resolver.dart';
 import 'package:fluxer_app/features/channels/data/read_state_repository.dart';
@@ -1012,7 +1013,7 @@ class MessageRepository {
         onSendProgress: onSendProgress,
       );
       return sent;
-    } on Object catch (error, stackTrace) {
+    } on Object catch (error) {
       if (quotaStore != null &&
           quotaEntryId != null &&
           !sendMaybeCreated(error)) {
@@ -1027,7 +1028,7 @@ class MessageRepository {
           );
         }
       }
-      Error.throwWithStackTrace(error, stackTrace);
+      rethrow;
     }
   }
 
