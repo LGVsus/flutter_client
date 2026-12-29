@@ -334,6 +334,9 @@ class ChatViewModel extends _$ChatViewModel {
   bool insertLocalMessage(Message message) =>
       _ctx.outbox.insertLocalMessage(message);
 
+  void updateLocalMessage(Message message) =>
+      _ctx.outbox.updateLocalMessage(message);
+
   void removeLocalMessage(String channelId, String messageId) =>
       _ctx.outbox.removeLocalMessage(channelId, messageId);
 
@@ -379,10 +382,7 @@ class ChatViewModel extends _$ChatViewModel {
   Future<void> deleteMessage(
     String messageId, {
     bool deleteLocalFiles = false,
-  }) => _ctx.edits.deleteMessage(
-    messageId,
-    deleteLocalFiles: deleteLocalFiles,
-  );
+  }) => _ctx.edits.deleteMessage(messageId, deleteLocalFiles: deleteLocalFiles);
 
   Future<void> deleteMessageAttachment({
     required String messageId,

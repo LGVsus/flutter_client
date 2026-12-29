@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
+import 'package:fluxer_app/core/storage/attachment_storage.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_result.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/composer/voice_message_live_waveform.dart';
@@ -92,6 +93,7 @@ class VoiceMessageRecordingService {
   Future<void> start({
     required int maxDurationSeconds,
     bool isMicrophoneInUse = false,
+    bool privateStorage = false,
   }) async {
     if (isRecording) {
       return;
@@ -109,26 +111,43 @@ class VoiceMessageRecordingService {
         requiresSettings: outcome == SystemPermissionOutcome.requiresSettings,
       );
     }
-    final Directory dir = await getTemporaryDirectory();
+    final Directory tempDir = await getTemporaryDirectory();
+    final Directory outputRoot = privateStorage
+        ? await privateAttachmentStorageRoot()
+        : await userAttachmentStorageRoot();
+    final File output = await uniqueAttachmentTarget(
+      outputRoot,
+      kVoiceMessageFilename,
+    );
     final int stamp = DateTime.now().microsecondsSinceEpoch;
-    _wavOutputPath = '${dir.path}/fluxer_voice_$stamp.wav';
-    _pcmTempPath = '${dir.path}/fluxer_voice_pcm_$stamp.pcm';
+    _wavOutputPath = output.path;
+    _pcmTempPath = '${tempDir.path}/fluxer_voice_pcm_$stamp.pcm';
     _resetCaptureState();
     try {
-      await _startPcmStream();
-      talker.debug('[VoiceMessageRecording] Using PCM stream capture');
-    } on Object catch (error, stackTrace) {
-      talker.warning(
-        '[VoiceMessageRecording] PCM stream unavailable, using file capture',
-        error,
-        stackTrace,
-      );
+      try {
+        await _startPcmStream();
+        talker.debug('[VoiceMessageRecording] Using PCM stream capture');
+      } on Object catch (error, stackTrace) {
+        talker.warning(
+          '[VoiceMessageRecording] PCM stream unavailable, using file capture',
+          error,
+          stackTrace,
+        );
+        await _cleanupPartialStart();
+        await _startFileWithAmplitude();
+        talker.debug('[VoiceMessageRecording] Using file + amplitude capture');
+      }
+      _startedAt = DateTime.now();
+      _startMaxDurationTimer(maxDurationSeconds);
+    } on Object {
       await _cleanupPartialStart();
-      await _startFileWithAmplitude();
-      talker.debug('[VoiceMessageRecording] Using file + amplitude capture');
+      final String? wavPath = _wavOutputPath;
+      _wavOutputPath = null;
+      if (wavPath != null && wavPath.isNotEmpty) {
+        await _deleteRecordingOutput(wavPath);
+      }
+      rethrow;
     }
-    _startedAt = DateTime.now();
-    _startMaxDurationTimer(maxDurationSeconds);
   }
 
   Future<void> _startPcmStream() async {
@@ -252,6 +271,7 @@ class VoiceMessageRecordingService {
     _wavOutputPath = null;
     if (sourcePath == null) {
       await _deleteTempFiles();
+      await _deleteRecordingOutput(outputPath);
       return null;
     }
     final VoiceWaveformResult? waveform = await _processRecordingInBackground(
@@ -263,6 +283,7 @@ class VoiceMessageRecordingService {
     );
     await _deleteTempFiles();
     if (waveform == null) {
+      await _deleteRecordingOutput(outputPath);
       return null;
     }
     return VoiceMessagePreparedRecording(
@@ -364,10 +385,7 @@ class VoiceMessageRecordingService {
     _wavOutputPath = null;
     await _deleteTempFiles();
     if (wavPath != null && wavPath.isNotEmpty) {
-      final File file = File(wavPath);
-      if (file.existsSync()) {
-        await file.delete();
-      }
+      await _deleteRecordingOutput(wavPath);
     }
     _resetCaptureState();
   }
@@ -397,6 +415,21 @@ class VoiceMessageRecordingService {
     _pcmTotalBytes = 0;
     _pcmWindowSnapshotDirty = true;
     _lastAmplitude = 0;
+  }
+
+  Future<void> _deleteRecordingOutput(String path) async {
+    final File file = File(path);
+    if (file.existsSync()) {
+      await file.delete();
+    }
+    final Directory parent = file.parent;
+    try {
+      if (await parent.exists() && await parent.list().isEmpty) {
+        await parent.delete();
+      }
+    } on FileSystemException {
+      // Empty recording folders are harmless if cleanup loses a race.
+    }
   }
 
   Future<void> _deleteTempFiles() async {

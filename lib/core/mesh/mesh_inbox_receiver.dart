@@ -87,8 +87,16 @@ class MeshInboxReceiver {
     if (_disposed || messages.isEmpty) {
       return;
     }
+    final List<MeshOfflineQueuedMessage> messageEvents =
+        <MeshOfflineQueuedMessage>[
+          for (final MeshOfflineQueuedMessage message in messages)
+            if (message.kind == 'message') message,
+        ];
+    if (messageEvents.isEmpty) {
+      return;
+    }
     final List<String> ids = <String>[
-      for (final MeshOfflineQueuedMessage message in messages)
+      for (final MeshOfflineQueuedMessage message in messageEvents)
         message.messageId,
     ];
     final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
@@ -96,7 +104,7 @@ class MeshInboxReceiver {
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
       await messageDao.markQueuedMessagesDelivered(ids);
       final ChannelLastMessageIndex? index = _channelLastMessageIndex();
-      for (final MeshOfflineQueuedMessage queued in messages) {
+      for (final MeshOfflineQueuedMessage queued in messageEvents) {
         final db.Message? stored = await messageDao.getMessage(
           queued.channelId,
           queued.messageId,
@@ -119,7 +127,7 @@ class MeshInboxReceiver {
     final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
       final String activeChannelId = _ref.read(chatViewModelProvider).channelId;
-      for (final MeshOfflineQueuedMessage message in messages) {
+      for (final MeshOfflineQueuedMessage message in messageEvents) {
         chat.markLocalMessageDelivered(message.messageId);
         if (message.channelId != activeChannelId) {
           await _ref
@@ -130,7 +138,7 @@ class MeshInboxReceiver {
       return;
     }
     final String activeChannelId = _ref.read(chatViewModelProvider).channelId;
-    for (final MeshOfflineQueuedMessage message in messages) {
+    for (final MeshOfflineQueuedMessage message in messageEvents) {
       if (message.channelId == activeChannelId) {
         chat.removeLocalMessage(message.channelId, message.messageId);
       }
@@ -182,9 +190,17 @@ class MeshInboxReceiver {
   }
 
   Future<void> _apply(MeshOpenedInboxMessage opened) async {
-    if (opened.kind != 'message') {
-      return;
+    switch (opened.kind) {
+      case 'message':
+        await _applyMessage(opened);
+      case 'message_edit':
+        await _applyMessageEdit(opened);
+      case 'message_delete':
+        await _applyMessageDelete(opened);
     }
+  }
+
+  Future<void> _applyMessage(MeshOpenedInboxMessage opened) async {
     final String? channelId = _channelIdFromSpaceId(opened.spaceId);
     if (channelId == null) {
       throw const FormatException('Invalid mesh channel space id');
@@ -400,6 +416,138 @@ class MeshInboxReceiver {
           );
         }),
       );
+    }
+  }
+
+  ({
+    String channelId,
+    String targetId,
+    String authorId,
+    Map<String, Object?> body,
+  })
+  _parseMessageMutation(MeshOpenedInboxMessage opened) {
+    final String? channelId = _channelIdFromSpaceId(opened.spaceId);
+    if (channelId == null) {
+      throw const FormatException('Invalid mesh channel space id');
+    }
+    final Object? decoded = jsonDecode(opened.bodyJson);
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('Invalid mesh message mutation body');
+    }
+    final Object? targetRaw = decoded['target_event_id'];
+    if (targetRaw is! String || targetRaw.trim().isEmpty) {
+      throw const FormatException('Invalid mesh mutation target message');
+    }
+    final Object? authorRaw = decoded['author'];
+    if (authorRaw is! Map<Object?, Object?>) {
+      throw const FormatException('Missing mesh mutation author');
+    }
+    final Object? authorId = authorRaw['id'];
+    if (authorId is! String || authorId.isEmpty) {
+      throw const FormatException('Invalid mesh mutation author id');
+    }
+    return (
+      channelId: channelId,
+      targetId: targetRaw,
+      authorId: authorId,
+      body: decoded,
+    );
+  }
+
+  Future<void> _applyMessageEdit(MeshOpenedInboxMessage opened) async {
+    final mutation = _parseMessageMutation(opened);
+    final Object? contentRaw = mutation.body['content'];
+    if (contentRaw is! String) {
+      throw const FormatException('Invalid mesh message edit content');
+    }
+    final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
+    final db.Message? stored = await database.messageDao.getMessage(
+      mutation.channelId,
+      mutation.targetId,
+    );
+    if (stored == null) {
+      return;
+    }
+    if (stored.authorId != mutation.authorId) {
+      throw const FormatException('Mesh edit author mismatch');
+    }
+    final Message current = Message.fromRow(stored);
+    if (contentRaw.trim().isEmpty && current.attachments.isEmpty) {
+      throw const FormatException('Missing mesh message edit content');
+    }
+    final Object? editedAtRaw = mutation.body['edited_at'];
+    final DateTime editedAt =
+        (editedAtRaw is String ? DateTime.tryParse(editedAtRaw) : null)
+            ?.toUtc() ??
+        DateTime.now().toUtc();
+    final DateTime? existingEditedAt = current.editedTimestamp;
+    if (existingEditedAt != null && !editedAt.isAfter(existingEditedAt)) {
+      return;
+    }
+    final int updated = await database.messageDao.updateMeshMessageContent(
+      channelId: mutation.channelId,
+      messageId: mutation.targetId,
+      content: contentRaw,
+      editedTimestamp: editedAt,
+    );
+    if (updated == 0 || _disposed) {
+      return;
+    }
+    final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
+    chat.updateLocalMessage(
+      current.copyWith(content: contentRaw, editedTimestamp: editedAt),
+    );
+  }
+
+  Future<void> _applyMessageDelete(MeshOpenedInboxMessage opened) async {
+    final mutation = _parseMessageMutation(opened);
+    final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
+    final db.Message? stored = await database.messageDao.getMessage(
+      mutation.channelId,
+      mutation.targetId,
+    );
+    if (stored == null) {
+      return;
+    }
+    if (stored.authorId != mutation.authorId) {
+      throw const FormatException('Mesh delete author mismatch');
+    }
+    final Message deleted = Message.fromRow(stored);
+    await database.transaction(() async {
+      await database.savedMessageDao.removeSavedMessages(<String>[
+        mutation.targetId,
+      ]);
+      await database.notificationDao.deleteMentionRows(<String>[
+        mutation.targetId,
+      ]);
+      await database.messageDao.deleteMessages(mutation.channelId, <String>[
+        mutation.targetId,
+      ]);
+    });
+    if (_disposed) {
+      return;
+    }
+    final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
+    chat.removeLocalMessage(mutation.channelId, mutation.targetId);
+    final bool deleteLocalFiles = mutation.body['delete_local_files'] == true;
+    for (final Attachment attachment in deleted.attachments) {
+      if (attachment.id.isEmpty) {
+        continue;
+      }
+      try {
+        await _runtime.deleteChatAttachmentLocalFiles(
+          channelId: mutation.channelId,
+          messageId: mutation.targetId,
+          attachmentId: attachment.id,
+          deletePublicFiles: deleteLocalFiles,
+        );
+      } on Object catch (error, stackTrace) {
+        talker.warning(
+          '[FluxerMesh] Mesh delete attachment cleanup failed',
+          error,
+          stackTrace,
+        );
+      }
     }
   }
 

@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/system_permissions/system_permission_kind.dart';
 import 'package:fluxer_app/core/system_permissions/system_permission_service.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/providers/messages/voice_message_max_duration_provider.dart';
+import 'package:fluxer_app/features/chat/providers/upload/attachment_storage_preference_provider.dart';
 import 'package:fluxer_app/features/chat/services/voice_message_recording_service.dart';
 import 'package:fluxer_app/features/chat/services/voice_message_send.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/voice_message_constants.dart';
@@ -235,6 +236,7 @@ class VoiceMessageRecordingController extends ChangeNotifier {
       await _recordingService.start(
         maxDurationSeconds: maxSeconds,
         isMicrophoneInUse: _isVoiceMicInUse(),
+        privateStorage: _ref.read(attachmentStoragePreferenceProvider),
       );
     } on VoiceMessageMicrophoneInUseException {
       if (context.mounted) {

@@ -315,14 +315,28 @@ class Outbox {
     }
     final List<Message> nextMessages = <Message>[...state.messages, message];
     state = state.copyWith(
-      write: (
-        messages: nextMessages,
-        origin: MessagesOrigin.localMutation,
-      ),
+      write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
     );
     _ctx.reads.followLiveTailAppend(nextMessages);
     unawaited(_ctx.reads.ackCurrentChannel());
     return true;
+  }
+
+  void updateLocalMessage(Message message) {
+    if (state.channelId != message.channelId) {
+      return;
+    }
+    final int index = state.messages.indexWhere(
+      (Message candidate) => candidate.id == message.id,
+    );
+    if (index == -1) {
+      return;
+    }
+    final List<Message> nextMessages = List<Message>.of(state.messages);
+    nextMessages[index] = message;
+    state = state.copyWith(
+      write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
+    );
   }
 
   void removeLocalMessage(String channelId, String messageId) {
@@ -340,8 +354,7 @@ class Outbox {
 
   void markLocalMessageDelivered(String messageId) {
     final int index = state.messages.indexWhere(
-      (Message message) =>
-          message.id == messageId && message.isQueued,
+      (Message message) => message.id == messageId && message.isQueued,
     );
     if (index == -1) {
       return;

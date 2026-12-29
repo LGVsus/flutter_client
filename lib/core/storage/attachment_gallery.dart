@@ -102,6 +102,13 @@ bool _isGalleryImage({required String filename, String? contentType}) {
   return contentType?.toLowerCase().startsWith('image/') ?? false;
 }
 
+bool attachmentUsesVisualGallery({
+  required String filename,
+  String? contentType,
+}) =>
+    _isGalleryImage(filename: filename, contentType: contentType) ||
+    _isGalleryVideo(filename: filename, contentType: contentType);
+
 bool _isGalleryAudio({required String filename, String? contentType}) {
   final String ext = p.extension(filename).toLowerCase().replaceFirst('.', '');
   if (_kGalleryAudioExtensions.contains(ext)) {
@@ -211,12 +218,11 @@ Future<SavedAttachmentMedia?> saveAttachmentToUserStorage({
   );
   if (image || video) {
     try {
-      final SavedAttachmentMedia? saved =
-          await _saveVisualAttachmentToGallery(
-            sourcePath: normalizedSource,
-            safeName: safeName,
-            video: video,
-          );
+      final SavedAttachmentMedia? saved = await _saveVisualAttachmentToGallery(
+        sourcePath: normalizedSource,
+        safeName: safeName,
+        video: video,
+      );
       if (saved != null) {
         return saved;
       }
@@ -245,10 +251,10 @@ Future<bool> deleteAttachmentSourceUri(String? uriValue) async {
     return false;
   }
   try {
-    return await _androidAttachmentMediaChannel
-            .invokeMethod<bool>('deleteSourceUri', <String, Object>{
-              'uri': uri,
-            }) ??
+    return await _androidAttachmentMediaChannel.invokeMethod<bool>(
+          'deleteSourceUri',
+          <String, Object>{'uri': uri},
+        ) ??
         false;
   } on Object {
     return false;
@@ -265,11 +271,10 @@ Future<bool> deleteAttachmentGalleryAsset(
     if (id.startsWith('content://')) {
       try {
         final bool deleted =
-            await _androidAttachmentMediaChannel
-                .invokeMethod<bool>(
-                  'deleteUserStorageUri',
-                  <String, Object>{'uri': id},
-                ) ??
+            await _androidAttachmentMediaChannel.invokeMethod<bool>(
+              'deleteUserStorageUri',
+              <String, Object>{'uri': id},
+            ) ??
             false;
         if (deleted) {
           return true;
@@ -286,11 +291,10 @@ Future<bool> deleteAttachmentGalleryAsset(
     if (normalizedPath.isNotEmpty) {
       try {
         final bool deleted =
-            await _androidAttachmentMediaChannel
-                .invokeMethod<bool>(
-                  'deleteUserStorageFile',
-                  <String, Object>{'path': normalizedPath},
-                ) ??
+            await _androidAttachmentMediaChannel.invokeMethod<bool>(
+              'deleteUserStorageFile',
+              <String, Object>{'path': normalizedPath},
+            ) ??
             false;
         if (deleted) {
           return true;

@@ -1410,11 +1410,17 @@ class MeshRuntime {
       final MeshChatAttachmentDescriptor? descriptor = await store
           .currentDescriptor(ref);
       final String filename = descriptor?.filename ?? 'attachment.bin';
-      final SavedAttachmentMedia? saved = await saveAttachmentToUserStorage(
-        sourcePath: currentPath,
+      final bool visualGalleryFile = attachmentUsesVisualGallery(
         filename: filename,
         contentType: descriptor?.contentType,
       );
+      final SavedAttachmentMedia? saved = visualGalleryFile
+          ? await saveAttachmentToUserStorage(
+              sourcePath: currentPath,
+              filename: filename,
+              contentType: descriptor?.contentType,
+            )
+          : null;
       if (saved != null) {
         final bool adopted = await store.adoptDataPathForRef(
           ref,
@@ -2967,6 +2973,22 @@ class MeshRuntime {
     }
   }
 
+  Future<void> _migrateChatStorageAndRefreshSeeders(
+    MeshChatAttachmentStore? store,
+    int generation,
+  ) async {
+    if (store != null) {
+      try {
+        await store.migrateTransientDataPaths();
+      } on Object catch (error) {
+        _warn('Chat storage migration failed: ${_describeError(error)}');
+      }
+    }
+    if (_isCurrent(generation)) {
+      await _refreshChatSeederAnnouncements();
+    }
+  }
+
   Future<void> _refreshChatSeederAnnouncements() async {
     final MeshChatAttachmentStore? store = _chatStore;
     if (store == null || !_meshActive) {
@@ -3613,7 +3635,7 @@ class MeshRuntime {
         unawaited(_refreshChatSeederAnnouncements());
         unawaited(_refreshExpressionSeederAnnouncements());
       });
-      unawaited(_refreshChatSeederAnnouncements());
+      unawaited(_migrateChatStorageAndRefreshSeeders(chatStore, generation));
       unawaited(_refreshExpressionSeederAnnouncements());
       debugPrint(
         '[FluxerMesh] Content plane started '

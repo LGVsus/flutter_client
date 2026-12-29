@@ -6,7 +6,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/core/api/dio_error_message.dart';
+import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
@@ -32,7 +34,10 @@ import 'package:fluxer_app/l10n/app_locale_provider.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
 import 'package:fluxer_app/shared/utils/api_error_presentation.dart';
 import 'package:fluxer_markdown/fluxer_markdown.dart';
+import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+final RegExp _kMeshSnowflake = RegExp(r'^\d{16,20}$');
 
 class MessageEdits {
   MessageEdits(this._ctx);
@@ -63,6 +68,114 @@ class MessageEdits {
       return;
     }
     _ctx.outbox.discardLocalSend(state.messages[messageIndex]);
+  }
+
+  bool _isMeshMessageMutation(Message? message) =>
+      message != null &&
+      message.isMesh &&
+      isFluxerMeshSupported &&
+      MeshConfig.isConfigured &&
+      _kMeshSnowflake.hasMatch(message.channelId);
+
+  Future<void> _sendMeshMessageMutation({
+    required String channelId,
+    required String kind,
+    required Map<String, Object?> body,
+  }) async {
+    final String? userId = ref.read(currentUserIdProvider);
+    if (userId == null || userId.isEmpty) {
+      throw Exception('Missing current user for mesh message mutation');
+    }
+    final database = ref.read(fluxerDatabaseProvider);
+    final List<String> recipients = await resolveMeshRecipientUserIds(
+      database,
+      channelId: channelId,
+      currentUserId: userId,
+    );
+    final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+    try {
+      await mesh.sendOrQueueMeshMessage(
+        channelId: channelId,
+        spaceId: 'sp_channel_${channelId.padLeft(16, '0')}',
+        recipientUserIds: recipients,
+        bodyJson: jsonEncode(body),
+        kind: kind,
+      );
+    } on StateError catch (error) {
+      throw Exception(error.message ?? error.toString());
+    }
+  }
+
+  Future<void> _sendMeshMessageEdit({
+    required String channelId,
+    required String messageId,
+    required String content,
+    required DateTime editedTimestamp,
+  }) async {
+    final String? userId = ref.read(currentUserIdProvider);
+    if (userId == null || userId.isEmpty) {
+      throw Exception('Missing current user for mesh message edit');
+    }
+    await _sendMeshMessageMutation(
+      channelId: channelId,
+      kind: 'message_edit',
+      body: <String, Object?>{
+        'target_event_id': messageId,
+        'author': <String, Object?>{'id': userId},
+        'content': content,
+        'edited_at': editedTimestamp.toIso8601String(),
+      },
+    );
+    try {
+      await ref
+          .read(fluxerDatabaseProvider)
+          .messageDao
+          .updateMeshMessageContent(
+            channelId: channelId,
+            messageId: messageId,
+            content: content,
+            editedTimestamp: editedTimestamp,
+          );
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[ChatViewModel] mesh edit persistence failed',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  Future<void> _sendMeshMessageDelete({
+    required String channelId,
+    required String messageId,
+    required bool deleteLocalFiles,
+  }) async {
+    final String? userId = ref.read(currentUserIdProvider);
+    if (userId == null || userId.isEmpty) {
+      throw Exception('Missing current user for mesh message delete');
+    }
+    await _sendMeshMessageMutation(
+      channelId: channelId,
+      kind: 'message_delete',
+      body: <String, Object?>{
+        'target_event_id': messageId,
+        'author': <String, Object?>{'id': userId},
+        'deleted_at': DateTime.now().toUtc().toIso8601String(),
+        'delete_local_files': deleteLocalFiles,
+      },
+    );
+    try {
+      final database = ref.read(fluxerDatabaseProvider);
+      await database.savedMessageDao.removeSavedMessages(<String>[messageId]);
+      await database.notificationDao.deleteMentionRows(<String>[messageId]);
+      await database.messageDao.deleteMessages(channelId, <String>[messageId]);
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[ChatViewModel] mesh delete persistence failed',
+        error,
+        stackTrace,
+      );
+    }
   }
 
   Future<void> deleteMessage(
@@ -105,10 +218,9 @@ class MessageEdits {
           );
         }
       }
-      await ref
-          .read(fluxerDatabaseProvider)
-          .messageDao
-          .deleteQueuedMessages(<String>[messageId]);
+      await ref.read(fluxerDatabaseProvider).messageDao.deleteQueuedMessages(
+        <String>[messageId],
+      );
       if (!ref.mounted) {
         return;
       }
@@ -140,11 +252,20 @@ class MessageEdits {
       messageId,
       LocalMutationKind.deleteMessage,
     );
+    final bool meshDelete = _isMeshMessageMutation(deletedSnapshot);
     final Future<void> deleteFuture = () async {
       try {
-        await ref
-            .read(messageRepositoryProvider)
-            .deleteMessage(channelId: channelId, messageId: messageId);
+        if (meshDelete) {
+          await _sendMeshMessageDelete(
+            channelId: channelId,
+            messageId: messageId,
+            deleteLocalFiles: deleteLocalFiles,
+          );
+        } else {
+          await ref
+              .read(messageRepositoryProvider)
+              .deleteMessage(channelId: channelId, messageId: messageId);
+        }
         _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
         await _deleteLocalAttachmentFiles(
           channelId,
@@ -294,12 +415,9 @@ class MessageEdits {
                 .where((Attachment a) => a.id == op.attachmentId)
                 .firstOrNull;
             if (removed != null) {
-              await _deleteLocalAttachmentFiles(
-                channelId,
-                messageId,
-                [removed],
-                deletePublicFiles: op.deleteLocalFiles,
-              );
+              await _deleteLocalAttachmentFiles(channelId, messageId, [
+                removed,
+              ], deletePublicFiles: op.deleteLocalFiles);
             }
             _confirmedAttachmentRows[messageId] = _applyAttachmentOp(
               confirmed,
@@ -599,7 +717,18 @@ class MessageEdits {
       );
     }
     final Future<bool> editEnded = _endEdit(editingMessage, inline: inline);
+    final bool meshEdit = _isMeshMessageMutation(editingMessage);
     try {
+      if (meshEdit) {
+        await _sendMeshMessageEdit(
+          channelId: channelId,
+          messageId: messageId,
+          content: editedContent,
+          editedTimestamp: optimisticEditedAt,
+        );
+        _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
+        return;
+      }
       final Message updatedMessage = await ref
           .read(messageRepositoryProvider)
           .editMessage(

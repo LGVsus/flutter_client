@@ -9,6 +9,7 @@ import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
+import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:fluxer_app/core/storage/attachment_storage.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/data/attachment_upload_client.dart';
@@ -35,6 +36,7 @@ import 'package:fluxer_app/features/chat/utils/composer/upload_file.dart';
 import 'package:fluxer_app/features/settings/providers/preferences/advanced_preferences_provider.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:path/path.dart' as path_lib;
+import 'package:path_provider/path_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'cloud_upload_controller.g.dart';
@@ -48,7 +50,7 @@ class CloudUploadController extends _$CloudUploadController {
   final Map<String, CancelToken> _sendTokens = <String, CancelToken>{};
   final Set<String> _sentSendBodies = <String>{};
   final Set<String> _stagedPaths = <String>{};
-  final Set<String> _privatePaths = <String>{};
+  final Set<String> _ownedPaths = <String>{};
   final Set<String> _preservedPaths = <String>{};
   String _channelId = '';
 
@@ -67,10 +69,10 @@ class CloudUploadController extends _$CloudUploadController {
       for (final String path in _stagedPaths.toList()) {
         _deleteStagedPath(path);
       }
-      for (final String path in _privatePaths.toList()) {
+      for (final String path in _ownedPaths.toList()) {
         _deleteOwnedPath(path);
       }
-      _privatePaths.clear();
+      _ownedPaths.clear();
       _preservedPaths.clear();
     });
     return CloudComposerAttachments.empty;
@@ -109,15 +111,11 @@ class CloudUploadController extends _$CloudUploadController {
         isFluxerMeshSupported && MeshConfig.isConfigured;
     final List<PendingAttachment> created = <PendingAttachment>[];
     for (final ComposerUploadFile uploadFile in files) {
-      final XFile resolved = privateStorage
-          ? await _moveToPrivateStorage(
-              uploadFile.file,
-              uploadFilename: uploadFile.displayFilename,
-            )
-          : await _ensureResolvableFile(
-              uploadFile.file,
-              uploadFilename: uploadFile.displayFilename,
-            );
+      final XFile resolved = await _prepareUploadFile(
+        uploadFile.file,
+        uploadFilename: uploadFile.displayFilename,
+        privateStorage: privateStorage,
+      );
       final int length = await resolved.length();
       final String contentType =
           FileUploadValidator.resolveContentTypeForUpload(
@@ -162,6 +160,53 @@ class CloudUploadController extends _$CloudUploadController {
     return const FileUploadValidationResult.success();
   }
 
+  Future<XFile> _prepareUploadFile(
+    XFile file, {
+    required bool privateStorage,
+    String? uploadFilename,
+  }) async {
+    final String safeName = resolveUploadFilename(
+      file: file,
+      explicitName: uploadFilename,
+    );
+    final String path = file.path.trim();
+    final bool visualGalleryFile = attachmentUsesVisualGallery(
+      filename: safeName,
+      contentType: file.mimeType,
+    );
+    if (!privateStorage && visualGalleryFile) {
+      return _ensureResolvableFile(file, uploadFilename: uploadFilename);
+    }
+    final Directory targetRoot = privateStorage
+        ? await privateAttachmentStorageRoot()
+        : await userAttachmentStorageRoot();
+    if (path.isNotEmpty && File(path).existsSync()) {
+      final bool alreadyStored = privateStorage
+          ? await isPrivateAttachmentPath(path)
+          : _isWithinDirectory(targetRoot, path);
+      if (alreadyStored) {
+        return XFile(path, mimeType: file.mimeType, name: safeName);
+      }
+      final bool transient = await _isTemporaryUploadPath(path);
+      if (!privateStorage && !transient) {
+        return XFile(path, mimeType: file.mimeType, name: safeName);
+      }
+      return _moveFileToStorage(
+        File(path),
+        targetRoot,
+        safeName: safeName,
+        mimeType: file.mimeType,
+      );
+    }
+    final Uint8List bytes = await file.readAsBytes();
+    return _writeFileToStorage(
+      targetRoot,
+      safeName: safeName,
+      mimeType: file.mimeType,
+      write: (File dest) => dest.writeAsBytes(bytes, flush: true),
+    );
+  }
+
   Future<XFile> _ensureResolvableFile(
     XFile file, {
     String? uploadFilename,
@@ -190,33 +235,76 @@ class CloudUploadController extends _$CloudUploadController {
     );
   }
 
-  Future<XFile> _moveToPrivateStorage(
-    XFile file, {
-    String? uploadFilename,
-  }) async {
-    final String safeName = resolveUploadFilename(
-      file: file,
-      explicitName: uploadFilename,
-    );
-    final File target = await uniqueAttachmentTarget(
-      await privateAttachmentStorageRoot(),
-      safeName,
-    );
-    final String sourcePath = file.path.trim();
+  bool _isWithinDirectory(Directory root, String path) {
+    final String normalizedRoot = path_lib.normalize(root.path);
+    final String normalizedPath = path_lib.normalize(path);
+    return path_lib.equals(normalizedRoot, normalizedPath) ||
+        path_lib.isWithin(normalizedRoot, normalizedPath);
+  }
+
+  Future<bool> _isTemporaryUploadPath(String path) async {
     try {
-      if (sourcePath.isNotEmpty && File(sourcePath).existsSync()) {
-        await moveAttachmentFile(File(sourcePath), target);
-      } else {
-        await target.writeAsBytes(await file.readAsBytes(), flush: true);
-      }
+      final Directory temp = await getTemporaryDirectory();
+      return _isWithinDirectory(temp, path);
     } on Object {
-      if (await target.exists()) {
-        await target.delete();
-      }
+      return false;
+    }
+  }
+
+  Future<XFile> _moveFileToStorage(
+    File source,
+    Directory root, {
+    required String safeName,
+    required String? mimeType,
+  }) async {
+    final File target = await uniqueAttachmentTarget(root, safeName);
+    try {
+      await moveAttachmentFile(source, target);
+      await _deleteEmptySourceDirectory(source.parent);
+    } on Object {
+      await _deleteTargetBestEffort(target);
       rethrow;
     }
-    _privatePaths.add(target.path);
-    return XFile(target.path, mimeType: file.mimeType, name: safeName);
+    _ownedPaths.add(target.path);
+    return XFile(target.path, mimeType: mimeType, name: safeName);
+  }
+
+  Future<XFile> _writeFileToStorage(
+    Directory root, {
+    required String safeName,
+    required String? mimeType,
+    required Future<void> Function(File dest) write,
+  }) async {
+    final File target = await uniqueAttachmentTarget(root, safeName);
+    try {
+      await write(target);
+    } on Object {
+      await _deleteTargetBestEffort(target);
+      rethrow;
+    }
+    _ownedPaths.add(target.path);
+    return XFile(target.path, mimeType: mimeType, name: safeName);
+  }
+
+  Future<void> _deleteEmptySourceDirectory(Directory directory) async {
+    try {
+      if (await directory.exists() && await directory.list().isEmpty) {
+        await directory.delete();
+      }
+    } on FileSystemException {
+      // The attachment was moved already; stale empty folders are harmless.
+    }
+  }
+
+  Future<void> _deleteTargetBestEffort(File target) async {
+    try {
+      final Directory parent = target.parent;
+      if (await parent.exists()) {
+        await parent.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // Cleanup failure must not hide the original move error.
+    }
   }
 
   Future<XFile> _stageUploadFile({
@@ -245,7 +333,7 @@ class CloudUploadController extends _$CloudUploadController {
     }
     for (final PendingAttachment attachment in session.attachments) {
       final String path = attachment.file.path;
-      if (_privatePaths.remove(path) || _stagedPaths.remove(path)) {
+      if (_ownedPaths.remove(path) || _stagedPaths.remove(path)) {
         _preservedPaths.add(path);
       }
     }
@@ -259,8 +347,8 @@ class CloudUploadController extends _$CloudUploadController {
       if (_stagedPaths.contains(path)) {
         _deleteStagedPath(path);
       } else if (_preservedPaths.remove(path)) {
-        _privatePaths.remove(path);
-      } else if (_privatePaths.remove(path)) {
+        _ownedPaths.remove(path);
+      } else if (_ownedPaths.remove(path)) {
         _deleteOwnedPath(path);
       }
     }
@@ -812,7 +900,10 @@ class CloudUploadController extends _$CloudUploadController {
       maxFileBytes: maxFileBytes,
       maxMultipartRequestBytes: maxFileBytes,
     );
-    final XFile resolved = await _ensureResolvableFile(file);
+    final XFile resolved = await _prepareUploadFile(
+      file,
+      privateStorage: ref.read(attachmentStoragePreferenceProvider),
+    );
     final int length = await resolved.length();
     final FileUploadValidationResult validation = await validator
         .validateAddFiles(
@@ -823,9 +914,13 @@ class CloudUploadController extends _$CloudUploadController {
     if (!validation.isValid) {
       if (_stagedPaths.contains(resolved.path)) {
         _deleteStagedPath(resolved.path);
+      } else {
+        _ownedPaths.remove(resolved.path);
+        _deleteOwnedPath(resolved.path);
       }
       return validation;
     }
+    _ownedPaths.add(resolved.path);
     ref
         .read(messageUploadSessionsProvider(readAccountUserId(ref)).notifier)
         .createSession(

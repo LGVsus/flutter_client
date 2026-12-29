@@ -646,6 +646,27 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
     ],
   );
 
+  Future<int> updateMeshMessageContent({
+    required String channelId,
+    required String messageId,
+    required String content,
+    required DateTime editedTimestamp,
+  }) {
+    return (update(messages)..where(
+          (m) =>
+              m.channelId.equals(channelId) &
+              m.id.equals(messageId) &
+              (m.editedTimestamp.isNull() |
+                  m.editedTimestamp.isSmallerThanValue(editedTimestamp)),
+        ))
+        .write(
+          MessagesCompanion(
+            content: Value(content),
+            editedTimestamp: Value(editedTimestamp),
+          ),
+        );
+  }
+
   Future<void> deleteMessages(String channelId, List<String> ids) {
     if (ids.isEmpty) {
       return Future.value();

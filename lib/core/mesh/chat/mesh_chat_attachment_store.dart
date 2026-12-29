@@ -183,9 +183,8 @@ class MeshChatAttachmentStore implements MeshContentStore {
 
   Future<Directory> _createRoot() async {
     final Directory support = await getApplicationSupportDirectory();
-    final String userHash = (await _sha256Hex(
-      utf8.encode(_userId),
-    )).substring(0, 32);
+    final String userHash = (await _sha256Hex(utf8.encode(_userId)))
+        .substring(0, 32);
     final Directory dir = Directory(
       p.join(support.path, 'mesh_chat_attachments', userHash),
     );
@@ -259,9 +258,8 @@ class MeshChatAttachmentStore implements MeshContentStore {
   }
 
   Future<void> _writeDataPath(Directory dir, String path) async {
-    await File(
-      p.join(dir.path, _kDataPathFilename),
-    ).writeAsString(p.normalize(path), flush: true);
+    await File(p.join(dir.path, _kDataPathFilename))
+        .writeAsString(p.normalize(path), flush: true);
   }
 
   Future<void> _clearDataPath(Directory dir) async {
@@ -289,9 +287,8 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (normalized.isEmpty) {
       return;
     }
-    await File(
-      p.join(dir.path, _kGalleryAssetIdFilename),
-    ).writeAsString(normalized, flush: true);
+    await File(p.join(dir.path, _kGalleryAssetIdFilename))
+        .writeAsString(normalized, flush: true);
   }
 
   Future<void> _clearGalleryAssetId(Directory dir) async {
@@ -301,27 +298,13 @@ class MeshChatAttachmentStore implements MeshContentStore {
     }
   }
 
-  Future<String?> _readSourceUri(Directory dir) async {
-    final File uriFile = File(p.join(dir.path, _kSourceUriFilename));
-    if (!await uriFile.exists()) {
-      return null;
-    }
-    try {
-      final String uri = (await uriFile.readAsString()).trim();
-      return uri.isEmpty ? null : uri;
-    } on Object {
-      return null;
-    }
-  }
-
   Future<void> _writeSourceUri(Directory dir, String uri) async {
     final String normalized = uri.trim();
     if (normalized.isEmpty) {
       return;
     }
-    await File(
-      p.join(dir.path, _kSourceUriFilename),
-    ).writeAsString(normalized, flush: true);
+    await File(p.join(dir.path, _kSourceUriFilename))
+        .writeAsString(normalized, flush: true);
   }
 
   Future<void> _clearSourceUri(Directory dir) async {
@@ -354,11 +337,15 @@ class MeshChatAttachmentStore implements MeshContentStore {
   }
 
   Future<File> _dataFileFor(Directory dir) async {
+    final File internalData = File(p.join(dir.path, 'data.bin'));
     final String? externalPath = await _readDataPath(dir);
     if (externalPath != null) {
-      return File(externalPath);
+      final File external = File(externalPath);
+      if (await external.exists() || !await internalData.exists()) {
+        return external;
+      }
     }
-    return File(p.join(dir.path, 'data.bin'));
+    return internalData;
   }
 
   Future<bool> _hasData(Directory dir) async {
@@ -437,9 +424,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     final int chunkCount = manifest.size == 0
         ? 0
         : (manifest.size + chunkSize - 1) ~/ chunkSize;
-    final String merkleRoot = await meshContentMerkleRoot(
-      manifest.chunkHashes,
-    );
+    final String merkleRoot = await meshContentMerkleRoot(manifest.chunkHashes);
     final MeshChatAttachmentDescriptor descriptor =
         MeshChatAttachmentDescriptor(
           messageEventId: ref.meshMessageEventId,
@@ -464,12 +449,23 @@ class MeshChatAttachmentStore implements MeshContentStore {
     if (source != null && source.isNotEmpty) {
       final File sourceFile = File(p.normalize(source));
       final File internalData = File(p.join(dir.path, 'data.bin'));
-      if (moveSource) {
+      final bool transientSource =
+          sourceFile.absolute.path != internalData.absolute.path &&
+          !attachmentUsesVisualGallery(
+            filename: filename,
+            contentType: contentType,
+          ) &&
+          await isTemporaryAttachmentPath(sourceFile.path);
+      if (moveSource || transientSource) {
         if (sourceFile.absolute.path != internalData.absolute.path) {
           if (await internalData.exists()) {
             await internalData.delete();
           }
-          await sourceFile.rename(internalData.path);
+          if (transientSource) {
+            await sourceFile.copy(internalData.path);
+          } else {
+            await sourceFile.rename(internalData.path);
+          }
         }
         await _clearDataPath(dir);
         await _clearGalleryAssetId(dir);
@@ -522,11 +518,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
       await dir.create(recursive: true);
     }
     await _writeDescriptor(dir, descriptor);
-    await updateMeshSpaceMetadata(
-      dir,
-      channelId: channelId,
-      guildId: guildId,
-    );
+    await updateMeshSpaceMetadata(dir, channelId: channelId, guildId: guildId);
   }
 
   Future<void> rememberSpace(
@@ -603,7 +595,10 @@ class MeshChatAttachmentStore implements MeshContentStore {
         MeshStoredContent(
           contentKey: contentKey,
           isExpression: false,
-          label: metadata.label ?? descriptor?.filename ?? contentKey.substring(0, 8),
+          label:
+              metadata.label ??
+              descriptor?.filename ??
+              contentKey.substring(0, 8),
           sizeBytes: sizeBytes,
           complete: complete,
           seeding: seeding,
@@ -638,10 +633,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     await dir.delete(recursive: true);
     if (deleteExternalData) {
       if (galleryAssetId != null || externalPath != null) {
-        await deleteAttachmentGalleryAsset(
-          galleryAssetId,
-          path: externalPath,
-        );
+        await deleteAttachmentGalleryAsset(galleryAssetId, path: externalPath);
       }
       if (externalPath != null) {
         await _deleteFileBestEffort(File(externalPath));
@@ -823,6 +815,7 @@ class MeshChatAttachmentStore implements MeshContentStore {
     } else {
       await _clearGalleryAssetId(dir);
     }
+    await _clearSourceUri(dir);
     return true;
   }
 
@@ -849,9 +842,6 @@ class MeshChatAttachmentStore implements MeshContentStore {
       return true;
     }
     final bool sourceIsPrivate = await isPrivateAttachmentPath(source.path);
-    final String? sourceUri = sourceIsPrivate
-        ? null
-        : await _readSourceUri(dir);
     final String? galleryAssetId = sourceIsPrivate
         ? null
         : await resolveAttachmentGalleryAssetId(source.path) ??
@@ -863,11 +853,6 @@ class MeshChatAttachmentStore implements MeshContentStore {
       return false;
     }
     if (!sourceIsPrivate) {
-      if (sourceUri != null &&
-          !await deleteAttachmentSourceUri(sourceUri)) {
-        await _deleteTargetBestEffort(target);
-        return false;
-      }
       final bool deleted = await deleteAttachmentGalleryAsset(
         galleryAssetId,
         path: source.path,
@@ -876,18 +861,76 @@ class MeshChatAttachmentStore implements MeshContentStore {
         await _deleteTargetBestEffort(target);
         return false;
       }
-      await _clearGalleryAssetId(dir);
-      await _clearSourceUri(dir);
-    } else {
-      await _clearGalleryAssetId(dir);
-      await _clearSourceUri(dir);
     }
+    await _clearGalleryAssetId(dir);
+    await _clearSourceUri(dir);
     final bool adopted = await _setDataPathForRef(ref, target.path);
     if (!adopted) {
       return false;
     }
     await _deleteFileBestEffort(source);
     return true;
+  }
+
+  Future<void> migrateTransientDataPaths() async {
+    final Directory root;
+    try {
+      root = await _root();
+    } on Object {
+      return;
+    }
+    if (!await root.exists()) {
+      return;
+    }
+    await for (final FileSystemEntity entity in root.list()) {
+      if (entity is! Directory || !isMeshContentKey(p.basename(entity.path))) {
+        continue;
+      }
+      final MeshChatAttachmentDescriptor descriptor;
+      try {
+        descriptor = await _readDescriptor(entity);
+      } on Object {
+        continue;
+      }
+      if (attachmentUsesVisualGallery(
+        filename: descriptor.filename,
+        contentType: descriptor.contentType,
+      )) {
+        continue;
+      }
+      final String? externalPath = await _readDataPath(entity);
+      if (externalPath == null ||
+          !await isTemporaryAttachmentPath(externalPath)) {
+        continue;
+      }
+      final File source = File(externalPath);
+      if (!await source.exists()) {
+        continue;
+      }
+      final File internalData = File(p.join(entity.path, 'data.bin'));
+      try {
+        if (!await internalData.exists()) {
+          final File temp = File(p.join(entity.path, 'data.bin.tmp'));
+          if (await temp.exists()) {
+            await temp.delete();
+          }
+          await source.copy(temp.path);
+          await temp.rename(internalData.path);
+        }
+        await _clearDataPath(entity);
+        await _clearGalleryAssetId(entity);
+        await _clearSourceUri(entity);
+      } on FileSystemException {
+        final File temp = File(p.join(entity.path, 'data.bin.tmp'));
+        if (await temp.exists()) {
+          try {
+            await temp.delete();
+          } on FileSystemException {
+            // Ignore corrupt migration artifacts; next refresh retries.
+          }
+        }
+      }
+    }
   }
 
   Future<bool> isSeedingForRef(MeshChatAttachmentRef ref) async {
@@ -1170,12 +1213,7 @@ class MeshChatCompositeContentStore implements MeshContentStore {
       return chat.storeChunk(messageEventId, attachmentId, index, data);
     }
     if (_isExpression(messageEventId)) {
-      return expressions.storeChunk(
-        messageEventId,
-        attachmentId,
-        index,
-        data,
-      );
+      return expressions.storeChunk(messageEventId, attachmentId, index, data);
     }
     return native.storeChunk(messageEventId, attachmentId, index, data);
   }

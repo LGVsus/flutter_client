@@ -26,6 +26,20 @@ Future<Directory> userAttachmentStorageRoot() async {
   );
 }
 
+Future<bool> isTemporaryAttachmentPath(String path) async {
+  final String trimmed = path.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  try {
+    final Directory temp = await getTemporaryDirectory();
+    final String normalized = p.normalize(trimmed);
+    return p.equals(normalized, temp.path) || p.isWithin(temp.path, normalized);
+  } on Object {
+    return false;
+  }
+}
+
 Future<bool> isPrivateAttachmentPath(String path) async {
   final String trimmed = path.trim();
   if (trimmed.isEmpty) {

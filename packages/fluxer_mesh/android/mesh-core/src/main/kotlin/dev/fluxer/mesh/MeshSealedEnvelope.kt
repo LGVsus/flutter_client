@@ -16,7 +16,14 @@ const val MESH_INBOX_DEFAULT_TTL_MS = 30L * 24L * 60L * 60L * 1000L
 
 private val MESH_INBOX_TIMESTAMP_FORMATTER = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
 private val MESH_INBOX_MESSAGE_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,128}$")
-private val MESH_INBOX_PAYLOAD_KINDS = setOf("message", "thumbnail", "control", "receipt")
+private val MESH_INBOX_PAYLOAD_KINDS = setOf(
+	"message",
+	"message_edit",
+	"message_delete",
+	"thumbnail",
+	"control",
+	"receipt",
+)
 
 data class MeshSealedTarget(
 	val nodeId: String,
