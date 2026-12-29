@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/core/database/daos/saved_message_dao.dart';
+import 'package:fluxer_app/core/database/fluxer_database.dart' as drift_db;
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/bookmarks/domain/bookmark_item.dart';
 import 'package:fluxer_app/features/bookmarks/domain/list_state.dart';
 import 'package:fluxer_app/features/channels/data/read_state_utils.dart';
+import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_dart/export.dart' as sdk;
 
 const int _kPageSize = 50;
@@ -65,6 +67,50 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
     return response.toSavedMessageItemListResponse();
   }
 
+  Future<List<BookmarkItem>> _localBookmarks() async {
+    final drift_db.FluxerDatabase db = ref.read(fluxerDatabaseProvider);
+    final List<String> ids = await db.savedMessageDao.savedMessageIds();
+    if (ids.isEmpty) {
+      return const <BookmarkItem>[];
+    }
+    final List<drift_db.Message> rows = await db.messageDao.getMessagesByIds(
+      ids,
+    );
+    final List<BookmarkItem> items = <BookmarkItem>[];
+    for (final drift_db.Message row in rows) {
+      if (row.deliveryState != MessageDeliveryState.mesh.index) {
+        continue;
+      }
+      final Message message = Message.fromRow(row);
+      final channel = await db.channelDao.getChannelById(message.channelId);
+      final String? guildId = channel?.guildId;
+      items.add(
+        localBookmarkItemFromMessage(
+          message,
+          guildId: guildId == null || guildId.isEmpty ? null : guildId,
+          channelName: channel?.name,
+          channelType: channel?.typeWire,
+        ),
+      );
+    }
+    return items;
+  }
+
+  Future<void> addLocalMessage(Message message) async {
+    final db = ref.read(fluxerDatabaseProvider);
+    final channel = await db.channelDao.getChannelById(message.channelId);
+    final String? guildId = channel?.guildId;
+    final BookmarkItem item = localBookmarkItemFromMessage(
+      message,
+      guildId: guildId == null || guildId.isEmpty ? null : guildId,
+      channelName: channel?.name,
+      channelType: channel?.typeWire,
+    );
+    if (ref.mounted) {
+      upsert(item);
+    }
+  }
+
   Future<void> load() async {
     final int generation = ++_listGeneration;
     _removedWhileLoading.clear();
@@ -73,12 +119,26 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
       status: BookmarksListStatus.loading,
       loadingMore: false,
     );
+    final List<BookmarkItem> local = await _localBookmarks();
+    if (!ref.mounted || generation != _listGeneration) {
+      return;
+    }
     try {
       final sdk.AnyFavoriteItemListResponseSavedMessageItemListResponse page =
           await _requestPage(null);
-      _pageLoaded(generation, page, append: false);
+      _pageLoaded(generation, page, append: false, local: local);
     } on Object catch (error, stackTrace) {
       talker.error('[Bookmarks] Failed to load', error, stackTrace);
+      if (local.isNotEmpty) {
+        if (ref.mounted && generation == _listGeneration) {
+          state = state.copyWith(
+            items: _mergeNewestFirst(_addedWhileLoading, local),
+            status: BookmarksListStatus.loaded,
+            loadingMore: false,
+          );
+        }
+        return;
+      }
       _pageFailed(generation, append: false);
     }
   }
@@ -111,6 +171,7 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
     int generation,
     sdk.AnyFavoriteItemListResponseSavedMessageItemListResponse page, {
     required bool append,
+    List<BookmarkItem> local = const <BookmarkItem>[],
   }) {
     if (!ref.mounted || generation != _listGeneration) {
       return;
@@ -121,7 +182,10 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
     ];
     final List<BookmarkItem> items = append
         ? _mergeNewestFirst(state.items, fresh)
-        : _mergeNewestFirst(_addedWhileLoading, fresh);
+        : _mergeNewestFirst(<BookmarkItem>[
+            ..._addedWhileLoading,
+            ...local,
+          ], fresh);
     _removedWhileLoading.clear();
     _addedWhileLoading = <BookmarkItem>[];
     state = state.copyWith(
@@ -217,13 +281,21 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
 
   Future<void> remove(BookmarkItem item) async {
     final sdk.FavoritesApi api = _api;
-    final SavedMessageDao saved = ref
-        .read(fluxerDatabaseProvider)
-        .savedMessageDao;
+    final drift_db.FluxerDatabase db = ref.read(fluxerDatabaseProvider);
+    final SavedMessageDao saved = db.savedMessageDao;
+    final List<drift_db.Message> rows = await db.messageDao.getMessagesByIds(
+      <String>[item.source.messageId],
+    );
+    final bool localMesh = rows.any(
+      (drift_db.Message row) =>
+          row.deliveryState == MessageDeliveryState.mesh.index,
+    );
     removeIds(<String>[item.id]);
     try {
       await saved.removeSavedMessage(item.source.messageId);
-      await api.unfavoriteItem(itemId: item.id);
+      if (!localMesh) {
+        await api.unfavoriteItem(itemId: item.id);
+      }
     } on Object {
       await saved.addSavedMessage(item.source.messageId);
       if (ref.mounted) {
@@ -231,6 +303,29 @@ class BookmarkItemsNotifier extends Notifier<BookmarksState> {
       }
       rethrow;
     }
+  }
+
+  BookmarkItem? findByMessageId(String messageId) {
+    for (final BookmarkItem item in state.items) {
+      if (item.source.messageId == messageId) {
+        return item;
+      }
+    }
+    for (final BookmarkItem item in state.results ?? const <BookmarkItem>[]) {
+      if (item.source.messageId == messageId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  void removeByMessageId(String messageId) {
+    removeIds(<String>[
+      for (final BookmarkItem item in state.items)
+        if (item.source.messageId == messageId) item.id,
+      for (final BookmarkItem item in state.results ?? const <BookmarkItem>[])
+        if (item.source.messageId == messageId) item.id,
+    ]);
   }
 
   Future<void> rename(BookmarkItem item, String name) async {

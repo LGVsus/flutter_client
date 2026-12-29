@@ -6,6 +6,8 @@ import 'package:fluxer_app/core/database/daos/saved_message_dao.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/bookmarks/data/saved_messages_repository.dart';
+import 'package:fluxer_app/features/bookmarks/domain/bookmark_item.dart';
+import 'package:fluxer_app/features/bookmarks/providers/bookmark_items_provider.dart';
 import 'package:fluxer_app/features/bookmarks/providers/saved_messages_provider.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/favorites/providers/rollout_provider.dart';
@@ -25,7 +27,11 @@ Future<void> toggleSavedMessageBookmark({
   final SavedMessagesRepository repository = ref.read(
     savedMessagesRepositoryProvider,
   );
+  final Message? localMeshMessage = await repository.localMeshMessage(
+    messageId,
+  );
   if (ref.read(favoritesEnabledProvider) &&
+      localMeshMessage == null &&
       (_savedStateIsStale(messageId) ||
           _savedStateRefreshes.containsKey(messageId))) {
     await refreshSavedState(ref, channelId: channelId, messageId: messageId);
@@ -37,8 +43,29 @@ Future<void> toggleSavedMessageBookmark({
     await unsaveMessageBookmark(ref: ref, l10n: l10n, messageId: messageId);
     return;
   }
+  if (localMeshMessage != null) {
+    await repository.saveLocalMeshMessage(messageId);
+    ref
+        .read(savedMessagesProvider.notifier)
+        .handleSavedCreate(localMeshMessage);
+    if (ref.read(favoritesEnabledProvider)) {
+      await ref
+          .read(bookmarkItemsProvider.notifier)
+          .addLocalMessage(localMeshMessage);
+    }
+    _showBookmarkToast(ref, l10n, added: true);
+    return;
+  }
   try {
-    await repository.saveMessage(channelId: channelId, messageId: messageId);
+    if (ref.read(favoritesEnabledProvider)) {
+      final BookmarkItem item = await repository.saveFavoriteMessage(
+        channelId: channelId,
+        messageId: messageId,
+      );
+      ref.read(bookmarkItemsProvider.notifier).upsert(item);
+    } else {
+      await repository.saveMessage(channelId: channelId, messageId: messageId);
+    }
   } on Object catch (error) {
     await _showBookmarkError(ref, error);
     return;
@@ -51,9 +78,33 @@ Future<void> unsaveMessageBookmark({
   required FluxerLocalizations l10n,
   required String messageId,
 }) async {
+  final SavedMessagesRepository repository = ref.read(
+    savedMessagesRepositoryProvider,
+  );
+  final Message? localMeshMessage = await repository.localMeshMessage(
+    messageId,
+  );
   ref.read(savedMessagesProvider.notifier).handleMessageDelete(messageId);
+  if (localMeshMessage != null) {
+    await repository.unsaveLocalMeshMessage(messageId);
+    ref.read(bookmarkItemsProvider.notifier).removeByMessageId(messageId);
+    _showBookmarkToast(ref, l10n, added: false);
+    return;
+  }
   try {
-    await ref.read(savedMessagesRepositoryProvider).unsaveMessage(messageId);
+    if (ref.read(favoritesEnabledProvider)) {
+      final bookmarkItems = ref.read(bookmarkItemsProvider.notifier);
+      await bookmarkItems.ensureLoaded();
+      final BookmarkItem? item = bookmarkItems.findByMessageId(messageId);
+      if (item != null) {
+        await bookmarkItems.remove(item);
+      } else {
+        await repository.unsaveMessage(messageId);
+        bookmarkItems.removeByMessageId(messageId);
+      }
+    } else {
+      await repository.unsaveMessage(messageId);
+    }
   } on Object catch (error) {
     await _showBookmarkError(ref, error);
     return;

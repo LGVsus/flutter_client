@@ -339,6 +339,14 @@ class MessageDao extends DatabaseAccessor<FluxerDatabase>
     messages,
   )..where((_) => _matchesKey(channelId, id))).getSingleOrNull();
 
+  Future<List<Message>> getMessagesByIds(Iterable<String> ids) {
+    final List<String> values = ids.toSet().toList(growable: false);
+    if (values.isEmpty) {
+      return Future<List<Message>>.value(const <Message>[]);
+    }
+    return (select(messages)..where((m) => m.id.isIn(values))).get();
+  }
+
   Future<List<Message>> getMessagesByKeys(Iterable<MessageKey> keys) async {
     final List<Message> rows = <Message>[];
     for (final List<MessageKey> chunk in _chunked(keys.toList())) {

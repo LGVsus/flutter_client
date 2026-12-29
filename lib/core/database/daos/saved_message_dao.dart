@@ -24,6 +24,11 @@ class SavedMessageDao extends DatabaseAccessor<FluxerDatabase>
     return row != null;
   }
 
+  Future<List<String>> savedMessageIds() async {
+    final rows = await select(savedMessages).get();
+    return <String>[for (final row in rows) row.messageId];
+  }
+
   Future<void> addSavedMessage(String messageId) => into(
     savedMessages,
   ).insertOnConflictUpdate(SavedMessagesCompanion.insert(messageId: messageId));

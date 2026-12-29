@@ -886,9 +886,12 @@ class MeshChatAttachmentStore implements MeshContentStore {
       if (entity is! Directory || !isMeshContentKey(p.basename(entity.path))) {
         continue;
       }
+      final File descriptorFile = File(p.join(entity.path, 'descriptor.json'));
       final MeshChatAttachmentDescriptor descriptor;
       try {
-        descriptor = await _readDescriptor(entity);
+        descriptor = MeshChatAttachmentDescriptor.decode(
+          await descriptorFile.readAsString(),
+        );
       } on Object {
         continue;
       }

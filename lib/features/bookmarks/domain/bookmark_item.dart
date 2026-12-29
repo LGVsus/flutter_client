@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_dart/export.dart' as sdk;
 
 typedef BookmarkItem = sdk.SavedMessageItemResponse;
@@ -120,4 +121,97 @@ BookmarkItem bookmarkWithoutLiveParts(BookmarkItem item) {
     };
   }
   return bookmarkFromJson(json);
+}
+
+BookmarkItem localBookmarkItemFromMessage(
+  Message message, {
+  String? guildId,
+  String? channelName,
+  int? channelType,
+}) {
+  final DateTime savedAt = DateTime.now().toUtc();
+  final bool isGuild = guildId != null && guildId.isNotEmpty;
+  return bookmarkFromJson(<String, Object?>{
+    'id': message.id,
+    'kind': 'message',
+    'name': null,
+    'tags': <String>[],
+    'saved_at': savedAt.toIso8601String(),
+    'snapshot_at': savedAt.toIso8601String(),
+    'snapshot': 'full',
+    'snapshot_source': 'save',
+    'source': <String, Object?>{
+      'type': 'message',
+      'guild_id': isGuild ? guildId : null,
+      'channel_id': message.channelId,
+      'message_id': message.id,
+    },
+    'available': true,
+    'edited_since_saved': false,
+    'content_hidden': false,
+    'message': <String, Object?>{
+      'id': message.id,
+      'channel_id': message.channelId,
+      'author': <String, Object?>{
+        'id': message.authorId,
+        'username': message.authorName,
+        'discriminator': '0',
+        'global_name': null,
+        'avatar': message.authorAvatar,
+        'avatar_color': message.authorAvatarColor,
+        'flags': message.authorPublicFlags,
+        'bot': message.authorIsBot,
+        'system': message.authorIsSystem,
+      },
+      'type': message.type,
+      'flags': message.flags,
+      'content': message.content,
+      'timestamp': message.timestamp.toUtc().toIso8601String(),
+      if (message.editedTimestamp != null)
+        'edited_timestamp': message.editedTimestamp!.toUtc().toIso8601String(),
+      'pinned': message.isPinned,
+      'mention_everyone': message.mentionEveryone,
+      'tts': message.tts,
+      'mentions': const <Object?>[],
+      'mention_roles': message.mentionRoles,
+      'attachments': <Map<String, Object?>>[
+        for (final Attachment attachment in message.attachments)
+          <String, Object?>{
+            'id': attachment.id,
+            'filename': attachment.filename,
+            'title': attachment.title,
+            'description': attachment.description,
+            'size': attachment.size ?? 0,
+            'width': attachment.width,
+            'height': attachment.height,
+            'content_type': attachment.contentType,
+            'url': attachment.url,
+            'proxy_url': attachment.proxyUrl,
+            'placeholder': attachment.placeholder,
+            'flags': attachment.flags,
+            'nsfw': attachment.nsfw,
+            'expired': attachment.expired,
+            'expires_at': attachment.expiresAt?.toUtc().toIso8601String(),
+            'duration': attachment.duration,
+            'waveform': attachment.waveform,
+            'content_hash': attachment.contentHash,
+          },
+      ],
+      'embeds': const <Object?>[],
+      'poll_question': message.poll?.question,
+    },
+    'origin': <String, Object?>{
+      'kind': isGuild ? 'guild' : 'dm',
+      'guild': isGuild
+          ? <String, Object?>{'id': guildId, 'name': '', 'icon': null}
+          : null,
+      'channel': <String, Object?>{
+        'id': message.channelId,
+        'name': channelName,
+        'type': channelType ?? (isGuild ? 0 : 1),
+      },
+      'thread_parent': null,
+      'recipients': null,
+    },
+  });
 }
