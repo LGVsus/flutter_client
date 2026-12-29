@@ -155,6 +155,33 @@ void main() {
       expect(Uri.parse(actual).queryParameters['format'], 'webp');
     });
 
+    test('falls back to url when proxyUrl is empty or blank', () {
+      for (final String? proxyUrl in <String?>[null, '', '   ']) {
+        final String actual = buildHdrAwareDisplayImageUrl(
+          url: ' $original ',
+          proxyUrl: proxyUrl,
+          mode: HdrDisplayMode.full,
+          contentType: 'image/jpeg',
+        );
+        expect(actual, original);
+      }
+    });
+
+    test('applies resize parameters even when format stays unchanged', () {
+      final String actual = buildHdrAwareDisplayImageUrl(
+        url: original,
+        proxyUrl: proxy,
+        mode: HdrDisplayMode.full,
+        contentType: 'image/jpeg',
+        width: 800,
+        height: 600,
+      );
+      final Uri uri = Uri.parse(actual);
+      expect(uri.queryParameters['width'], '800');
+      expect(uri.queryParameters['height'], '600');
+      expect(uri.queryParameters['format'], isNull);
+    });
+
     test('asks for an animated webp when a jpeg xl is animated', () {
       final String actual = buildHdrAwareDisplayImageUrl(
         url: 'https://cdn.example.com/attachments/1/spin.jxl',

@@ -115,9 +115,6 @@ class AttachmentImage extends ConsumerWidget {
               proxyUrl: attachment.proxyUrl,
             ),
             fallbackFilename: attachment.filename,
-            onDownloaded: gallery.isEmpty
-                ? null
-                : () => _openGallery(context, gallery),
             downloadedChildBuilder: (BuildContext context, String? localPath) =>
                 _buildImageFrame(
                   context,
@@ -149,6 +146,10 @@ class AttachmentImage extends ConsumerWidget {
     required String effectiveUrl,
     required String? localPath,
   }) {
+    final bool hasLocalPath = localPath != null && localPath.isNotEmpty;
+    final bool canOpen =
+        gallery.isNotEmpty &&
+        (attachmentHasLoadableUrl(attachment) || hasLocalPath);
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 3),
       child: MediaAltText(
@@ -174,16 +175,20 @@ class AttachmentImage extends ConsumerWidget {
               child: Stack(
                 children: [
                   Semantics(
-                    button: gallery.isNotEmpty,
+                    button: canOpen,
                     image: true,
                     label: showGifIndicator && animate
                         ? '${_semanticLabel(context)}, ${FluxerLocalizations.of(context).savedMediaGifBadge}'
                         : _semanticLabel(context),
                     child: MessageDoubleTapExempt(
                       child: FluxerGestureDetector(
-                        onTap: gallery.isEmpty
-                            ? null
-                            : () => _openGallery(context, gallery),
+                        onTap: canOpen
+                            ? () => _openGallery(
+                                context,
+                                gallery,
+                                localPath: localPath,
+                              )
+                            : null,
                         child: SizedBox.expand(
                           child: _buildImageVisual(
                             context,
@@ -241,11 +246,20 @@ class AttachmentImage extends ConsumerWidget {
     required Size displaySize,
     required String? localPath,
   }) {
+    final ({int? width, int? height}) cache = coverDecodeCacheSize(
+      cellWidth: displaySize.width,
+      cellHeight: displaySize.height,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      sourceWidth: attachment.width,
+      sourceHeight: attachment.height,
+    );
     if (localPath != null && localPath.isNotEmpty) {
       return Image.file(
         File(localPath),
         fit: BoxFit.cover,
         gaplessPlayback: true,
+        cacheWidth: cache.width,
+        cacheHeight: cache.height,
         errorBuilder: (
           BuildContext context,
           Object error,
@@ -269,6 +283,8 @@ class AttachmentImage extends ConsumerWidget {
         url: effectiveUrl,
         mode: hdrDisplayMode,
         contentType: attachment.contentType,
+        width: cache.width,
+        height: cache.height,
       ),
       filename: attachment.filename,
       contentType: attachment.contentType,
@@ -277,11 +293,21 @@ class AttachmentImage extends ConsumerWidget {
     );
   }
 
-  void _openGallery(BuildContext context, List<Attachment> gallery) {
+  void _openGallery(
+    BuildContext context,
+    List<Attachment> gallery, {
+    String? localPath,
+  }) {
     unawaited(
       showAttachmentMediaViewer(
         context,
-        items: gallery.map(AttachmentMediaViewerItem.fromAttachment).toList(),
+        items: [
+          for (final Attachment item in gallery)
+            AttachmentMediaViewerItem.fromAttachment(
+              item,
+              localPath: item.id == attachment.id ? localPath : null,
+            ),
+        ],
         initialIndex: imageGalleryIndex.clamp(0, gallery.length - 1),
         channelId: channelId,
         onForward: (channelId != null && messageId != null)
@@ -331,13 +357,10 @@ class AttachmentImage extends ConsumerWidget {
   }
 
   List<Attachment> _buildGallery() {
-    if (!attachmentHasLoadableUrl(attachment) && mesh != null) {
-      return const <Attachment>[];
-    }
     if (imageGallery != null && imageGallery!.isNotEmpty) {
       return imageGallery!;
     }
-    if (!attachmentHasLoadableUrl(attachment)) {
+    if (!attachmentHasLoadableUrl(attachment) && mesh == null) {
       return const <Attachment>[];
     }
     return <Attachment>[attachment];

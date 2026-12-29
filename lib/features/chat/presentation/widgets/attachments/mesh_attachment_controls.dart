@@ -635,3 +635,123 @@ class _MeshImageDownloadOverlayState
     );
   }
 }
+
+typedef MeshLocalVideoPathWidgetBuilder = Widget Function(
+  BuildContext context,
+  String? localPath,
+);
+
+class MeshLocalVideoPathBuilder extends ConsumerStatefulWidget {
+  const MeshLocalVideoPathBuilder({
+    required this.mesh,
+    required this.builder,
+    super.key,
+  });
+
+  final MeshChatDownloadLocator? mesh;
+  final MeshLocalVideoPathWidgetBuilder builder;
+
+  @override
+  ConsumerState<MeshLocalVideoPathBuilder> createState() =>
+      _MeshLocalVideoPathBuilderState();
+}
+
+class _MeshLocalVideoPathBuilderState
+    extends ConsumerState<MeshLocalVideoPathBuilder> {
+  MeshChatAttachmentState? _state;
+  MeshRuntime? _runtime;
+  bool _lastContentPlaneReady = false;
+  int _refreshToken = 0;
+
+  bool get _enabled =>
+      widget.mesh != null && isFluxerMeshSupported && MeshConfig.isConfigured;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_enabled) {
+      return;
+    }
+    final MeshRuntime runtime = ref.read(meshRuntimeProvider);
+    _runtime = runtime;
+    _lastContentPlaneReady = runtime.contentPlaneReady;
+    runtime.chatAttachmentStateRevision.addListener(_onRuntimeChanged);
+    runtime.status.addListener(_onRuntimeStatusChanged);
+    if (runtime.contentPlaneReady) {
+      unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MeshLocalVideoPathBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mesh?.channelId != widget.mesh?.channelId ||
+        oldWidget.mesh?.messageId != widget.mesh?.messageId ||
+        oldWidget.mesh?.attachmentId != widget.mesh?.attachmentId) {
+      _state = null;
+      if (_enabled) {
+        unawaited(_refresh());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _runtime?.chatAttachmentStateRevision.removeListener(_onRuntimeChanged);
+    _runtime?.status.removeListener(_onRuntimeStatusChanged);
+    super.dispose();
+  }
+
+  void _onRuntimeChanged() {
+    if (mounted) {
+      unawaited(_refresh());
+    }
+  }
+
+  void _onRuntimeStatusChanged() {
+    final MeshRuntime? runtime = _runtime;
+    if (runtime == null) {
+      return;
+    }
+    final bool ready = runtime.contentPlaneReady;
+    if (ready != _lastContentPlaneReady) {
+      _lastContentPlaneReady = ready;
+      if (mounted) {
+        unawaited(_refresh());
+      }
+    }
+  }
+
+  Future<void> _refresh() async {
+    final MeshChatDownloadLocator? mesh = widget.mesh;
+    if (!_enabled || mesh == null) {
+      return;
+    }
+    final int token = ++_refreshToken;
+    try {
+      final MeshChatAttachmentState state = await ref
+          .read(meshRuntimeProvider)
+          .chatAttachmentState(
+            channelId: mesh.channelId,
+            messageId: mesh.messageId,
+            attachmentId: mesh.attachmentId,
+            includeRemoteSeeders: false,
+          );
+      if (!mounted || token != _refreshToken) {
+        return;
+      }
+      setState(() => _state = state);
+    } on Object {
+      if (!mounted || token != _refreshToken || _state != null) {
+        return;
+      }
+      setState(() => _state = const MeshChatAttachmentState());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String localPath = _state?.localPath?.trim() ?? '';
+    return widget.builder(context, localPath.isEmpty ? null : localPath);
+  }
+}

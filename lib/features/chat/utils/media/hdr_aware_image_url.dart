@@ -52,22 +52,38 @@ String buildHdrAwareImageUrl({
   required HdrDisplayMode mode,
   String? contentType,
   bool animated = false,
+  int? width,
+  int? height,
 }) {
   if (url.isEmpty) {
     return url;
   }
-  return switch (hdrImageProxyFormatAction(
+  final HdrImageProxyFormatAction action = hdrImageProxyFormatAction(
     mode: mode,
     contentType: contentType,
     url: url,
-  )) {
+  );
+  final bool canResize =
+      !isSvgImageMedia(url: url, contentType: contentType) &&
+      (width != null || height != null);
+  return switch (action) {
     HdrImageProxyFormatAction.setWebp => buildMediaProxyUrl(
       url,
       format: 'webp',
+      width: canResize ? width : null,
+      height: canResize ? height : null,
       animated: animated ? true : null,
     ),
-    HdrImageProxyFormatAction.stripFormat => stripMediaProxyFormat(url),
-    HdrImageProxyFormatAction.unchanged => url,
+    HdrImageProxyFormatAction.stripFormat =>
+      canResize
+          ? buildMediaProxyUrl(
+              stripMediaProxyFormat(url),
+              width: width,
+              height: height,
+            )
+          : stripMediaProxyFormat(url),
+    HdrImageProxyFormatAction.unchanged =>
+      canResize ? buildMediaProxyUrl(url, width: width, height: height) : url,
   };
 }
 
@@ -81,12 +97,21 @@ String buildHdrAwareDisplayImageUrl({
   String? proxyUrl,
   String? contentType,
   bool animated = false,
+  int? width,
+  int? height,
 }) {
-  final String source = mediaProxyUrlIsAnimated(url) ? url : (proxyUrl ?? url);
+  final String trimmedUrl = url.trim();
+  final String trimmedProxy = proxyUrl?.trim() ?? '';
+  final String source =
+      mediaProxyUrlIsAnimated(trimmedUrl) || trimmedProxy.isEmpty
+      ? trimmedUrl
+      : trimmedProxy;
   return buildHdrAwareImageUrl(
     url: source,
     mode: mode,
     contentType: contentType,
     animated: animated,
+    width: width,
+    height: height,
   );
 }

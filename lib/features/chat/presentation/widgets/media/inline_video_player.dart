@@ -7,6 +7,7 @@ import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/accessibility/providers/screen_reader_active_provider.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
 import 'package:fluxer_app/features/chat/domain/video_source.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/media/local_video_thumbnail.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/mobile_fullscreen_video.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/network_image.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/thumb_hash_placeholder.dart';
@@ -43,6 +44,7 @@ class ChatInlineVideoPlayer extends ConsumerStatefulWidget {
     this.applyMaxHeight = true,
     this.semanticLabel,
     this.preparePlaybackUrl,
+    this.localThumbnailPath,
     super.key,
   });
 
@@ -53,6 +55,7 @@ class ChatInlineVideoPlayer extends ConsumerStatefulWidget {
   final bool applyMaxHeight;
   final String? semanticLabel;
   final Future<String?> Function()? preparePlaybackUrl;
+  final String? localThumbnailPath;
 
   @override
   ConsumerState<ChatInlineVideoPlayer> createState() =>
@@ -604,6 +607,28 @@ class _ChatInlineVideoPlayerState extends ConsumerState<ChatInlineVideoPlayer> {
         ),
       ),
     );
+    final String localPath = widget.localThumbnailPath?.trim() ?? '';
+    if (localPath.isNotEmpty) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final double dpr = MediaQuery.devicePixelRatioOf(context);
+          final cache = coverDecodeCacheSize(
+            cellWidth: constraints.maxWidth,
+            cellHeight: constraints.maxHeight,
+            devicePixelRatio: dpr,
+            sourceWidth: source.width,
+            sourceHeight: source.height,
+          );
+          return LocalVideoThumbnail(
+            path: localPath,
+            fit: BoxFit.cover,
+            cacheWidth: cache.width,
+            cacheHeight: cache.height,
+            placeholder: base,
+          );
+        },
+      );
+    }
     if (posterUrl == null) {
       return base;
     }

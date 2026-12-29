@@ -129,7 +129,7 @@ class AttachmentMediaViewerShell extends ConsumerStatefulWidget {
 class _AttachmentMediaViewerShellState
     extends ConsumerState<AttachmentMediaViewerShell> {
   static const double _desktopZoomScale = 2.5;
-  static const double _pageDecodeScreenFactor = 2;
+  static const double _pageDecodeScreenFactor = 1;
   static const double _kCompactNavHeight = 48;
   static const double _kCompactNavBottomPadding = 8;
   static const double _kNavButtonInset = 6;
@@ -1109,13 +1109,15 @@ class _AttachmentMediaViewerShellState
                 child: ExcludeSemantics(
                   child: ColoredBox(
                     color: Colors.black.withValues(alpha: backdropOpacity),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: backdropBlur,
-                        sigmaY: backdropBlur,
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
+                    child: useTouchGestures
+                        ? const SizedBox.expand()
+                        : BackdropFilter(
+                            filter: ImageFilter.blur(
+                              sigmaX: backdropBlur,
+                              sigmaY: backdropBlur,
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
                   ),
                 ),
               ),
@@ -1262,14 +1264,8 @@ class _AttachmentMediaViewerShellState
         child: video,
       );
     } else {
-      final String imageUrl = buildHdrAwareDisplayImageUrl(
-        url: item.url,
-        proxyUrl: item.proxyUrl,
-        mode: hdrDisplayMode,
-        contentType: item.contentType,
-        animated: item.animated,
-      );
       const Widget errorPlaceholder = MediaLoadErrorPlaceholder();
+      final bool isPortrait = (item.height ?? 0) > (item.width ?? 0);
       final int? decodeCap = item.mayBeAnimated
           ? null
           : _pageDecodeCap ??=
@@ -1277,12 +1273,28 @@ class _AttachmentMediaViewerShellState
                         MediaQuery.devicePixelRatioOf(context) *
                         _pageDecodeScreenFactor)
                     .ceil();
-      final bool isPortrait = (item.height ?? 0) > (item.width ?? 0);
+      final int? imageWidth = isPortrait ? null : decodeCap;
+      final int? imageHeight = isPortrait ? decodeCap : null;
+      final String imageUrl = buildHdrAwareDisplayImageUrl(
+        url: item.url,
+        proxyUrl: item.proxyUrl,
+        mode: hdrDisplayMode,
+        contentType: item.contentType,
+        animated: item.animated,
+        width: item.mayBeAnimated ? null : imageWidth,
+        height: item.mayBeAnimated ? null : imageHeight,
+      );
       final String? localPath = item.localPath;
+      final Widget loadingPlaceholder = MediaThumbHashPlaceholder(
+        thumbHash: item.thumbHash,
+        fallback: const SizedBox.expand(),
+      );
       final Widget image = localPath != null
           ? Image.file(
               File(localPath),
               fit: BoxFit.contain,
+              cacheWidth: imageWidth,
+              cacheHeight: imageHeight,
               errorBuilder: (_, _, _) => errorPlaceholder,
             )
           : imageUrl.isEmpty
@@ -1292,8 +1304,9 @@ class _AttachmentMediaViewerShellState
                 imageUrl: imageUrl,
                 filename: item.filename,
                 contentType: item.contentType,
-                memCacheWidth: isPortrait ? null : decodeCap,
-                memCacheHeight: isPortrait ? decodeCap : null,
+                memCacheWidth: imageWidth,
+                memCacheHeight: imageHeight,
+                placeholder: loadingPlaceholder,
                 errorPlaceholder: errorPlaceholder,
               ),
             );

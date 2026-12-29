@@ -296,8 +296,11 @@ class AttachmentMediaGrid extends ConsumerWidget {
       dimensionSize,
     );
     final MeshChatDownloadLocator? mesh = _meshFor(attachment);
+    final bool hasLocalPath = localPath != null && localPath.isNotEmpty;
     final bool canOpen =
-        attachmentHasLoadableUrl(attachment) || (mesh != null && isVideo);
+        attachmentHasLoadableUrl(attachment) ||
+        hasLocalPath ||
+        (mesh != null && isVideo);
     final String displayUrl = isVideo
         ? (ChatVideoSource.fromAttachment(attachment, dimensions).posterUrl ??
               '')
@@ -322,6 +325,44 @@ class AttachmentMediaGrid extends ConsumerWidget {
         ),
       ),
     );
+    final Widget rawVideoPoster = hasLocalPath
+        ? LocalVideoThumbnail(
+            path: localPath,
+            fit: BoxFit.cover,
+            cacheWidth: cache.width,
+            cacheHeight: cache.height,
+            placeholder: videoFallback,
+          )
+        : displayUrl.isEmpty
+        ? videoFallback
+        : ChatNetworkImage(
+            imageUrl: displayUrl,
+            filename: attachment.filename,
+            memCacheWidth: cache.width,
+            memCacheHeight: cache.height,
+            fit: BoxFit.cover,
+            placeholder: videoFallback,
+            errorPlaceholder: videoFallback,
+          );
+    final Widget videoTile = mesh == null
+        ? rawVideoPoster
+        : MeshLocalVideoPathBuilder(
+            mesh: mesh,
+            builder: (BuildContext context, String? localVideoPath) {
+              if (hasLocalPath ||
+                  localVideoPath == null ||
+                  localVideoPath.isEmpty) {
+                return rawVideoPoster;
+              }
+              return LocalVideoThumbnail(
+                path: localVideoPath,
+                fit: BoxFit.cover,
+                cacheWidth: cache.width,
+                cacheHeight: cache.height,
+                placeholder: videoFallback,
+              );
+            },
+          );
     final Widget tile = ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: MediaHoverActions(
@@ -359,13 +400,17 @@ class AttachmentMediaGrid extends ConsumerWidget {
                 button: canOpen,
                 label: _tileSemanticLabel(context, attachment),
                 onTap: canOpen
-                    ? () => unawaited(_openMedia(context, attachment))
+                    ? () => unawaited(
+                        _openMedia(context, attachment, localPath: localPath),
+                      )
                     : null,
                 excludeSemantics: true,
                 child: FluxerGestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: canOpen
-                      ? () => unawaited(_openMedia(context, attachment))
+                      ? () => unawaited(
+                          _openMedia(context, attachment, localPath: localPath),
+                        )
                       : null,
                   child: MediaAltText(
                     altText: attachment.description,
@@ -373,17 +418,9 @@ class AttachmentMediaGrid extends ConsumerWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: <Widget>[
-                        if (isVideo &&
-                            localPath != null &&
-                            localPath.isNotEmpty)
-                          LocalVideoThumbnail(
-                            path: localPath,
-                            fit: BoxFit.cover,
-                            cacheWidth: cache.width,
-                            cacheHeight: cache.height,
-                            placeholder: videoFallback,
-                          )
-                        else if (localPath != null && localPath.isNotEmpty)
+                        if (isVideo)
+                          videoTile
+                        else if (hasLocalPath)
                           Image.file(
                             File(localPath),
                             fit: BoxFit.cover,
@@ -397,27 +434,19 @@ class AttachmentMediaGrid extends ConsumerWidget {
                             ) => const MediaLoadErrorPlaceholder(),
                           )
                         else if (displayUrl.isEmpty)
-                          isVideo
-                              ? videoFallback
-                              : const MediaLoadErrorPlaceholder()
+                          const MediaLoadErrorPlaceholder()
                         else
                           ChatNetworkImage(
                             imageUrl: displayUrl,
                             filename: attachment.filename,
-                            contentType: isVideo
-                                ? null
-                                : attachment.contentType,
+                            contentType: attachment.contentType,
                             memCacheWidth: cache.width,
                             memCacheHeight: cache.height,
                             fit: BoxFit.cover,
-                            placeholder: isVideo
-                                ? videoFallback
-                                : MediaThumbHashPlaceholder(
-                                    thumbHash: attachment.placeholder,
-                                  ),
-                            errorPlaceholder: isVideo
-                                ? videoFallback
-                                : const MediaLoadErrorPlaceholder(),
+                            placeholder: MediaThumbHashPlaceholder(
+                              thumbHash: attachment.placeholder,
+                            ),
+                            errorPlaceholder: const MediaLoadErrorPlaceholder(),
                           ),
                         if (isVideo) const VideoPlayButtonOverlay(),
                       ],
@@ -487,7 +516,11 @@ class AttachmentMediaGrid extends ConsumerWidget {
         : l10n.mediaA11yGridImage(name, position, total);
   }
 
-  Future<void> _openMedia(BuildContext context, Attachment attachment) async {
+  Future<void> _openMedia(
+    BuildContext context,
+    Attachment attachment, {
+    String? localPath,
+  }) async {
     final List<Attachment> viewerAttachments = attachments
         .where((Attachment item) => item.isImage || item.isVideo)
         .toList();
@@ -509,6 +542,7 @@ class AttachmentMediaGrid extends ConsumerWidget {
               posterUrl: item.isVideo
                   ? ChatVideoSource.fromAttachment(item, dimensions).posterUrl
                   : null,
+              localPath: item.id == attachment.id ? localPath : null,
             ),
         ],
         initialIndex: initialIndex < 0 ? 0 : initialIndex,

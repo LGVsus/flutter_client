@@ -1,6 +1,7 @@
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/attachments/mesh_attachment_controls.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/alt_text.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/hover_actions/hover_actions.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/inline_video_player.dart';
@@ -49,17 +50,34 @@ class AttachmentVideo extends StatelessWidget {
     );
   }
 
+  Widget _buildPlayer(BuildContext context, {String? localThumbnailPath}) {
+    final bool usesMeshPlayback =
+        mesh != null && !attachmentHasLoadableUrl(attachment);
+    final ChatFullscreenVideoLaunchContext launchContext =
+        ChatFullscreenVideoLaunchContext.fromAttachment(
+          attachment: attachment,
+          layoutDimensions: mediaDimensionsForSize(dimensionSize),
+          actionScope: videoActionScope,
+        );
+    return ChatInlineVideoPlayer(
+      semanticLabel:
+          resolvedMediaAltText(attachment.description) ?? attachment.filename,
+      source: launchContext.source,
+      launchContext: launchContext,
+      dimensionSize: dimensionSize,
+      controlsBuilder: controlsBuilder,
+      localThumbnailPath: localThumbnailPath,
+      preparePlaybackUrl: usesMeshPlayback
+          ? () => _preparePlaybackUrl(context)
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final FluxerMediaDimensions dimensions = mediaDimensionsForSize(
       dimensionSize,
     );
-    final ChatFullscreenVideoLaunchContext launchContext =
-        ChatFullscreenVideoLaunchContext.fromAttachment(
-          attachment: attachment,
-          layoutDimensions: dimensions,
-          actionScope: videoActionScope,
-        );
     final bool usesMeshPlayback =
         mesh != null && !attachmentHasLoadableUrl(attachment);
     final Size? displaySize =
@@ -109,18 +127,17 @@ class AttachmentVideo extends StatelessWidget {
                   contentHash: attachment.contentHash,
                   isMatureMedia: attachment.isMatureMedia,
                   favoritesRolloutOnly: true,
-                  child: ChatInlineVideoPlayer(
-                    semanticLabel:
-                        resolvedMediaAltText(attachment.description) ??
-                        attachment.filename,
-                    source: launchContext.source,
-                    launchContext: launchContext,
-                    dimensionSize: dimensionSize,
-                    controlsBuilder: controlsBuilder,
-                    preparePlaybackUrl: usesMeshPlayback
-                        ? () => _preparePlaybackUrl(context)
-                        : null,
-                  ),
+                  child: mesh != null
+                      ? MeshLocalVideoPathBuilder(
+                          mesh: mesh,
+                          builder:
+                              (BuildContext context, String? localVideoPath) =>
+                                  _buildPlayer(
+                                    context,
+                                    localThumbnailPath: localVideoPath,
+                                  ),
+                        )
+                      : _buildPlayer(context),
                 ),
               ),
             ),

@@ -559,15 +559,13 @@ void main() {
       ]);
     });
 
-    testWidgets('viewer page decodes at most twice the screen size', (
-      tester,
-    ) async {
+    testWidgets('viewer page decodes at most the screen size', (tester) async {
       _useLowEndPhoneSurface(tester);
 
       for (final (AttachmentMediaViewerItem item, (int?, int?) expected) in [
-        (_landscapePhoto, (3200, null)),
-        (_portraitPhoto, (null, 3200)),
-        (_unknownSizePhoto, (3200, null)),
+        (_landscapePhoto, (1600, null)),
+        (_portraitPhoto, (null, 1600)),
+        (_unknownSizePhoto, (1600, null)),
       ]) {
         await tester.pumpWidget(
           _touchApp(
@@ -584,6 +582,22 @@ void main() {
           expected,
         ], reason: item.filename);
       }
+    });
+
+    testWidgets('touch viewer skips full-screen backdrop blur', (tester) async {
+      _useLowEndPhoneSurface(tester);
+
+      await tester.pumpWidget(
+        _touchApp(
+          const AttachmentMediaViewerShell(
+            items: [_landscapePhoto],
+            initialIndex: 0,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(BackdropFilter), findsNothing);
     });
 
     testWidgets('animated viewer items keep full-resolution decode', (

@@ -29,6 +29,7 @@ class AttachmentMediaViewerItem {
   factory AttachmentMediaViewerItem.fromAttachment(
     Attachment attachment, {
     String? posterUrl,
+    String? localPath,
   }) {
     return AttachmentMediaViewerItem(
       url: attachment.url,
@@ -49,6 +50,7 @@ class AttachmentMediaViewerItem {
       description: attachment.description,
       animated: attachment.isAnimated,
       thumbHash: attachment.placeholder,
+      localPath: localPath,
       isVideo: attachment.isVideo,
       posterUrl: posterUrl,
     );
