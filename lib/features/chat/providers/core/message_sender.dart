@@ -1255,15 +1255,14 @@ class MessageSender {
   }) async {
     if (!isFluxerMeshSupported ||
         !MeshConfig.isConfigured ||
-        stickerIds.isNotEmpty ||
         favoriteMemeId != null ||
         favoriteItemId != null ||
         tts ||
-        poll != null ||
         !_isMeshSnowflake(channelId) ||
         !_isMeshSnowflake(clientNonce)) {
       return false;
     }
+    final bool allowOfflineQueue = stickerIds.isNotEmpty || poll != null;
     final bool hasAttachments = pendingAttachments.isNotEmpty;
     if (hasAttachments && uploadNotifier == null) {
       return false;
@@ -1338,13 +1337,44 @@ class MessageSender {
           body['reply_mention_author_id'] = replyMentionAuthorId;
         }
       }
+      if (stickerIds.isNotEmpty) {
+        final List<MessageSticker> meshStickers = <MessageSticker>[];
+        for (final String stickerId in stickerIds) {
+          final db.GuildSticker? row = await database.guildStickerDao.getById(
+            stickerId,
+          );
+          meshStickers.add(
+            MessageSticker(
+              id: stickerId,
+              name: row?.name ?? '',
+              animated: row?.animated ?? false,
+            ),
+          );
+        }
+        body['sticker_ids'] = stickerIds;
+        body['stickers'] = <Map<String, dynamic>>[
+          for (final MessageSticker sticker in meshStickers) sticker.toJson(),
+        ];
+      }
+      if (poll != null) {
+        final MessagePoll meshPoll = MessagePoll.fromRequest(
+          poll,
+          createdAt: DateTime.now().toUtc(),
+          moderatorsSeeVotes: ref
+              .read(pollChannelContextProvider(channelId))
+              .moderatorsSeeVotes,
+        );
+        body['poll'] = meshPoll.toJson();
+      }
       final MeshRuntime mesh = ref.read(meshRuntimeProvider);
-      final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
-        channelId: channelId,
-        recipientUserIds: recipientUserIds,
-      );
-      if (!targetStatus.onlineTarget) {
-        return false;
+      if (!allowOfflineQueue) {
+        final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
+          channelId: channelId,
+          recipientUserIds: recipientUserIds,
+        );
+        if (!targetStatus.onlineTarget) {
+          return false;
+        }
       }
       final List<Attachment> meshAttachments = <Attachment>[];
       int attachmentBytes = 0;
@@ -1433,9 +1463,9 @@ class MessageSender {
         kind: 'message',
         messageId: clientNonce,
         attachmentBytes: attachmentBytes,
-        queueIfUnavailable: false,
+        queueIfUnavailable: allowOfflineQueue,
       );
-      if (sent == null) {
+      if (sent == null && !allowOfflineQueue) {
         await _discardMeshAttachmentSeeds(
           mesh,
           channelId: channelId,
@@ -1495,13 +1525,15 @@ class MessageSender {
         mentionRoles: parsedOutgoingMentions.roleIds.isEmpty
             ? local.mentionRoles
             : parsedOutgoingMentions.roleIds,
-        deliveryState: MessageDeliveryState.mesh,
+        deliveryState: sent == null
+            ? MessageDeliveryState.queued
+            : MessageDeliveryState.mesh,
         sendError: null,
       );
       _ctx.outbox.retrySendOptions.remove(optimisticMessageId);
       recordSentExpressions(
         content: outgoingText,
-        stickerIds: const <String>[],
+        stickerIds: stickerIds,
         favoriteMemeId: null,
       );
       unawaited(
@@ -1562,9 +1594,13 @@ class MessageSender {
       }
       talker.debug(
         '[ChatViewModel] mesh send '
-        'messageId=${sent.messageId} recipients=${recipientUserIds.length} '
+        'messageId=${sent?.messageId ?? clientNonce} '
+        'queued=${sent == null} recipients=${recipientUserIds.length} '
         'attachments=${meshAttachments.length}',
       );
+      if (sent == null) {
+        _showMeshWaitingToast();
+      }
       return true;
     } on Object catch (error, st) {
       talker.error(
@@ -1572,6 +1608,21 @@ class MessageSender {
         error,
         st,
       );
+      if (allowOfflineQueue && error is MeshOfflineQueueException) {
+        _showMeshQueueLimitToast();
+        if (hasAttachments) {
+          handleSendFailure(optimisticMessageId, error);
+          _parkFailedLocalSend(optimisticMessageId, clientNonce);
+        } else {
+          final Message? local = _ctx.outbox.localSends[clientNonce];
+          if (local != null) {
+            _failLocalSend(local, error);
+          } else {
+            _showUnexpectedSendError();
+          }
+        }
+        return true;
+      }
       if (!meshAttemptCompleted) {
         if (seededAttachmentIds.isNotEmpty) {
           await _discardMeshAttachmentSeeds(
@@ -1589,16 +1640,7 @@ class MessageSender {
       if (error is MeshOfflineQueueException &&
           (error.failure == MeshOfflineQueueFailure.quotaExceeded ||
               error.failure == MeshOfflineQueueFailure.channelLimitExceeded)) {
-        final FluxerLocalizations l10n = ref.read(appLocalizationsProvider);
-        ref
-            .read(toastProvider.notifier)
-            .show(
-              FluxerToast(
-                message: l10n.meshOfflineDescription,
-                variant: FluxerToastVariant.warning,
-                duration: const Duration(seconds: 6),
-              ),
-            );
+        _showMeshQueueLimitToast();
       }
       if (hasAttachments) {
         handleSendFailure(optimisticMessageId, error);
@@ -1613,6 +1655,36 @@ class MessageSender {
       }
       return true;
     }
+  }
+
+  void _showMeshWaitingToast() {
+    if (!ref.mounted) {
+      return;
+    }
+    ref
+        .read(toastProvider.notifier)
+        .show(
+          FluxerToast(
+            message: ref.read(appLocalizationsProvider).meshWaitingQueuedToast,
+            variant: FluxerToastVariant.warning,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+  }
+
+  void _showMeshQueueLimitToast() {
+    if (!ref.mounted) {
+      return;
+    }
+    ref
+        .read(toastProvider.notifier)
+        .show(
+          FluxerToast(
+            message: ref.read(appLocalizationsProvider).meshOfflineDescription,
+            variant: FluxerToastVariant.warning,
+            duration: const Duration(seconds: 6),
+          ),
+        );
   }
 
   Future<void> _discardMeshAttachmentSeeds(

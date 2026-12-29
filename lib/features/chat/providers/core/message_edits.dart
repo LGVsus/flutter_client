@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/core/api/dio_error_message.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
@@ -86,10 +87,11 @@ class MessageEdits {
       message.deliveryState == MessageDeliveryState.queued ||
       message.deliveryState == MessageDeliveryState.failed;
 
-  Future<void> _sendMeshMessageMutation({
+  Future<bool> _sendMeshMessageMutation({
     required String channelId,
     required String kind,
     required Map<String, Object?> body,
+    bool notifyIfQueued = false,
   }) async {
     final String? userId = ref.read(currentUserIdProvider);
     if (userId == null || userId.isEmpty) {
@@ -103,16 +105,51 @@ class MessageEdits {
     );
     final MeshRuntime mesh = ref.read(meshRuntimeProvider);
     try {
-      await mesh.sendOrQueueMeshMessage(
+      final MeshInboxSentMessage? sent = await mesh.sendOrQueueMeshMessage(
         channelId: channelId,
         spaceId: 'sp_channel_${channelId.padLeft(16, '0')}',
         recipientUserIds: recipients,
         bodyJson: jsonEncode(body),
         kind: kind,
       );
+      final bool queued = sent == null;
+      if (queued && notifyIfQueued) {
+        _showMeshWaitingToast();
+      }
+      return queued;
     } on StateError catch (error) {
       throw Exception(error.message ?? error.toString());
     }
+  }
+
+  void _showMeshWaitingToast() {
+    if (!ref.mounted) {
+      return;
+    }
+    ref
+        .read(toastProvider.notifier)
+        .show(
+          FluxerToast(
+            message: ref.read(appLocalizationsProvider).meshWaitingQueuedToast,
+            variant: FluxerToastVariant.warning,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+  }
+
+  void _showMeshQueueLimitToast() {
+    if (!ref.mounted) {
+      return;
+    }
+    ref
+        .read(toastProvider.notifier)
+        .show(
+          FluxerToast(
+            message: ref.read(appLocalizationsProvider).meshOfflineDescription,
+            variant: FluxerToastVariant.warning,
+            duration: const Duration(seconds: 6),
+          ),
+        );
   }
 
   Future<void> _sendMeshMessageEdit({
@@ -187,7 +224,7 @@ class MessageEdits {
     }
   }
 
-  Future<void> _sendMeshReactionMutation({
+  Future<bool> _sendMeshReactionMutation({
     required String channelId,
     required String messageId,
     required String action,
@@ -199,9 +236,10 @@ class MessageEdits {
     if (userId == null || userId.isEmpty) {
       throw Exception('Missing current user for mesh message reaction');
     }
-    await _sendMeshMessageMutation(
+    return _sendMeshMessageMutation(
       channelId: channelId,
       kind: 'message_reaction',
+      notifyIfQueued: true,
       body: <String, Object?>{
         'target_event_id': messageId,
         'author': <String, Object?>{'id': userId},
@@ -1195,7 +1233,11 @@ class MessageEdits {
       } on Exception catch (e, st) {
         talker.error('[ChatViewModel] Mesh reaction failed', e, st);
         _restoreMessageReactions(messageId, previousReactions);
-        unawaited(showApiErrorFromRoot(errorAction, e));
+        if (e is MeshOfflineQueueException) {
+          _showMeshQueueLimitToast();
+        } else {
+          unawaited(showApiErrorFromRoot(errorAction, e));
+        }
       }
       return;
     }
@@ -1226,8 +1268,13 @@ class MessageEdits {
     required Message previous,
     required Message delivered,
   }) async {
-    if (delivered.deliveryState != MessageDeliveryState.sent ||
-        _isMeshMessageMutation(delivered)) {
+    final bool meshDelivered = _isMeshMessageMutation(delivered);
+    if (delivered.deliveryState == MessageDeliveryState.mesh) {
+      if (!meshDelivered) {
+        return;
+      }
+    } else if (delivered.deliveryState != MessageDeliveryState.sent ||
+        meshDelivered) {
       return;
     }
     for (final Reaction reaction in previous.reactions) {
@@ -1241,6 +1288,26 @@ class MessageEdits {
         return;
       }
       final Message current = state.messages[index];
+      if (meshDelivered) {
+        try {
+          await _sendMeshReactionMutation(
+            channelId: current.channelId,
+            messageId: current.id,
+            action: 'add',
+            emoji: reaction.emoji,
+            emojiId: reaction.emojiId,
+            animated: reaction.animated,
+          );
+        } on Exception catch (e, st) {
+          talker.error('[ChatViewModel] Mesh deferred reaction failed', e, st);
+          if (e is MeshOfflineQueueException) {
+            _showMeshQueueLimitToast();
+          } else {
+            unawaited(showApiErrorFromRoot(ApiErrorAction.addReaction, e));
+          }
+        }
+        continue;
+      }
       final bool alreadyApplied = current.reactions.any(
         (Reaction existing) =>
             existing.emoji == reaction.emoji &&
@@ -1326,6 +1393,9 @@ class MessageEdits {
       } on Exception catch (e, st) {
         talker.error('[ChatViewModel] Mesh removeAllReactions failed', e, st);
         _restoreMessageReactions(messageId, previousReactions);
+        if (e is MeshOfflineQueueException) {
+          _showMeshQueueLimitToast();
+        }
       }
       return;
     }
@@ -1401,7 +1471,11 @@ class MessageEdits {
           st,
         );
         _restoreMessageReactions(messageId, previousReactions);
-        unawaited(showApiErrorFromRoot(ApiErrorAction.removeReaction, e));
+        if (e is MeshOfflineQueueException) {
+          _showMeshQueueLimitToast();
+        } else {
+          unawaited(showApiErrorFromRoot(ApiErrorAction.removeReaction, e));
+        }
       }
       return;
     }

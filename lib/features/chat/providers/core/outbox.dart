@@ -219,7 +219,8 @@ class Outbox {
       pendingAutoAckMessageId: _ctx.reads.pendingAutoAckCovering(sent.id),
     );
     if (optimistic != null &&
-        sent.deliveryState == MessageDeliveryState.sent &&
+        (sent.deliveryState == MessageDeliveryState.sent ||
+            sent.deliveryState == MessageDeliveryState.mesh) &&
         optimistic.reactions.any((Reaction reaction) => reaction.hasReacted)) {
       unawaited(
         _ctx.edits.sendDeferredReactionsAfterDelivery(
@@ -373,7 +374,8 @@ class Outbox {
       return;
     }
     final List<Message> nextMessages = List<Message>.of(state.messages);
-    nextMessages[index] = nextMessages[index].copyWith(
+    final Message previous = nextMessages[index];
+    nextMessages[index] = previous.copyWith(
       deliveryState: MessageDeliveryState.mesh,
     );
     state = state.copyWith(
@@ -381,6 +383,14 @@ class Outbox {
     );
     _ctx.reads.followLiveTailAppend(nextMessages);
     unawaited(_ctx.reads.ackCurrentChannel(force: true));
+    if (previous.reactions.any((Reaction reaction) => reaction.hasReacted)) {
+      unawaited(
+        _ctx.edits.sendDeferredReactionsAfterDelivery(
+          previous: previous,
+          delivered: nextMessages[index],
+        ),
+      );
+    }
   }
 
   void dismissClientSystemMessage(String messageId) {
@@ -698,7 +708,9 @@ class Outbox {
       persistLocalSend(trackedNonce);
     }
     if (_ctx.sender.isMeshOnly &&
-        message.deliveryState == MessageDeliveryState.queued) {
+        (message.deliveryState == MessageDeliveryState.queued ||
+            message.stickers.isNotEmpty ||
+            options?.poll != null)) {
       if (message.attachments.isNotEmpty) {
         _ctx.sender.handleSendFailure(
           message.id,

@@ -24,6 +24,7 @@ import 'package:fluxer_app/features/channels/providers/read_state_repository_pro
 import 'package:fluxer_app/features/channels/providers/read_state_write_batcher_provider.dart';
 import 'package:fluxer_app/features/chat/data/reaction_delta_utils.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
+import 'package:fluxer_app/features/chat/domain/message_poll.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/utils/messages/accessibility_summary.dart';
 import 'package:fluxer_app/features/notifications/providers/mention_filters_provider.dart';
@@ -220,9 +221,10 @@ class MeshInboxReceiver {
     final List<Attachment> attachments = _parseAttachments(
       decoded['attachments'],
     );
-    if (contentRaw.trim().isEmpty && attachments.isEmpty) {
-      throw const FormatException('Missing mesh message content');
-    }
+    final List<MessageSticker> stickers = _parseStickers(
+      decoded['stickers'],
+      decoded['sticker_ids'],
+    );
     final Object? authorRaw = decoded['author'];
     if (authorRaw is! Map<Object?, Object?>) {
       throw const FormatException('Missing mesh message author');
@@ -271,6 +273,13 @@ class MeshInboxReceiver {
     final DateTime createdAt =
         DateTime.tryParse(opened.createdAt) ??
         (throw const FormatException('Invalid mesh message timestamp'));
+    final MessagePoll? poll = _parsePoll(decoded['poll']);
+    if (contentRaw.trim().isEmpty &&
+        attachments.isEmpty &&
+        stickers.isEmpty &&
+        poll == null) {
+      throw const FormatException('Missing mesh message content');
+    }
 
     MessageReference? messageReference;
     String? replyToId;
@@ -348,6 +357,8 @@ class MeshInboxReceiver {
       authorPublicFlags: authorFlags,
       content: contentRaw,
       attachments: attachments,
+      stickers: stickers,
+      poll: poll,
       timestamp: createdAt,
       replyToId: replyToId,
       messageReference: messageReference,
@@ -747,6 +758,68 @@ class MeshInboxReceiver {
       settings?.channelOverrides?[channelId],
       now: DateTime.now(),
     );
+  }
+
+  List<MessageSticker> _parseStickers(
+    Object? rawStickers,
+    Object? rawStickerIds,
+  ) {
+    final List<MessageSticker> stickers = <MessageSticker>[];
+    if (rawStickers != null) {
+      if (rawStickers is! List<Object?>) {
+        throw const FormatException('Invalid mesh stickers list');
+      }
+      for (final Object? item in rawStickers) {
+        if (item is! Map<Object?, Object?>) {
+          throw const FormatException('Invalid mesh sticker entry');
+        }
+        final Map<String, dynamic> json = <String, dynamic>{};
+        for (final MapEntry<Object?, Object?> entry in item.entries) {
+          if (entry.key is! String) {
+            throw const FormatException('Invalid mesh sticker key');
+          }
+          json[entry.key! as String] = entry.value;
+        }
+        final Object? id = json['id'];
+        if (id is! String || id.trim().isEmpty) {
+          throw const FormatException('Invalid mesh sticker id');
+        }
+        stickers.add(MessageSticker.fromJson(json));
+      }
+    }
+    if (stickers.isEmpty && rawStickerIds != null) {
+      if (rawStickerIds is! List<Object?>) {
+        throw const FormatException('Invalid mesh sticker ids list');
+      }
+      for (final Object? id in rawStickerIds) {
+        if (id is! String || id.trim().isEmpty) {
+          throw const FormatException('Invalid mesh sticker id');
+        }
+        stickers.add(MessageSticker(id: id, name: '', animated: false));
+      }
+    }
+    return List<MessageSticker>.unmodifiable(stickers);
+  }
+
+  MessagePoll? _parsePoll(Object? raw) {
+    if (raw == null) {
+      return null;
+    }
+    if (raw is! Map<Object?, Object?>) {
+      throw const FormatException('Invalid mesh poll payload');
+    }
+    final Map<String, dynamic> json = <String, dynamic>{};
+    for (final MapEntry<Object?, Object?> entry in raw.entries) {
+      if (entry.key is! String) {
+        throw const FormatException('Invalid mesh poll key');
+      }
+      json[entry.key! as String] = entry.value;
+    }
+    try {
+      return MessagePoll.fromJson(json);
+    } on Object {
+      throw const FormatException('Invalid mesh poll fields');
+    }
   }
 
   List<Attachment> _parseAttachments(Object? raw) {
