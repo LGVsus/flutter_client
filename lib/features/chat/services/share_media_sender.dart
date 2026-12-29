@@ -16,6 +16,8 @@ import 'package:fluxer_app/features/chat/providers/upload/cloud_upload_controlle
 import 'package:fluxer_app/features/chat/utils/composer/slowmode_utils.dart';
 import 'package:fluxer_app/features/chat/utils/composer/upload_file.dart';
 import 'package:fluxer_app/features/chat/utils/messages/client_nonce.dart';
+import 'package:fluxer_app/features/ui/ui.dart';
+import 'package:fluxer_app/l10n/app_locale_provider.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart' show isFluxerMeshSupported;
 
 class ShareMediaSender {
@@ -83,13 +85,12 @@ class ShareMediaSender {
                 channelId: channelId,
                 outgoingText: outgoingText,
                 pendingAttachments: const <PendingAttachment>[],
-                uploadNotifier: ref
-                    .read(
-                      cloudUploadControllerProvider(
-                        readAccountUserId(ref),
-                        channelId,
-                      ).notifier,
-                    ),
+                uploadNotifier: ref.read(
+                  cloudUploadControllerProvider(
+                    readAccountUserId(ref),
+                    channelId,
+                  ).notifier,
+                ),
               );
           if (sent) {
             successCount++;
@@ -159,6 +160,14 @@ class ShareMediaSender {
       error,
       stackTrace,
     );
+    ref
+        .read(toastProvider.notifier)
+        .show(
+          FluxerToast(
+            message: ref.read(appLocalizationsProvider).chatMessageFailedToSend,
+            variant: FluxerToastVariant.danger,
+          ),
+        );
   }
 
   Future<bool> _sendToChannel({

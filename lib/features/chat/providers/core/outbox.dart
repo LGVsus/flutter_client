@@ -204,6 +204,9 @@ class Outbox {
     final int optimisticIndex = state.messages.indexWhere(
       (Message m) => m.id == optimisticMessageId,
     );
+    final Message? optimistic = optimisticIndex == -1
+        ? null
+        : state.messages[optimisticIndex];
     final List<Message> nextMessages = _ctx.sender
         .replaceOptimisticWithDelivered(
           messages: state.messages,
@@ -215,6 +218,16 @@ class Outbox {
       write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
       pendingAutoAckMessageId: _ctx.reads.pendingAutoAckCovering(sent.id),
     );
+    if (optimistic != null &&
+        sent.deliveryState == MessageDeliveryState.sent &&
+        optimistic.reactions.any((Reaction reaction) => reaction.hasReacted)) {
+      unawaited(
+        _ctx.edits.sendDeferredReactionsAfterDelivery(
+          previous: optimistic,
+          delivered: sent,
+        ),
+      );
+    }
     if (sent.deliveryState == MessageDeliveryState.mesh) {
       unawaited(_ctx.reads.ackCurrentChannel(force: true));
     }
@@ -694,8 +707,9 @@ class Outbox {
         _ctx.sender.recordLocalSendFailure(message);
         return;
       }
-      await _ctx.sender.retryMeshLocalMessage(message, options);
-      return;
+      if (await _ctx.sender.retryMeshLocalMessage(message, options)) {
+        return;
+      }
     }
     final ForwardSource? forward = options?.forward;
     try {

@@ -1222,6 +1222,43 @@ class MessageEdits {
     }
   }
 
+  Future<void> sendDeferredReactionsAfterDelivery({
+    required Message previous,
+    required Message delivered,
+  }) async {
+    if (delivered.deliveryState != MessageDeliveryState.sent ||
+        _isMeshMessageMutation(delivered)) {
+      return;
+    }
+    for (final Reaction reaction in previous.reactions) {
+      if (!reaction.hasReacted) {
+        continue;
+      }
+      final int index = state.messages.indexWhere(
+        (Message message) => message.id == delivered.id,
+      );
+      if (index == -1) {
+        return;
+      }
+      final Message current = state.messages[index];
+      final bool alreadyApplied = current.reactions.any(
+        (Reaction existing) =>
+            existing.emoji == reaction.emoji &&
+            existing.emojiId == reaction.emojiId &&
+            existing.hasReacted,
+      );
+      if (alreadyApplied) {
+        continue;
+      }
+      await toggleReaction(
+        current.id,
+        reaction.emoji,
+        emojiId: reaction.emojiId,
+        animated: reaction.animated,
+      );
+    }
+  }
+
   void _restoreMessageReactions(String messageId, List<Reaction> reactions) {
     final int rollbackIndex = state.messages.indexWhere(
       (Message m) => m.id == messageId,

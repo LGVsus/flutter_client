@@ -140,13 +140,13 @@ class MessageSender {
   Future<void> sendStandaloneMessage(String content) =>
       _sendContent(content.trim(), clearMessageText: false);
 
-  Future<void> retryMeshLocalMessage(
+  Future<bool> retryMeshLocalMessage(
     Message message,
     RetrySendOptions? options,
   ) async {
     final String? clientNonce = message.clientNonce;
     if (clientNonce == null) {
-      return;
+      return false;
     }
     final bool handled = await _trySendMeshMessage(
       channelId: message.channelId,
@@ -164,15 +164,24 @@ class MessageSender {
       pendingAttachments: const <PendingAttachment>[],
       uploadNotifier: null,
       guildIdHint: null,
-      keepQueued: true,
     );
     if (handled) {
-      return;
+      return true;
     }
-    final Message? local = _ctx.outbox.localSends[clientNonce];
-    if (local != null) {
-      _failLocalSend(local, StateError('Message type not supported by Mesh'));
+    try {
+      final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+      await mesh.removeOfflineMessage(message.id);
+      await ref.read(fluxerDatabaseProvider).messageDao.deleteQueuedMessages(
+        <String>[message.id],
+      );
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[ChatViewModel] queued mesh message cleanup failed',
+        error,
+        stackTrace,
+      );
     }
+    return false;
   }
 
   Future<bool> sendShareMediaMessage({
@@ -1243,7 +1252,6 @@ class MessageSender {
     required CloudUploadController? uploadNotifier,
     String? guildIdHint,
     bool returnFalseOnFailure = false,
-    bool keepQueued = false,
   }) async {
     if (!isFluxerMeshSupported ||
         !MeshConfig.isConfigured ||
@@ -1266,7 +1274,6 @@ class MessageSender {
     }
     final List<String> seededAttachmentIds = <String>[];
     bool meshAttemptCompleted = false;
-    bool allowQueue = keepQueued;
     try {
       final db.FluxerDatabase database = ref.read(fluxerDatabaseProvider);
       final db.User? currentUser = await database.userDao.getUserById(
@@ -1332,15 +1339,12 @@ class MessageSender {
         }
       }
       final MeshRuntime mesh = ref.read(meshRuntimeProvider);
-      if (!allowQueue) {
-        final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
-          channelId: channelId,
-          recipientUserIds: recipientUserIds,
-        );
-        if (!targetStatus.anyTarget) {
-          return false;
-        }
-        allowQueue = true;
+      final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
+        channelId: channelId,
+        recipientUserIds: recipientUserIds,
+      );
+      if (!targetStatus.onlineTarget) {
+        return false;
       }
       final List<Attachment> meshAttachments = <Attachment>[];
       int attachmentBytes = 0;
@@ -1429,9 +1433,9 @@ class MessageSender {
         kind: 'message',
         messageId: clientNonce,
         attachmentBytes: attachmentBytes,
-        queueIfUnavailable: allowQueue,
+        queueIfUnavailable: false,
       );
-      if (sent == null && !allowQueue) {
+      if (sent == null) {
         await _discardMeshAttachmentSeeds(
           mesh,
           channelId: channelId,
@@ -1491,9 +1495,7 @@ class MessageSender {
         mentionRoles: parsedOutgoingMentions.roleIds.isEmpty
             ? local.mentionRoles
             : parsedOutgoingMentions.roleIds,
-        deliveryState: sent == null
-            ? MessageDeliveryState.queued
-            : MessageDeliveryState.mesh,
+        deliveryState: MessageDeliveryState.mesh,
         sendError: null,
       );
       _ctx.outbox.retrySendOptions.remove(optimisticMessageId);
@@ -1560,13 +1562,9 @@ class MessageSender {
       }
       talker.debug(
         '[ChatViewModel] mesh send '
-        'messageId=${sent?.messageId ?? clientNonce} '
-        'queued=${sent == null} recipients=${recipientUserIds.length} '
+        'messageId=${sent.messageId} recipients=${recipientUserIds.length} '
         'attachments=${meshAttachments.length}',
       );
-      if (sent == null) {
-        _showMeshWaitingToast();
-      }
       return true;
     } on Object catch (error, st) {
       talker.error(
@@ -1583,9 +1581,7 @@ class MessageSender {
             attachmentIds: seededAttachmentIds,
           );
         }
-        if (returnFalseOnFailure || !allowQueue) {
-          return false;
-        }
+        return false;
       }
       if (returnFalseOnFailure) {
         return false;
@@ -1641,21 +1637,6 @@ class MessageSender {
         );
       }
     }
-  }
-
-  void _showMeshWaitingToast() {
-    if (!ref.mounted) {
-      return;
-    }
-    ref
-        .read(toastProvider.notifier)
-        .show(
-          FluxerToast(
-            message: ref.read(appLocalizationsProvider).meshWaitingQueuedToast,
-            variant: FluxerToastVariant.warning,
-            duration: const Duration(seconds: 6),
-          ),
-        );
   }
 
   final Map<String, Future<void>> _orderedAttachmentSends =
