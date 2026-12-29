@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/talker.dart';
@@ -160,6 +161,9 @@ class ShareMediaSender {
       error,
       stackTrace,
     );
+    if (error is MeshOfflineQueueException) {
+      return;
+    }
     ref
         .read(toastProvider.notifier)
         .show(

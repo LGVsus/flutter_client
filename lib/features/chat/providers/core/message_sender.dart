@@ -91,6 +91,8 @@ import 'package:fluxer_markdown/fluxer_markdown.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+enum _MeshSendResult { notHandled, handled, queueLimitExceeded }
+
 class MessageSender {
   MessageSender(this._ctx);
 
@@ -148,7 +150,7 @@ class MessageSender {
     if (clientNonce == null) {
       return false;
     }
-    final bool handled = await _trySendMeshMessage(
+    final _MeshSendResult result = await _trySendMeshMessage(
       channelId: message.channelId,
       outgoingText: message.content,
       replyToId: message.replyToId,
@@ -165,7 +167,7 @@ class MessageSender {
       uploadNotifier: null,
       guildIdHint: null,
     );
-    if (handled) {
+    if (result != _MeshSendResult.notHandled) {
       return true;
     }
     try {
@@ -234,7 +236,7 @@ class MessageSender {
           : const <Attachment>[],
     );
     _ctx.outbox.trackLocalSend(optimisticMessage);
-    final bool completed = await _trySendMeshMessage(
+    final _MeshSendResult result = await _trySendMeshMessage(
       channelId: channelId,
       outgoingText: outgoingText,
       replyToId: null,
@@ -251,6 +253,16 @@ class MessageSender {
       guildIdHint: null,
       returnFalseOnFailure: true,
     );
+    if (result == _MeshSendResult.queueLimitExceeded) {
+      _ctx.outbox.untrackLocalSend(clientNonce);
+      if (hasAttachments) {
+        uploadNotifier.removeMessageUpload(clientNonce);
+      }
+      throw const MeshOfflineQueueException(
+        MeshOfflineQueueFailure.channelLimitExceeded,
+      );
+    }
+    final bool completed = result == _MeshSendResult.handled;
     if (!completed) {
       _ctx.outbox.untrackLocalSend(clientNonce);
       if (hasAttachments) {
@@ -1215,8 +1227,8 @@ class MessageSender {
     required int? messageFlags,
     required bool tts,
     required PollCreateRequest? poll,
-  }) {
-    return _trySendMeshMessage(
+  }) async {
+    final _MeshSendResult result = await _trySendMeshMessage(
       channelId: channelId,
       outgoingText: outgoingText,
       replyToId: replyToId,
@@ -1233,9 +1245,10 @@ class MessageSender {
       uploadNotifier: null,
       guildIdHint: null,
     );
+    return result != _MeshSendResult.notHandled;
   }
 
-  Future<bool> _trySendMeshMessage({
+  Future<_MeshSendResult> _trySendMeshMessage({
     required String channelId,
     required String outgoingText,
     required String? replyToId,
@@ -1260,16 +1273,16 @@ class MessageSender {
         tts ||
         !_isMeshSnowflake(channelId) ||
         !_isMeshSnowflake(clientNonce)) {
-      return false;
+      return _MeshSendResult.notHandled;
     }
     final bool allowOfflineQueue = stickerIds.isNotEmpty || poll != null;
     final bool hasAttachments = pendingAttachments.isNotEmpty;
     if (hasAttachments && uploadNotifier == null) {
-      return false;
+      return _MeshSendResult.notHandled;
     }
     final String? currentUserId = ref.read(currentUserIdProvider);
     if (currentUserId == null || !_isMeshSnowflake(currentUserId)) {
-      return false;
+      return _MeshSendResult.notHandled;
     }
     final List<String> seededAttachmentIds = <String>[];
     bool meshAttemptCompleted = false;
@@ -1279,7 +1292,7 @@ class MessageSender {
         currentUserId,
       );
       if (currentUser == null) {
-        return false;
+        return _MeshSendResult.notHandled;
       }
       final List<String> recipientUserIds = await resolveMeshRecipientUserIds(
         database,
@@ -1367,13 +1380,34 @@ class MessageSender {
         body['poll'] = meshPoll.toJson();
       }
       final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+      final String spaceId = 'sp_channel_${channelId.padLeft(16, '0')}';
       if (!allowOfflineQueue) {
         final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
           channelId: channelId,
           recipientUserIds: recipientUserIds,
         );
         if (!targetStatus.onlineTarget) {
-          return false;
+          final MeshOfflineQueueFailure? capacityFailure = await mesh
+              .offlineQueueCapacityFailure(
+                channelId: channelId,
+                spaceId: spaceId,
+                recipientUserIds: recipientUserIds,
+                bodyJson: jsonEncode(body),
+                messageId: clientNonce,
+              );
+          if (capacityFailure != null) {
+            return _handleMeshQueueLimitBlocked(
+              mesh: mesh,
+              channelId: channelId,
+              clientNonce: clientNonce,
+              optimisticMessageId: optimisticMessageId,
+              hasAttachments: hasAttachments,
+              failure: capacityFailure,
+              seededAttachmentIds: seededAttachmentIds,
+              markFailed: !returnFalseOnFailure,
+            );
+          }
+          return _MeshSendResult.notHandled;
         }
       }
       final List<Attachment> meshAttachments = <Attachment>[];
@@ -1454,25 +1488,46 @@ class MessageSender {
             },
         ];
       }
-      final String spaceId = 'sp_channel_${channelId.padLeft(16, '0')}';
+      final String encodedBody = jsonEncode(body);
       final MeshInboxSentMessage? sent = await mesh.sendOrQueueMeshMessage(
         channelId: channelId,
         spaceId: spaceId,
         recipientUserIds: recipientUserIds,
-        bodyJson: jsonEncode(body),
+        bodyJson: encodedBody,
         kind: 'message',
         messageId: clientNonce,
         attachmentBytes: attachmentBytes,
         queueIfUnavailable: allowOfflineQueue,
       );
       if (sent == null && !allowOfflineQueue) {
+        final MeshOfflineQueueFailure? capacityFailure = await mesh
+            .offlineQueueCapacityFailure(
+              channelId: channelId,
+              spaceId: spaceId,
+              recipientUserIds: recipientUserIds,
+              bodyJson: encodedBody,
+              messageId: clientNonce,
+              attachmentBytes: attachmentBytes,
+            );
+        if (capacityFailure != null) {
+          return _handleMeshQueueLimitBlocked(
+            mesh: mesh,
+            channelId: channelId,
+            clientNonce: clientNonce,
+            optimisticMessageId: optimisticMessageId,
+            hasAttachments: hasAttachments,
+            failure: capacityFailure,
+            seededAttachmentIds: seededAttachmentIds,
+            markFailed: !returnFalseOnFailure,
+          );
+        }
         await _discardMeshAttachmentSeeds(
           mesh,
           channelId: channelId,
           messageId: clientNonce,
           attachmentIds: seededAttachmentIds,
         );
-        return false;
+        return _MeshSendResult.notHandled;
       }
       meshAttemptCompleted = true;
       Message? local =
@@ -1501,7 +1556,7 @@ class MessageSender {
             uploadNotifier,
           );
         }
-        return true;
+        return _MeshSendResult.handled;
       }
       final parsedOutgoingMentions = parseMessageMentionsFromContent(
         outgoingText,
@@ -1601,27 +1656,27 @@ class MessageSender {
       if (sent == null) {
         _showMeshWaitingToast();
       }
-      return true;
+      return _MeshSendResult.handled;
     } on Object catch (error, st) {
       talker.error(
         '[ChatViewModel] mesh send failed channelId=$channelId',
         error,
         st,
       );
-      if (allowOfflineQueue && error is MeshOfflineQueueException) {
-        _showMeshQueueLimitToast();
-        if (hasAttachments) {
-          handleSendFailure(optimisticMessageId, error);
-          _parkFailedLocalSend(optimisticMessageId, clientNonce);
-        } else {
-          final Message? local = _ctx.outbox.localSends[clientNonce];
-          if (local != null) {
-            _failLocalSend(local, error);
-          } else {
-            _showUnexpectedSendError();
-          }
-        }
-        return true;
+      if (error is MeshOfflineQueueException &&
+          (allowOfflineQueue ||
+              error.failure == MeshOfflineQueueFailure.quotaExceeded ||
+              error.failure == MeshOfflineQueueFailure.channelLimitExceeded)) {
+        return _handleMeshQueueLimitBlocked(
+          mesh: ref.read(meshRuntimeProvider),
+          channelId: channelId,
+          clientNonce: clientNonce,
+          optimisticMessageId: optimisticMessageId,
+          hasAttachments: hasAttachments,
+          failure: error.failure,
+          seededAttachmentIds: seededAttachmentIds,
+          markFailed: !returnFalseOnFailure,
+        );
       }
       if (!meshAttemptCompleted) {
         if (seededAttachmentIds.isNotEmpty) {
@@ -1632,15 +1687,10 @@ class MessageSender {
             attachmentIds: seededAttachmentIds,
           );
         }
-        return false;
+        return _MeshSendResult.notHandled;
       }
       if (returnFalseOnFailure) {
-        return false;
-      }
-      if (error is MeshOfflineQueueException &&
-          (error.failure == MeshOfflineQueueFailure.quotaExceeded ||
-              error.failure == MeshOfflineQueueFailure.channelLimitExceeded)) {
-        _showMeshQueueLimitToast();
+        return _MeshSendResult.notHandled;
       }
       if (hasAttachments) {
         handleSendFailure(optimisticMessageId, error);
@@ -1653,8 +1703,45 @@ class MessageSender {
           _showUnexpectedSendError();
         }
       }
-      return true;
+      return _MeshSendResult.handled;
     }
+  }
+
+  Future<_MeshSendResult> _handleMeshQueueLimitBlocked({
+    required MeshRuntime mesh,
+    required String channelId,
+    required String clientNonce,
+    required String optimisticMessageId,
+    required bool hasAttachments,
+    required MeshOfflineQueueFailure failure,
+    required List<String> seededAttachmentIds,
+    bool markFailed = true,
+  }) async {
+    _showMeshQueueLimitToast();
+    if (seededAttachmentIds.isNotEmpty) {
+      await _discardMeshAttachmentSeeds(
+        mesh,
+        channelId: channelId,
+        messageId: clientNonce,
+        attachmentIds: seededAttachmentIds,
+      );
+    }
+    if (!markFailed) {
+      return _MeshSendResult.queueLimitExceeded;
+    }
+    final MeshOfflineQueueException error = MeshOfflineQueueException(failure);
+    if (hasAttachments) {
+      handleSendFailure(optimisticMessageId, error);
+      _parkFailedLocalSend(optimisticMessageId, clientNonce);
+    } else {
+      final Message? local = _ctx.outbox.localSends[clientNonce];
+      if (local != null) {
+        _failLocalSend(local, error);
+      } else {
+        _showUnexpectedSendError();
+      }
+    }
+    return _MeshSendResult.queueLimitExceeded;
   }
 
   void _showMeshWaitingToast() {
@@ -1780,22 +1867,23 @@ class MessageSender {
           );
       if (meshPendingAttachments.isNotEmpty &&
           await _trySendMeshMessage(
-            channelId: channelId,
-            outgoingText: outgoingText,
-            replyToId: replyToId,
-            replyMention: replyMention,
-            clientNonce: clientNonce,
-            optimisticMessageId: optimisticMessageId,
-            stickerIds: stickerIds,
-            favoriteMemeId: favoriteMemeId,
-            favoriteItemId: favoriteItemId,
-            messageFlags: messageFlags,
-            tts: tts,
-            poll: null,
-            pendingAttachments: meshPendingAttachments,
-            uploadNotifier: uploadNotifier,
-            guildIdHint: null,
-          )) {
+                channelId: channelId,
+                outgoingText: outgoingText,
+                replyToId: replyToId,
+                replyMention: replyMention,
+                clientNonce: clientNonce,
+                optimisticMessageId: optimisticMessageId,
+                stickerIds: stickerIds,
+                favoriteMemeId: favoriteMemeId,
+                favoriteItemId: favoriteItemId,
+                messageFlags: messageFlags,
+                tts: tts,
+                poll: null,
+                pendingAttachments: meshPendingAttachments,
+                uploadNotifier: uploadNotifier,
+                guildIdHint: null,
+              ) !=
+              _MeshSendResult.notHandled) {
         return;
       }
       final prepared = await uploadNotifier.prepareSessionForSend(

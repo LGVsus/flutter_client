@@ -136,6 +136,31 @@ class MeshOfflineQueueSnapshot {
       channelMessageCounts[channelId] ?? 0;
 
   bool get isEmpty => items.isEmpty;
+
+  MeshOfflineQueueFailure? capacityFailureFor({
+    required String messageId,
+    required String channelId,
+    required int sizeBytes,
+  }) {
+    MeshOfflineQueuedMessage? existing;
+    for (final MeshOfflineQueuedMessage item in items) {
+      if (item.messageId == messageId) {
+        existing = item;
+        break;
+      }
+    }
+    final int channelCount =
+        messageCountForChannel(channelId) -
+        (existing != null && existing.channelId == channelId ? 1 : 0);
+    if (channelCount >= maxMessagesPerChannel) {
+      return MeshOfflineQueueFailure.channelLimitExceeded;
+    }
+    final int nextTotal = totalBytes - (existing?.sizeBytes ?? 0) + sizeBytes;
+    if (nextTotal > globalQuotaBytes) {
+      return MeshOfflineQueueFailure.quotaExceeded;
+    }
+    return null;
+  }
 }
 
 class MeshOfflineQueueException implements Exception {
@@ -187,8 +212,9 @@ class MeshOfflineQueueStore {
       if (message.isExpired(now)) {
         return _result(items, MeshOfflineQueueFailure.expired);
       }
-      if (items.any((MeshOfflineQueuedMessage item) =>
-          item.messageId == message.messageId)) {
+      if (items.any(
+        (MeshOfflineQueuedMessage item) => item.messageId == message.messageId,
+      )) {
         return _result(items, MeshOfflineQueueFailure.duplicate);
       }
       if (_countForChannel(items, message.channelId) >=
@@ -254,9 +280,7 @@ class MeshOfflineQueueStore {
     });
   }
 
-  Future<List<MeshOfflineQueuedMessage>> messagesForChannel(
-    String channelId,
-  ) {
+  Future<List<MeshOfflineQueuedMessage>> messagesForChannel(String channelId) {
     return _synchronized(() async {
       final DateTime now = _clock().toUtc();
       final List<MeshOfflineQueuedMessage> items = await _loadUnlocked(now);
@@ -330,9 +354,7 @@ class MeshOfflineQueueStore {
     }
   }
 
-  Future<void> _persistUnlocked(
-    List<MeshOfflineQueuedMessage> items,
-  ) async {
+  Future<void> _persistUnlocked(List<MeshOfflineQueuedMessage> items) async {
     final File file = await _queueFile();
     final Directory dir = file.parent;
     if (!await dir.exists()) {
@@ -356,7 +378,10 @@ class MeshOfflineQueueStore {
 
   Future<Directory> _defaultRoot() async {
     final Directory support = await getApplicationSupportDirectory();
-    final String safeUserId = userId.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+    final String safeUserId = userId.replaceAll(
+      RegExp(r'[^A-Za-z0-9_.-]'),
+      '_',
+    );
     return Directory(p.join(support.path, 'mesh_offline_queue', safeUserId));
   }
 

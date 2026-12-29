@@ -361,6 +361,50 @@ class MeshRuntime {
     return _offlineQueueFor(userId).load();
   }
 
+  Future<MeshOfflineQueueFailure?> offlineQueueCapacityFailure({
+    required String channelId,
+    required String spaceId,
+    required List<String> recipientUserIds,
+    required String bodyJson,
+    String kind = 'message',
+    String? messageId,
+    int? ttlMs,
+    int attachmentBytes = 0,
+  }) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed) {
+      return null;
+    }
+    final String resolvedMessageId = messageId ?? _newMeshMessageId();
+    final List<String> recipients = _meshRecipientsForUser(
+      recipientUserIds,
+      userId,
+    );
+    final int resolvedTtlMs = ttlMs ?? kMeshOfflineMessageTtl.inMilliseconds;
+    final DateTime createdAt = DateTime.now().toUtc();
+    final DateTime expiresAt = createdAt.add(
+      Duration(milliseconds: resolvedTtlMs),
+    );
+    final MeshOfflineQueuedMessage candidate = MeshOfflineQueuedMessage(
+      messageId: resolvedMessageId,
+      channelId: channelId,
+      spaceId: spaceId,
+      recipientUserIds: recipients,
+      kind: kind,
+      bodyJson: bodyJson,
+      createdAt: createdAt,
+      expiresAt: expiresAt,
+      attachmentBytes: attachmentBytes < 0 ? 0 : attachmentBytes,
+    );
+    final MeshOfflineQueueSnapshot snapshot = await _offlineQueueFor(userId)
+        .load();
+    return snapshot.capacityFailureFor(
+      messageId: resolvedMessageId,
+      channelId: channelId,
+      sizeBytes: candidate.sizeBytes,
+    );
+  }
+
   Future<MeshOfflineQueueMutationResult> updateOfflineMessage({
     required String messageId,
     required String bodyJson,

@@ -707,10 +707,7 @@ class Outbox {
       );
       persistLocalSend(trackedNonce);
     }
-    if (_ctx.sender.isMeshOnly &&
-        (message.deliveryState == MessageDeliveryState.queued ||
-            message.stickers.isNotEmpty ||
-            options?.poll != null)) {
+    if (_ctx.sender.isMeshOnly) {
       if (message.attachments.isNotEmpty) {
         _ctx.sender.handleSendFailure(
           message.id,

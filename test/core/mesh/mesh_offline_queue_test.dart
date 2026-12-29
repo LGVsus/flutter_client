@@ -64,16 +64,100 @@ void main() {
     expect(result.snapshot.items, isEmpty);
   });
 
-  test('editing queued content ignores attachment file size in quota', () async {
-    final MeshOfflineQueuedMessage message = _queuedMessage(
-      attachmentBytes: 50 * 1024 * 1024,
+  test(
+    'capacity check reports per-channel limit and allows other channels',
+    () {
+      final MeshOfflineQueuedMessage message = _queuedMessage();
+      final MeshOfflineQueueSnapshot snapshot = MeshOfflineQueueSnapshot(
+        items: List<MeshOfflineQueuedMessage>.filled(
+          kMeshOfflineMaxMessagesPerChannel,
+          message,
+        ),
+        totalBytes: message.sizeBytes * kMeshOfflineMaxMessagesPerChannel,
+        globalQuotaBytes: kMeshOfflineGlobalQuotaBytes,
+        maxMessagesPerChannel: kMeshOfflineMaxMessagesPerChannel,
+        channelMessageCounts: const <String, int>{
+          'channel-1': kMeshOfflineMaxMessagesPerChannel,
+        },
+      );
+      expect(
+        snapshot.capacityFailureFor(
+          messageId: 'new-message',
+          channelId: 'channel-1',
+          sizeBytes: message.sizeBytes,
+        ),
+        MeshOfflineQueueFailure.channelLimitExceeded,
+      );
+      expect(
+        snapshot.capacityFailureFor(
+          messageId: 'new-message',
+          channelId: 'channel-2',
+          sizeBytes: message.sizeBytes,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test('capacity check reports global quota limit', () {
+    final MeshOfflineQueuedMessage message = _queuedMessage();
+    final MeshOfflineQueueSnapshot snapshot = MeshOfflineQueueSnapshot(
+      items: <MeshOfflineQueuedMessage>[message],
+      totalBytes: kMeshOfflineGlobalQuotaBytes - 1,
+      globalQuotaBytes: kMeshOfflineGlobalQuotaBytes,
+      maxMessagesPerChannel: kMeshOfflineMaxMessagesPerChannel,
+      channelMessageCounts: const <String, int>{'channel-1': 1},
     );
-    expect((await store.enqueue(message)).ok, isTrue);
-    final MeshOfflineQueueMutationResult result = await store.updateMessage(
-      messageId: message.messageId,
-      bodyJson: '{"content":"edited"}',
+    expect(
+      snapshot.capacityFailureFor(
+        messageId: 'new-message',
+        channelId: 'channel-2',
+        sizeBytes: message.sizeBytes,
+      ),
+      MeshOfflineQueueFailure.quotaExceeded,
     );
-    expect(result.ok, isTrue);
-    expect(result.snapshot.items.single.bodyJson, '{"content":"edited"}');
   });
+
+  test('capacity check accounts for replacing an existing queued message', () {
+    final MeshOfflineQueuedMessage message = _queuedMessage();
+    final MeshOfflineQueueSnapshot snapshot = MeshOfflineQueueSnapshot(
+      items: <MeshOfflineQueuedMessage>[message],
+      totalBytes: kMeshOfflineGlobalQuotaBytes,
+      globalQuotaBytes: kMeshOfflineGlobalQuotaBytes,
+      maxMessagesPerChannel: kMeshOfflineMaxMessagesPerChannel,
+      channelMessageCounts: const <String, int>{'channel-1': 1},
+    );
+    expect(
+      snapshot.capacityFailureFor(
+        messageId: message.messageId,
+        channelId: message.channelId,
+        sizeBytes: message.sizeBytes,
+      ),
+      isNull,
+    );
+    expect(
+      snapshot.capacityFailureFor(
+        messageId: message.messageId,
+        channelId: message.channelId,
+        sizeBytes: message.sizeBytes + 1,
+      ),
+      MeshOfflineQueueFailure.quotaExceeded,
+    );
+  });
+
+  test(
+    'editing queued content ignores attachment file size in quota',
+    () async {
+      final MeshOfflineQueuedMessage message = _queuedMessage(
+        attachmentBytes: 50 * 1024 * 1024,
+      );
+      expect((await store.enqueue(message)).ok, isTrue);
+      final MeshOfflineQueueMutationResult result = await store.updateMessage(
+        messageId: message.messageId,
+        bodyJson: '{"content":"edited"}',
+      );
+      expect(result.ok, isTrue);
+      expect(result.snapshot.items.single.bodyJson, '{"content":"edited"}');
+    },
+  );
 }
