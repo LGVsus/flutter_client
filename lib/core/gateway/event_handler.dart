@@ -702,6 +702,10 @@ class GatewayEventHandler {
           ),
         );
         await _ctx.guilds.handleGuildStickersUpdate(event);
+      case GuildSoundboardSoundUpsertEvent():
+        logGatewayDebug(
+          () => talker.debug('[Gateway] GUILD_SOUNDBOARD_SOUND_UPSERT'),
+        );
       case GuildSyncEvent():
         logGatewayDebug(
           () => talker.debug('[Gateway] GUILD_SYNC: ${event.guild.guild.id}'),
@@ -1033,6 +1037,10 @@ class GatewayEventHandler {
             () => talker.debug('[Gateway] Unknown event: ${event.eventType}'),
           );
         }
+      default:
+        logGatewayDebug(
+          () => talker.debug('[Gateway] Unhandled event: ${event.runtimeType}'),
+        );
     }
   }
 
