@@ -62,39 +62,6 @@ import 'package:fluxer_app/shared/providers/guild_user_display_provider.dart';
 import 'package:fluxer_app/shared/providers/input_modality_provider.dart';
 import 'package:fluxer_app/shared/utils/fluxer_haptics.dart';
 
-final RegExp _customEmojiIdPattern = RegExp(r'<a?:[^:]+:(\d+)>');
-
-final class CustomEmojiSendContext {
-  const CustomEmojiSendContext({
-    required this.markdownByName,
-    required this.knownIds,
-    required this.usableIds,
-  });
-  const CustomEmojiSendContext.empty()
-    : markdownByName = const <String, String>{},
-      knownIds = const <String>{},
-      usableIds = const <String>{};
-
-  final Map<String, String> markdownByName;
-  final Set<String> knownIds;
-  final Set<String> usableIds;
-
-  String? lookupMarkdown(String nameLower) => markdownByName[nameLower];
-
-  bool blocksContent(String content) {
-    if (!content.contains('<') || knownIds.isEmpty) {
-      return false;
-    }
-    for (final RegExpMatch match in _customEmojiIdPattern.allMatches(content)) {
-      final String id = match.group(1)!;
-      if (knownIds.contains(id) && !usableIds.contains(id)) {
-        return true;
-      }
-    }
-    return false;
-  }
-}
-
 class ChannelTextarea extends ConsumerStatefulWidget {
   const ChannelTextarea({
     this.autocompletePanelHost,

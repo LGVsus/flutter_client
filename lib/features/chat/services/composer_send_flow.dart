@@ -30,6 +30,7 @@ import 'package:fluxer_app/features/chat/utils/attachments/file_upload_validator
 import 'package:fluxer_app/features/chat/utils/attachments/paste_text_attachment.dart';
 import 'package:fluxer_app/features/chat/utils/composer/command_execute.dart';
 import 'package:fluxer_app/features/chat/utils/composer/composer_command.dart';
+import 'package:fluxer_app/features/chat/utils/composer/custom_emoji_send_context.dart';
 import 'package:fluxer_app/features/chat/utils/composer/emoji_resolution.dart';
 import 'package:fluxer_app/features/chat/utils/composer/limit_toast.dart';
 import 'package:fluxer_app/features/chat/utils/composer/sendable_content.dart';
@@ -173,9 +174,18 @@ class ComposerSendFlow {
       chatViewModelProvider.select((s) => s.editingMessage != null),
     );
     if (isEditing) {
+      final String trimmedWireText = wireText.trim();
+      final editingMessage = ref.read(chatViewModelProvider).editingMessage;
+      if (_readCustomEmojiSendContext(channelId).blocksContent(
+        trimmedWireText,
+        previousContent: editingMessage?.content ?? '',
+      )) {
+        showCorruptedCustomEmojiToast();
+        return;
+      }
       FluxerHaptics.send();
       _ctx.resetComposerInputAfterSend();
-      unawaited(vm.sendMessage(text: wireText.trim()));
+      unawaited(vm.sendMessage(text: trimmedWireText));
       return;
     }
 
@@ -372,10 +382,8 @@ class ComposerSendFlow {
       reservedNamesLower: EmojiRegistry.reservedNamesLower,
     );
     final Map<String, String> markdownByName = <String, String>{};
-    final Set<String> knownIds = <String>{};
     final Set<String> usableIds = <String>{};
     for (final GuildEmojiEntry emoji in allEmojis) {
-      knownIds.add(emoji.id);
       if (composerCanUseGuildEmoji(
         emoji: emoji,
         hasGlobalEmojiAccess: hasGlobalEmojiAccess,
@@ -391,7 +399,6 @@ class ComposerSendFlow {
     }
     return CustomEmojiSendContext(
       markdownByName: markdownByName,
-      knownIds: knownIds,
       usableIds: usableIds,
     );
   }
