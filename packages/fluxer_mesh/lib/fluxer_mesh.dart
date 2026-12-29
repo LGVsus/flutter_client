@@ -659,6 +659,23 @@ class MeshInboxDeviceRegistration {
   final bool created;
 }
 
+class MeshInboxTargetStatus {
+  const MeshInboxTargetStatus({
+    required this.anyTarget,
+    required this.onlineTarget,
+  });
+
+  factory MeshInboxTargetStatus.fromMap(Map<Object?, Object?> map) {
+    return MeshInboxTargetStatus(
+      anyTarget: _asBool(map['any_target']),
+      onlineTarget: _asBool(map['online_target']),
+    );
+  }
+
+  final bool anyTarget;
+  final bool onlineTarget;
+}
+
 class MeshInboxEntry {
   const MeshInboxEntry({
     required this.messageId,
@@ -813,18 +830,18 @@ Future<bool> revokeMeshInboxDevice({required String nodeId}) async {
   return result ?? false;
 }
 
-Future<bool> hasOnlineMeshInboxTarget({
+Future<MeshInboxTargetStatus> meshInboxTargetStatus({
   required String channelId,
   required List<String> recipientUserIds,
 }) async {
-  final bool? result = await _invoke<bool>(
-    'hasOnlineInboxTarget',
+  final Object? result = await _invoke<Object?>(
+    'inboxTargetStatus',
     <String, Object?>{
       'channel_id': channelId,
       'recipient_user_ids': recipientUserIds,
     },
   );
-  return result ?? false;
+  return MeshInboxTargetStatus.fromMap(_asMap(result));
 }
 
 Future<MeshInboxSentMessage> sendMeshInboxMessage({

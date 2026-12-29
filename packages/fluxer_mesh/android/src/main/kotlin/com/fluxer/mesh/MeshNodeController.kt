@@ -455,21 +455,23 @@ class MeshNodeController(
     fun revokeInboxDevice(nodeId: String): Boolean =
         requireInboxClient().revokeDevice(nodeId, requireInboxToken()).requireRelayOk()
 
-    fun hasOnlineInboxTarget(
+    fun inboxTargetStatus(
         channelId: String,
         recipientUserIds: List<String>,
-    ): Boolean {
+    ): Map<String, Boolean> {
         val userIds =
             recipientUserIds
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
         if (userIds.isEmpty()) {
-            return false
+            return mapOf("any_target" to false, "online_target" to false)
         }
         val client = requireInboxClient()
         val token = requireInboxToken()
         val ownNodeId = requireIdentity().nodeId
+        var anyTarget = false
+        var onlineTarget = false
         for (offset in userIds.indices step MESH_DEVICE_QUERY_MAX_USERS) {
             val chunk =
                 userIds.subList(
@@ -479,17 +481,23 @@ class MeshNodeController(
             val users = client.queryDevices(channelId, chunk, token).requireRelayOk()
             for (user in users) {
                 for (device in user.devices) {
-                    if (
-                        device.nodeId != ownNodeId &&
-                        device.online &&
-                        isValidMeshNodeId(device.nodeId)
-                    ) {
-                        return true
+                    if (device.nodeId == ownNodeId) {
+                        continue
+                    }
+                    if (!isValidMeshNodeId(device.nodeId)) {
+                        continue
+                    }
+                    anyTarget = true
+                    if (device.online) {
+                        onlineTarget = true
                     }
                 }
             }
         }
-        return false
+        return mapOf(
+            "any_target" to anyTarget,
+            "online_target" to onlineTarget,
+        )
     }
 
     fun sendInboxMessage(

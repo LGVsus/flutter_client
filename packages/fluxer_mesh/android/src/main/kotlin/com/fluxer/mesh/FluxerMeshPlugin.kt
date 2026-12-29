@@ -221,8 +221,8 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         "listInboxDevices" -> controller.listOwnInboxDevices()
                         "revokeInboxDevice" ->
                             controller.revokeInboxDevice(args.requireString("node_id"))
-                        "hasOnlineInboxTarget" ->
-                            controller.hasOnlineInboxTarget(
+                        "inboxTargetStatus" ->
+                            controller.inboxTargetStatus(
                                 channelId = args.requireString("channel_id"),
                                 recipientUserIds =
                                     args.optionalStringList("recipient_user_ids")
@@ -404,7 +404,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "registerInboxDevice",
                 "listInboxDevices",
                 "revokeInboxDevice",
-                "hasOnlineInboxTarget",
+                "inboxTargetStatus",
                 "sendInboxMessage",
                 "pullInbox",
                 "openInboxEnvelope",

@@ -557,26 +557,30 @@ class MeshRuntime {
     return null;
   }
 
-  Future<bool> hasOnlineInboxTarget({
+  Future<MeshInboxTargetStatus> inboxTargetStatus({
     required String channelId,
     required List<String> recipientUserIds,
   }) async {
+    const MeshInboxTargetStatus none = MeshInboxTargetStatus(
+      anyTarget: false,
+      onlineTarget: false,
+    );
     final String? userId = _activeUserId;
     if (userId == null || _disposed || !_canSendInbox()) {
-      return false;
+      return none;
     }
     final List<String> recipients = _meshRecipientsForUser(
       recipientUserIds,
       userId,
     );
     try {
-      return await hasOnlineMeshInboxTarget(
+      return await meshInboxTargetStatus(
         channelId: channelId,
         recipientUserIds: recipients,
       );
     } on Object catch (error) {
       _warn('Mesh target check failed: ${_describeError(error)}');
-      return false;
+      return none;
     }
   }
 

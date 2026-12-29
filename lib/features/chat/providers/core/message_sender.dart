@@ -164,7 +164,7 @@ class MessageSender {
       pendingAttachments: const <PendingAttachment>[],
       uploadNotifier: null,
       guildIdHint: null,
-      queueIfUnavailable: true,
+      keepQueued: true,
     );
     if (handled) {
       return;
@@ -1243,7 +1243,7 @@ class MessageSender {
     required CloudUploadController? uploadNotifier,
     String? guildIdHint,
     bool returnFalseOnFailure = false,
-    bool queueIfUnavailable = false,
+    bool keepQueued = false,
   }) async {
     if (!isFluxerMeshSupported ||
         !MeshConfig.isConfigured ||
@@ -1266,6 +1266,7 @@ class MessageSender {
     }
     final List<String> seededAttachmentIds = <String>[];
     bool meshAttemptCompleted = false;
+    bool allowQueue = keepQueued;
     try {
       final db.FluxerDatabase database = ref.read(fluxerDatabaseProvider);
       final db.User? currentUser = await database.userDao.getUserById(
@@ -1331,13 +1332,15 @@ class MessageSender {
         }
       }
       final MeshRuntime mesh = ref.read(meshRuntimeProvider);
-      if (hasAttachments &&
-          !queueIfUnavailable &&
-          !await mesh.hasOnlineInboxTarget(
-            channelId: channelId,
-            recipientUserIds: recipientUserIds,
-          )) {
-        return false;
+      if (!allowQueue) {
+        final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
+          channelId: channelId,
+          recipientUserIds: recipientUserIds,
+        );
+        if (!targetStatus.anyTarget) {
+          return false;
+        }
+        allowQueue = true;
       }
       final List<Attachment> meshAttachments = <Attachment>[];
       int attachmentBytes = 0;
@@ -1426,9 +1429,9 @@ class MessageSender {
         kind: 'message',
         messageId: clientNonce,
         attachmentBytes: attachmentBytes,
-        queueIfUnavailable: queueIfUnavailable,
+        queueIfUnavailable: allowQueue,
       );
-      if (sent == null && !queueIfUnavailable) {
+      if (sent == null && !allowQueue) {
         await _discardMeshAttachmentSeeds(
           mesh,
           channelId: channelId,
@@ -1580,7 +1583,7 @@ class MessageSender {
             attachmentIds: seededAttachmentIds,
           );
         }
-        if (returnFalseOnFailure || !queueIfUnavailable) {
+        if (returnFalseOnFailure || !allowQueue) {
           return false;
         }
       }
