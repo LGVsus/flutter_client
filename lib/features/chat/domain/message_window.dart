@@ -149,7 +149,7 @@ WindowPageResult applyOlderPage({
   required bool pageIndicatesMoreOlder,
 }) {
   if (window.messages.isEmpty ||
-      window.messages.first.id != requestedBeforeId) {
+      oldestServerBackedMessageId(window.messages) != requestedBeforeId) {
     return const WindowPageSuperseded();
   }
   if (page.isEmpty) {

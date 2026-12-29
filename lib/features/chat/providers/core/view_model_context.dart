@@ -16,6 +16,7 @@ import 'package:fluxer_app/features/chat/providers/core/parked_windows.dart';
 import 'package:fluxer_app/features/chat/providers/core/read_tracker.dart';
 import 'package:fluxer_app/features/chat/providers/core/realtime_sync.dart';
 import 'package:fluxer_app/features/chat/providers/core/view_state.dart';
+import 'package:fluxer_app/features/chat/utils/messages/message_page_sync.dart';
 import 'package:fluxer_app/shared/providers/guild_user_display_provider.dart';
 import 'package:fluxer_dart/export.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -56,8 +57,11 @@ class ViewModelContext {
     if (state.messages.isEmpty) {
       return false;
     }
-    final String oldestId = state.messages.first.id;
-    final String newestId = state.messages.last.id;
+    final String? oldestId = oldestServerBackedMessageId(state.messages);
+    final String? newestId = newestServerBackedMessageId(state.messages);
+    if (oldestId == null || newestId == null) {
+      return false;
+    }
     return compareSnowflakeIds(messageId, oldestId) >= 0 &&
         compareSnowflakeIds(messageId, newestId) <= 0;
   }

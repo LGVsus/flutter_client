@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/theme/fluxer_theme_extension.dart';
 import 'package:fluxer_app/features/bookmarks/utils/saved_message_actions.dart';
-import 'package:fluxer_app/features/chat/data/message_repository.dart';
 import 'package:fluxer_app/features/chat/domain/fullscreen_video_launch_context.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_media_menu_target.dart';
@@ -168,11 +167,10 @@ class _MessageContextMenuItems extends ConsumerWidget {
     WidgetRef ref,
     Reaction reaction,
   ) {
-    final MessageRepository repository = ref.read(messageRepositoryProvider);
     Navigator.of(menuContext).pop();
     unawaited(
       removeAllReactionsForEmoji(
-        repository: repository,
+        ref: ref,
         message: message,
         reaction: reaction,
       ),
@@ -182,9 +180,8 @@ class _MessageContextMenuItems extends ConsumerWidget {
   List<List<Widget>> _buildGroups(BuildContext context, WidgetRef ref) {
     final FluxerLocalizations l10n = FluxerLocalizations.of(context);
     void select(MessageAction action, FluxerKeyModifiers modifiers) =>
-        Navigator.of(
-          context,
-        ).pop<MessageMenuSelection>((action: action, modifiers: modifiers));
+        Navigator.of(context)
+            .pop<MessageMenuSelection>((action: action, modifiers: modifiers));
     void pop(MessageAction action) =>
         select(action, FluxerKeyModifiers.current());
     if (message.hasFailed) {

@@ -277,10 +277,7 @@ Future<void> _downloadToMobileStorage({
           filename: resolvedFilename,
           contentType: contentType,
         ) ||
-        isVideoAttachment(
-          filename: resolvedFilename,
-          contentType: contentType,
-        );
+        isVideoAttachment(filename: resolvedFilename, contentType: contentType);
     if (needsGalleryAccess && !await _ensureGalleryAccess()) {
       _showGalleryAccessToast(toast, l10n, productName);
       return;
@@ -377,8 +374,7 @@ Future<void> _downloadToFilePicker({
       return;
     }
   }
-  if (mesh != null &&
-      await meshAttachmentHttpFallbackBlocked(context, mesh)) {
+  if (mesh != null && await meshAttachmentHttpFallbackBlocked(context, mesh)) {
     _showFailureToast(toast, l10n.chatAttachmentDownloadFailedToast);
     return;
   }
@@ -416,6 +412,27 @@ Future<String?> downloadMeshAttachmentFile({
   required String filename,
   String? url,
 }) async {
+  try {
+    final ProviderContainer container = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
+    final MeshRuntime runtime = container.read(meshRuntimeProvider);
+    if (runtime.contentPlaneReady) {
+      final MeshChatAttachmentState state = await runtime.chatAttachmentState(
+        channelId: locator.channelId,
+        messageId: locator.messageId,
+        attachmentId: locator.attachmentId,
+        includeRemoteSeeders: false,
+      );
+      final String localPath = state.localPath?.trim() ?? '';
+      if (localPath.isNotEmpty && await File(localPath).exists()) {
+        return localPath;
+      }
+    }
+  } on Object catch (error) {
+    talker.warning('[FluxerMesh] Chat local path lookup failed: $error');
+  }
   final Uint8List? bytes = await _downloadMeshAttachmentBytes(
     context,
     locator,
@@ -452,11 +469,12 @@ Future<String?> _guildIdForMeshDownload(
   ProviderContainer container,
   String channelId,
 ) async {
-  final String? guildId = (await container
-          .read(fluxerDatabaseProvider)
-          .channelDao
-          .getChannelById(channelId))
-      ?.guildId;
+  final String? guildId =
+      (await container
+              .read(fluxerDatabaseProvider)
+              .channelDao
+              .getChannelById(channelId))
+          ?.guildId;
   return guildId == null || guildId.isEmpty ? null : guildId;
 }
 
@@ -482,7 +500,9 @@ Future<void> _recordDirectAttachmentDownload(
           guildId: guildId,
         );
   } on Object catch (error) {
-    talker.warning('[FluxerMesh] Direct download traffic record failed: $error');
+    talker.warning(
+      '[FluxerMesh] Direct download traffic record failed: $error',
+    );
   }
 }
 
@@ -606,12 +626,11 @@ Future<Uint8List?> _downloadMeshAttachmentBytes(
           : () => downloadAttachmentBytesForMesh(trimmedFallbackUrl),
       fallbackRangeDownload: trimmedFallbackUrl.isEmpty
           ? null
-          : (int offset, int length) =>
-                downloadAttachmentRangeBytesForMesh(
-                  trimmedFallbackUrl,
-                  offset,
-                  length,
-                ),
+          : (int offset, int length) => downloadAttachmentRangeBytesForMesh(
+              trimmedFallbackUrl,
+              offset,
+              length,
+            ),
       fallbackFilename: filename,
     );
     talker.info(

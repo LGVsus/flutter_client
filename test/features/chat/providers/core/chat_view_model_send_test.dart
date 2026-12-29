@@ -278,6 +278,90 @@ void main() {
           .last;
       expect(latest.reactions.single.hasReacted, isTrue);
     });
+
+    test('uses the message channel instead of the open channel', () async {
+      final String latestId = _snowflakeForUtc(DateTime.utc(2026, 6, 16, 12));
+      final _SendAdapter adapter = _SendAdapter(
+        serverMessageId: _snowflakeForUtc(DateTime.utc(2026, 6, 17, 12)),
+      );
+      final (container, _, _) = await setUpChannel(adapter: adapter);
+      final ChatViewModel notifier = container.read(
+        chatViewModelProvider.notifier,
+      );
+      notifier.state = notifier.state.copyWith(
+        write: (
+          messages: <Message>[
+            _msg(
+              id: latestId,
+              authorId: 'other',
+            ).copyWith(channelId: 'channel-2'),
+          ],
+          origin: MessagesOrigin.localMutation,
+        ),
+      );
+
+      await notifier.toggleReaction(latestId, '👍');
+      await _flushAsync();
+      await notifier.toggleReaction(latestId, '👍');
+      await _flushAsync();
+
+      expect(adapter.reactionPuts, <String>[
+        '/v1/channels/channel-2/messages/$latestId/reactions/👍/@me',
+      ]);
+      expect(adapter.reactionDeletes, <String>[
+        '/v1/channels/channel-2/messages/$latestId/reactions/👍/@me',
+      ]);
+    });
+
+    test('local mesh reactions do not call the quota API', () async {
+      final (container, adapter, _, _) = await setUpWithHistory();
+      final ChatViewModel notifier = container.read(
+        chatViewModelProvider.notifier,
+      );
+      final String meshId = _snowflakeForUtc(DateTime.utc(2026, 6, 18, 12));
+      final Message meshMessage = _msg(
+        id: meshId,
+        authorId: 'other',
+      ).copyWith(deliveryState: MessageDeliveryState.mesh);
+      expect(notifier.insertLocalMessage(meshMessage), isTrue);
+      await _flushAsync();
+
+      await notifier.toggleReaction(meshId, '👍');
+      await _flushAsync();
+
+      Message current = container
+          .read(chatViewModelProvider)
+          .messages
+          .firstWhere((Message message) => message.id == meshId);
+      expect(current.reactions.single.hasReacted, isTrue);
+      expect(current.reactions.single.count, 1);
+      expect(adapter.reactionPuts, isEmpty);
+      expect(adapter.reactionDeletes, isEmpty);
+
+      await notifier.toggleReaction(meshId, '👍');
+      await _flushAsync();
+
+      current = container
+          .read(chatViewModelProvider)
+          .messages
+          .firstWhere((Message message) => message.id == meshId);
+      expect(current.reactions, isEmpty);
+      expect(adapter.reactionPuts, isEmpty);
+      expect(adapter.reactionDeletes, isEmpty);
+
+      await notifier.toggleReaction(meshId, '👍');
+      await _flushAsync();
+      await notifier.removeAllReactionsForEmojiOnMessage(meshId, '👍');
+      await _flushAsync();
+
+      current = container
+          .read(chatViewModelProvider)
+          .messages
+          .firstWhere((Message message) => message.id == meshId);
+      expect(current.reactions, isEmpty);
+      expect(adapter.reactionPuts, isEmpty);
+      expect(adapter.reactionDeletes, isEmpty);
+    });
   });
 
   test(
@@ -308,54 +392,50 @@ void main() {
     },
   );
 
-  test(
-    'own send covers the optimistic row with pending auto-ack in the same state',
-    () async {
-      final String serverMessageId = _snowflakeForUtc(
-        DateTime.now().toUtc().add(const Duration(hours: 1)),
-      );
-      final _SendAdapter adapter = _SendAdapter(
-        serverMessageId: serverMessageId,
-      )..holdSend = true;
-      final (container, _, _) = await setUpChannel(adapter: adapter);
-      addTearDown(adapter.releaseSend);
+  test('own send covers the optimistic row with pending auto-ack in the same state', () async {
+    final String serverMessageId = _snowflakeForUtc(
+      DateTime.now().toUtc().add(const Duration(hours: 1)),
+    );
+    final _SendAdapter adapter = _SendAdapter(serverMessageId: serverMessageId)
+      ..holdSend = true;
+    final (container, _, _) = await setUpChannel(adapter: adapter);
+    addTearDown(adapter.releaseSend);
 
-      final List<ChatViewState> sendingStates = <ChatViewState>[];
-      final ProviderSubscription<ChatViewState> subscription = container.listen(
-        chatViewModelProvider,
-        (_, ChatViewState next) {
-          if (next.messages.any(
-            (Message message) =>
-                message.deliveryState == MessageDeliveryState.sending,
-          )) {
-            sendingStates.add(next);
-          }
-        },
-      );
-      addTearDown(subscription.close);
-
-      await container
-          .read(chatViewModelProvider.notifier)
-          .sendMessage(text: 'hi');
-
-      expect(sendingStates, isNotEmpty);
-      for (final ChatViewState sendingState in sendingStates) {
-        final Message optimistic = sendingState.messages.lastWhere(
+    final List<ChatViewState> sendingStates = <ChatViewState>[];
+    final ProviderSubscription<ChatViewState> subscription = container.listen(
+      chatViewModelProvider,
+      (_, ChatViewState next) {
+        if (next.messages.any(
           (Message message) =>
               message.deliveryState == MessageDeliveryState.sending,
-        );
-        expect(sendingState.pendingAutoAckMessageId, optimistic.id);
-        expect(sendingState.stickyUnreadMessageId, isNull);
-      }
+        )) {
+          sendingStates.add(next);
+        }
+      },
+    );
+    addTearDown(subscription.close);
 
-      adapter.releaseSend();
-      await _flushAsync();
+    await container
+        .read(chatViewModelProvider.notifier)
+        .sendMessage(text: 'hi');
 
-      final ChatViewState delivered = container.read(chatViewModelProvider);
-      expect(delivered.messages.last.id, serverMessageId);
-      expect(delivered.pendingAutoAckMessageId, serverMessageId);
-    },
-  );
+    expect(sendingStates, isNotEmpty);
+    for (final ChatViewState sendingState in sendingStates) {
+      final Message optimistic = sendingState.messages.lastWhere(
+        (Message message) =>
+            message.deliveryState == MessageDeliveryState.sending,
+      );
+      expect(sendingState.pendingAutoAckMessageId, optimistic.id);
+      expect(sendingState.stickyUnreadMessageId, isNull);
+    }
+
+    adapter.releaseSend();
+    await _flushAsync();
+
+    final ChatViewState delivered = container.read(chatViewModelProvider);
+    expect(delivered.messages.last.id, serverMessageId);
+    expect(delivered.pendingAutoAckMessageId, serverMessageId);
+  });
 
   test('gateway echo for an already-delivered message is batched', () async {
     final (container, _, serverMessageId) = await setUpChannel();
@@ -617,36 +697,33 @@ void main() {
     return (container, adapter, notifier, editedId);
   }
 
-  test(
-    'saving an edit leaves edit mode and shows the new text before the server answers',
-    () async {
-      final (container, adapter, notifier, editedId) = await setUpPendingEdit();
+  test('saving an edit leaves edit mode and shows the new text before the server answers', () async {
+    final (container, adapter, notifier, editedId) = await setUpPendingEdit();
 
-      final Future<void> save = notifier.saveEditedMessage(text: 'Test 2');
-      await _flushAsync();
+    final Future<void> save = notifier.saveEditedMessage(text: 'Test 2');
+    await _flushAsync();
 
-      final ChatViewState pending = container.read(chatViewModelProvider);
-      expect(pending.editingMessage, isNull);
-      expect(pending.messageText, 'typed draft');
-      final Message optimistic = pending.messages.firstWhere(
-        (Message m) => m.id == editedId,
-      );
-      expect(optimistic.content, 'Test 2');
-      expect(optimistic.editedTimestamp, isNotNull);
+    final ChatViewState pending = container.read(chatViewModelProvider);
+    expect(pending.editingMessage, isNull);
+    expect(pending.messageText, 'typed draft');
+    final Message optimistic = pending.messages.firstWhere(
+      (Message m) => m.id == editedId,
+    );
+    expect(optimistic.content, 'Test 2');
+    expect(optimistic.editedTimestamp, isNotNull);
 
-      adapter.releaseEdit();
-      await save;
-      await _flushAsync();
+    adapter.releaseEdit();
+    await save;
+    await _flushAsync();
 
-      final ChatViewState settled = container.read(chatViewModelProvider);
-      expect(adapter.lastEditContent, 'Test 2');
-      expect(
-        settled.messages.firstWhere((Message m) => m.id == editedId).content,
-        'Test 2',
-      );
-      expect(settled.messageText, 'typed draft');
-    },
-  );
+    final ChatViewState settled = container.read(chatViewModelProvider);
+    expect(adapter.lastEditContent, 'Test 2');
+    expect(
+      settled.messages.firstWhere((Message m) => m.id == editedId).content,
+      'Test 2',
+    );
+    expect(settled.messageText, 'typed draft');
+  });
 
   test('a message sent while an edit is in flight still goes out', () async {
     final (container, adapter, notifier, _) = await setUpPendingEdit();
@@ -1150,32 +1227,29 @@ void main() {
     },
   );
 
-  test(
-    'send failure under the new conversation limit shows the server message',
-    () async {
-      const String serverMessage =
-          "You can't start new conversations right now. Please try again later.";
-      final (container, _, _) = await setUpChannel(
-        adapter: _SendAdapter(
-          serverMessageId: _snowflakeForUtc(DateTime.utc(2026, 6, 16, 12)),
-          failureCode: 'NEW_CONVERSATIONS_LIMITED',
-          failureStatus: 403,
-          failureMessage: serverMessage,
-        ),
-      );
-      final notifier = container.read(chatViewModelProvider.notifier);
+  test('send failure under the new conversation limit shows the server message', () async {
+    const String serverMessage =
+        "You can't start new conversations right now. Please try again later.";
+    final (container, _, _) = await setUpChannel(
+      adapter: _SendAdapter(
+        serverMessageId: _snowflakeForUtc(DateTime.utc(2026, 6, 16, 12)),
+        failureCode: 'NEW_CONVERSATIONS_LIMITED',
+        failureStatus: 403,
+        failureMessage: serverMessage,
+      ),
+    );
+    final notifier = container.read(chatViewModelProvider.notifier);
 
-      await notifier.sendMessage(text: 'hi there');
-      await _flushAsync();
+    await notifier.sendMessage(text: 'hi there');
+    await _flushAsync();
 
-      final ChatViewState state = container.read(chatViewModelProvider);
-      expect(state.errorMessage, isNull);
-      expect(state.messages, hasLength(2));
-      expect(state.messages.first.hasFailed, isTrue);
-      expect(state.messages.last.isClientSystemMessage, isTrue);
-      expect(state.messages.last.content, serverMessage);
-    },
-  );
+    final ChatViewState state = container.read(chatViewModelProvider);
+    expect(state.errorMessage, isNull);
+    expect(state.messages, hasLength(2));
+    expect(state.messages.first.hasFailed, isTrue);
+    expect(state.messages.last.isClientSystemMessage, isTrue);
+    expect(state.messages.last.content, serverMessage);
+  });
 
   group('send while the connection is down', () {
     Future<(ProviderContainer, _SendAdapter, String, _StateGatewayConnection)>
@@ -1749,9 +1823,8 @@ void main() {
       final (container, _, _) = await setUpChannel(
         adapter: _SendAdapter(serverMessageId: _snowflakeForUtc(acceptedAt)),
         overrides: <Override>[
-          isSlowmodeImmuneProvider(
-            'channel-1',
-          ).overrideWith((ref) => Future<bool>.value(false)),
+          isSlowmodeImmuneProvider('channel-1')
+              .overrideWith((ref) => Future<bool>.value(false)),
         ],
       );
 
@@ -1781,9 +1854,8 @@ void main() {
           attachmentUploadClientProvider.overrideWithValue(
             _ImmediateUploadClient(apiDio: Dio(), uploadDio: Dio()),
           ),
-          isSlowmodeImmuneProvider(
-            'channel-1',
-          ).overrideWith((ref) => Future<bool>.value(false)),
+          isSlowmodeImmuneProvider('channel-1')
+              .overrideWith((ref) => Future<bool>.value(false)),
         ],
       );
       final notifier = container.read(chatViewModelProvider.notifier);
@@ -2035,47 +2107,44 @@ void main() {
       expect(adapter.messagePostCount, 1);
     });
 
-    test(
-      'a failed forward fails its comment and retries with the forward reference',
-      () async {
-        final (container, adapter, notifier) = await setUpForward(
-          adapter: _SendAdapter(
-            serverMessageId: _snowflakeForUtc(DateTime.utc(2026, 6, 16, 12)),
-            failureCode: 'UNKNOWN_CHANNEL',
-          ),
-        );
+    test('a failed forward fails its comment and retries with the forward reference', () async {
+      final (container, adapter, notifier) = await setUpForward(
+        adapter: _SendAdapter(
+          serverMessageId: _snowflakeForUtc(DateTime.utc(2026, 6, 16, 12)),
+          failureCode: 'UNKNOWN_CHANNEL',
+        ),
+      );
 
-        await notifier.forwardMessage(
-          sourceChannelId: 'channel-1',
-          sourceMessageId: 'src-1',
-          sourceGuildId: 'guild-1',
-          destinationChannelIds: <String>['channel-1'],
-          attachmentIds: <String>['att-1'],
-          comment: 'look at this',
-        );
-        await _flushAsync();
+      await notifier.forwardMessage(
+        sourceChannelId: 'channel-1',
+        sourceMessageId: 'src-1',
+        sourceGuildId: 'guild-1',
+        destinationChannelIds: <String>['channel-1'],
+        attachmentIds: <String>['att-1'],
+        comment: 'look at this',
+      );
+      await _flushAsync();
 
-        final List<Message> failed = localSends(container);
-        expect(failed, hasLength(2));
-        expect(failed.every((Message m) => m.hasFailed), isTrue);
-        expect(adapter.messagePostCount, 1);
+      final List<Message> failed = localSends(container);
+      expect(failed, hasLength(2));
+      expect(failed.every((Message m) => m.hasFailed), isTrue);
+      expect(adapter.messagePostCount, 1);
 
-        adapter
-          ..failureCode = null
-          ..lastBody = null;
-        await notifier.retryMessageSend(failed.first.id);
-        await _flushAsync();
+      adapter
+        ..failureCode = null
+        ..lastBody = null;
+      await notifier.retryMessageSend(failed.first.id);
+      await _flushAsync();
 
-        expect(adapter.lastBody?['nonce'], failed.first.clientNonce);
-        expect(adapter.lastBody?['message_reference'], <String, dynamic>{
-          'type': 1,
-          'channel_id': 'channel-1',
-          'message_id': 'src-1',
-          'guild_id': 'guild-1',
-          'attachment_ids': <String>['att-1'],
-        });
-      },
-    );
+      expect(adapter.lastBody?['nonce'], failed.first.clientNonce);
+      expect(adapter.lastBody?['message_reference'], <String, dynamic>{
+        'type': 1,
+        'channel_id': 'channel-1',
+        'message_id': 'src-1',
+        'guild_id': 'guild-1',
+        'attachment_ids': <String>['att-1'],
+      });
+    });
   });
 
   test(
@@ -2175,6 +2244,7 @@ class _SendAdapter implements HttpClientAdapter {
   Map<String, dynamic>? lastBody;
   int messagePostCount = 0;
   final List<String> reactionPuts = <String>[];
+  final List<String> reactionDeletes = <String>[];
   String? lastEditContent;
   int editRequestCount = 0;
   bool holdSend = false;
@@ -2219,9 +2289,8 @@ class _SendAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final String path = options.uri.path;
-    final bool isMessages = RegExp(
-      r'/channels/([^/]+)/messages$',
-    ).hasMatch(path);
+    final bool isMessages = RegExp(r'/channels/([^/]+)/messages$')
+        .hasMatch(path);
     if (options.method == 'GET' && isMessages) {
       final bool isAround = options.uri.queryParameters.containsKey('around');
       if (!isAround && holdLatestFetch) {
@@ -2292,8 +2361,14 @@ class _SendAdapter implements HttpClientAdapter {
       }
       return _json(sent);
     }
-    if (options.method == 'PUT' && path.contains('/reactions/')) {
-      reactionPuts.add(Uri.decodeComponent(path));
+    if ((options.method == 'PUT' || options.method == 'DELETE') &&
+        path.contains('/reactions/')) {
+      final String decodedPath = Uri.decodeComponent(path);
+      if (options.method == 'PUT') {
+        reactionPuts.add(decodedPath);
+      } else {
+        reactionDeletes.add(decodedPath);
+      }
       return ResponseBody.fromString('', 204);
     }
     if (options.method == 'POST' && path.endsWith('/read-states/ack')) {
@@ -2336,9 +2411,8 @@ class _SendAdapter implements HttpClientAdapter {
         final String? raw = await _readRequestBody(requestStream, options.data);
         final RegExpMatch? contentMatch = raw == null
             ? null
-            : RegExp(
-                r'name="content"\r?\n\r?\n([\s\S]*?)\r?\n--',
-              ).firstMatch(raw);
+            : RegExp(r'name="content"\r?\n\r?\n([\s\S]*?)\r?\n--')
+                  .firstMatch(raw);
         lastEditContent = contentMatch?.group(1);
         editRequestCount++;
         if (holdEdit) {

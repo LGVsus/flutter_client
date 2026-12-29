@@ -72,13 +72,12 @@ class NotificationReplyBridge(
         private fun attachReplyAction(context: Context, action: NotificationReplyAction): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             val status = postedNotification(manager, action.id, action.tag) ?: return false
-            if (hasReplyAction(status.notification)) {
-                return true
-            }
             val builder = Notification.Builder.recoverBuilder(context, status.notification)
             builder.setOnlyAlertOnce(true)
-            builder.addAction(notificationAction(context, action))
-            builder.addAction(markReadAction(context, action))
+            builder.setActions(
+                notificationAction(context, action),
+                markReadAction(context, action),
+            )
             builder.addExtras(Bundle().apply { putString(EXTRA_MESSAGE_ID, action.messageId) })
             publish(manager, action.id, action.tag, builder.build())
             return true
@@ -106,13 +105,6 @@ class NotificationReplyBridge(
             tag: String?,
         ) = manager.activeNotifications.firstOrNull { statusBar ->
             statusBar.id == id && (tag.isNullOrEmpty() || statusBar.tag == tag)
-        }
-
-        private fun hasReplyAction(notification: Notification): Boolean {
-            val actions = notification.actions ?: return false
-            return actions.any { action ->
-                action.remoteInputs?.any { it.resultKey == EXTRA_REPLY_TEXT } == true
-            }
         }
 
         private fun publish(

@@ -13,7 +13,9 @@ import 'package:fluxer_app/features/chat/domain/media_options_launch_context.dar
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/presentation/sheets/mobile_media_options_sheet.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/load_error_placeholder.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/media/local_video_thumbnail.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/network_image.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/media/thumb_hash_placeholder.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/download_service.dart';
 import 'package:fluxer_app/features/chat/utils/media/favorite_media_utils.dart';
@@ -61,6 +63,7 @@ Future<void> showAttachmentMediaViewer(
   int initialIndex = 0,
   String? channelId,
   void Function(int index)? onForward,
+  Future<void> Function(int index)? onPlayVideo,
   MessageMediaActionScope? actionScope,
   bool downloadsHidden = false,
   VoidCallback? onViewPost,
@@ -79,6 +82,7 @@ Future<void> showAttachmentMediaViewer(
         initialIndex: clampedInitialIndex,
         channelId: channelId,
         onForward: onForward,
+        onPlayVideo: onPlayVideo,
         actionScope: actionScope,
         downloadsHidden: downloadsHidden,
         onViewPost: onViewPost,
@@ -96,6 +100,7 @@ class AttachmentMediaViewerShell extends ConsumerStatefulWidget {
     required this.initialIndex,
     this.channelId,
     this.onForward,
+    this.onPlayVideo,
     this.actionScope,
     this.downloadsHidden = false,
     this.onViewPost,
@@ -107,6 +112,8 @@ class AttachmentMediaViewerShell extends ConsumerStatefulWidget {
   final String? channelId;
 
   final void Function(int index)? onForward;
+
+  final Future<void> Function(int index)? onPlayVideo;
 
   final MessageMediaActionScope? actionScope;
 
@@ -763,9 +770,8 @@ class _AttachmentMediaViewerShellState
               currentItem.filename,
               ?dimensions,
               ?sizeLabel,
-              NumberFormat.percentPattern(
-                l10n.localeName,
-              ).format((_desktopScale * 100).round() / 100),
+              NumberFormat.percentPattern(l10n.localeName)
+                  .format((_desktopScale * 100).round() / 100),
             ],
           ),
         ),
@@ -1181,49 +1187,125 @@ class _AttachmentMediaViewerShellState
         (AppearancePreferencesState state) => state.hdrDisplayMode,
       ),
     );
-    final String imageUrl = buildHdrAwareDisplayImageUrl(
-      url: item.url,
-      proxyUrl: item.proxyUrl,
-      mode: hdrDisplayMode,
-      contentType: item.contentType,
-      animated: item.animated,
-    );
-    const Widget errorPlaceholder = MediaLoadErrorPlaceholder();
-    final int? decodeCap = item.mayBeAnimated
-        ? null
-        : _pageDecodeCap ??=
-              (MediaQuery.sizeOf(context).longestSide *
-                      MediaQuery.devicePixelRatioOf(context) *
-                      _pageDecodeScreenFactor)
-                  .ceil();
-    final bool isPortrait = (item.height ?? 0) > (item.width ?? 0);
-    final String? localPath = item.localPath;
-    final Widget image = localPath != null
-        ? Image.file(
-            File(localPath),
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => errorPlaceholder,
-          )
-        : imageUrl.isEmpty
-        ? errorPlaceholder
-        : AllowImageFrameAnimation(
-            child: ChatNetworkImage(
-              imageUrl: imageUrl,
-              filename: item.filename,
-              contentType: item.contentType,
-              memCacheWidth: isPortrait ? null : decodeCap,
-              memCacheHeight: isPortrait ? decodeCap : null,
-              errorPlaceholder: errorPlaceholder,
+    final Widget media;
+    if (item.isVideo) {
+      final Widget placeholder = MediaThumbHashPlaceholder(
+        thumbHash: item.thumbHash,
+        fallback: const ColoredBox(
+          color: Colors.black,
+          child: Center(
+            child: Icon(
+              Icons.videocam_rounded,
+              color: Colors.white54,
+              size: 48,
             ),
-          );
-    final Widget media = MatureMediaOverlay(
-      channelId: widget.channelId,
-      isMatureMedia: item.isMatureMedia,
-      mediaUrl: item.effectiveUrl,
-      placeholderSize: _itemSize(item),
-      thumbHash: item.thumbHash,
-      child: image,
-    );
+          ),
+        ),
+      );
+      final String? localPath = item.localPath;
+      final String? posterUrl = item.posterUrl;
+      final Widget poster = localPath != null && localPath.isNotEmpty
+          ? LocalVideoThumbnail(
+              path: localPath,
+              fit: BoxFit.contain,
+              placeholder: placeholder,
+            )
+          : posterUrl != null && posterUrl.trim().isNotEmpty
+          ? ChatNetworkImage(
+              imageUrl: posterUrl,
+              filename: item.filename,
+              fit: BoxFit.contain,
+              placeholder: placeholder,
+              errorPlaceholder: placeholder,
+            )
+          : placeholder;
+      final Future<void> Function(int index)? onPlayVideo = widget.onPlayVideo;
+      final Widget video = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPlayVideo == null ? null : () => unawaited(onPlayVideo(index)),
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            poster,
+            if (onPlayVideo != null)
+              Center(
+                child: Semantics(
+                  button: true,
+                  label: FluxerLocalizations.of(context)
+                      .chatAttachmentVideoPlay,
+                  child: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: PhosphorIcon(
+                        PhosphorIconsFill.play,
+                        size: 28,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+      media = MatureMediaOverlay(
+        channelId: widget.channelId,
+        isMatureMedia: item.isMatureMedia,
+        mediaUrl: item.effectiveUrl,
+        placeholderSize: _itemSize(item),
+        thumbHash: item.thumbHash,
+        child: video,
+      );
+    } else {
+      final String imageUrl = buildHdrAwareDisplayImageUrl(
+        url: item.url,
+        proxyUrl: item.proxyUrl,
+        mode: hdrDisplayMode,
+        contentType: item.contentType,
+        animated: item.animated,
+      );
+      const Widget errorPlaceholder = MediaLoadErrorPlaceholder();
+      final int? decodeCap = item.mayBeAnimated
+          ? null
+          : _pageDecodeCap ??=
+                (MediaQuery.sizeOf(context).longestSide *
+                        MediaQuery.devicePixelRatioOf(context) *
+                        _pageDecodeScreenFactor)
+                    .ceil();
+      final bool isPortrait = (item.height ?? 0) > (item.width ?? 0);
+      final String? localPath = item.localPath;
+      final Widget image = localPath != null
+          ? Image.file(
+              File(localPath),
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => errorPlaceholder,
+            )
+          : imageUrl.isEmpty
+          ? errorPlaceholder
+          : AllowImageFrameAnimation(
+              child: ChatNetworkImage(
+                imageUrl: imageUrl,
+                filename: item.filename,
+                contentType: item.contentType,
+                memCacheWidth: isPortrait ? null : decodeCap,
+                memCacheHeight: isPortrait ? decodeCap : null,
+                errorPlaceholder: errorPlaceholder,
+              ),
+            );
+      media = MatureMediaOverlay(
+        channelId: widget.channelId,
+        isMatureMedia: item.isMatureMedia,
+        mediaUrl: item.effectiveUrl,
+        placeholderSize: _itemSize(item),
+        thumbHash: item.thumbHash,
+        child: image,
+      );
+    }
     if (useTouchGestures) {
       return TouchMediaViewerPage(
         transformationController: _touchControllers[index],

@@ -1,6 +1,6 @@
-import 'package:fluxer_app/core/talker.dart';
-import 'package:fluxer_app/features/chat/data/message_repository.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
+import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/ui/action_menu/fluxer_action_menu.dart';
 import 'package:fluxer_app/features/ui/desktop_surface/fluxer_desktop_surface.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -13,24 +13,16 @@ import 'package:fluxer_app/shared/widgets/unicode_emoji_widget.dart';
 const double _kRemoveReactionEmojiSize = 22;
 
 Future<void> removeAllReactionsForEmoji({
-  required MessageRepository repository,
+  required WidgetRef ref,
   required Message message,
   required Reaction reaction,
-}) async {
-  try {
-    await repository.removeAllReactionsForEmoji(
-      channelId: message.channelId,
-      messageId: message.id,
-      emoji: reaction.apiParam,
+}) => ref
+    .read(chatViewModelProvider.notifier)
+    .removeAllReactionsForEmojiOnMessage(
+      message.id,
+      reaction.emoji,
+      emojiId: reaction.emojiId,
     );
-  } on Object catch (error, stackTrace) {
-    talker.error(
-      '[RemoveReactions] removeAllReactionsForEmoji failed',
-      error,
-      stackTrace,
-    );
-  }
-}
 
 String reactionShortcode(Reaction reaction) {
   if (reaction.isCustom) {

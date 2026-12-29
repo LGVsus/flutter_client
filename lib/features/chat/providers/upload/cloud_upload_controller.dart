@@ -360,10 +360,25 @@ class CloudUploadController extends _$CloudUploadController {
   }
 
   void _deleteOwnedPath(String path) {
+    final File target = File(path);
     try {
-      File(path).parent.deleteSync(recursive: true);
+      if (target.existsSync()) {
+        target.deleteSync();
+      }
     } on FileSystemException catch (e) {
       talker.warning('[CloudUpload] staged file cleanup failed: $e');
+    }
+    if (target.existsSync()) {
+      unawaited(deleteAttachmentGalleryAsset(null, path: path));
+      return;
+    }
+    try {
+      final Directory parent = target.parent;
+      if (parent.existsSync() && parent.listSync().isEmpty) {
+        parent.deleteSync();
+      }
+    } on FileSystemException catch (e) {
+      talker.warning('[CloudUpload] staged directory cleanup failed: $e');
     }
   }
 
@@ -900,10 +915,51 @@ class CloudUploadController extends _$CloudUploadController {
       maxFileBytes: maxFileBytes,
       maxMultipartRequestBytes: maxFileBytes,
     );
-    final XFile resolved = await _prepareUploadFile(
+    final bool privateStorage = ref.read(attachmentStoragePreferenceProvider);
+    XFile resolved = await _prepareUploadFile(
       file,
-      privateStorage: ref.read(attachmentStoragePreferenceProvider),
+      privateStorage: privateStorage,
     );
+    if (!privateStorage && Platform.isAndroid) {
+      final Directory userRoot = await userAttachmentStorageRoot();
+      final String previousPath = resolved.path;
+      final bool appManaged =
+          _isWithinDirectory(userRoot, previousPath) ||
+          await isPrivateAttachmentPath(previousPath) ||
+          await isTemporaryAttachmentPath(previousPath);
+      if (appManaged) {
+        final SavedAttachmentMedia? saved = await saveAttachmentToUserStorage(
+          sourcePath: previousPath,
+          filename: resolved.name,
+          contentType: 'audio/wav',
+        );
+        final String savedPath = saved?.path.trim() ?? '';
+        if (savedPath.isNotEmpty && savedPath != previousPath) {
+          resolved = XFile(
+            savedPath,
+            mimeType: resolved.mimeType,
+            name: resolved.name,
+          );
+          try {
+            final File previousFile = File(previousPath);
+            if (await previousFile.exists()) {
+              await previousFile.delete();
+            }
+            if (await previousFile.exists()) {
+              await deleteAttachmentGalleryAsset(null, path: previousPath);
+            }
+            final Directory parent = previousFile.parent;
+            if (await parent.exists() && await parent.list().isEmpty) {
+              await parent.delete();
+            }
+          } on Object catch (error) {
+            talker.warning(
+              '[VoiceMessage] staging cleanup failed for $previousPath: $error',
+            );
+          }
+        }
+      }
+    }
     final int length = await resolved.length();
     final FileUploadValidationResult validation = await validator
         .validateAddFiles(

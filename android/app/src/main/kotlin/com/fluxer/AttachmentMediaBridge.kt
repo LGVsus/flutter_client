@@ -7,6 +7,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -20,11 +22,14 @@ import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class AttachmentMediaBridge(
     private val activity: Activity,
@@ -76,6 +81,15 @@ class AttachmentMediaBridge(
                     val uri = call.argument<String>("uri")?.trim().orEmpty()
                     runAsync(result) { deleteSourceUri(uri) }
                 }
+                METHOD_VIDEO_THUMBNAIL -> {
+                    val path = call.argument<String>("path")?.trim().orEmpty()
+                    val size = call.argument<Number>("size")?.toInt() ?: 300
+                    if (path.isEmpty()) {
+                        result.success(null)
+                    } else {
+                        runAsync(result) { videoThumbnail(path, size) }
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -91,6 +105,56 @@ class AttachmentMediaBridge(
             }
             mainHandler.post { result.success(value) }
         }.start()
+    }
+
+    private fun videoThumbnail(path: String, requestedSize: Int): ByteArray? {
+        val file = File(path)
+        if (!file.isFile) {
+            return null
+        }
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val frame =
+                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: return null
+            try {
+                val maxSize = requestedSize.coerceIn(64, 1024)
+                val longestSide = max(frame.width, frame.height)
+                val scale =
+                    if (longestSide > maxSize) {
+                        maxSize.toFloat() / longestSide
+                    } else {
+                        1f
+                    }
+                val width = max(1, (frame.width * scale).roundToInt())
+                val height = max(1, (frame.height * scale).roundToInt())
+                val scaled =
+                    if (width == frame.width && height == frame.height) {
+                        frame
+                    } else {
+                        Bitmap.createScaledBitmap(frame, width, height, true)
+                    }
+                try {
+                    val output = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)
+                    return output.toByteArray()
+                } finally {
+                    if (scaled !== frame) {
+                        scaled.recycle()
+                    }
+                }
+            } finally {
+                frame.recycle()
+            }
+        } catch (_: Exception) {
+            return null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun mediaStorePathForId(id: String): String? {
@@ -608,6 +672,10 @@ class AttachmentMediaBridge(
             return
         }
         Thread {
+            if (tryDeleteOwnedMediaStoreEntry(normalized)) {
+                mainHandler.post { result.success(true) }
+                return@Thread
+            }
             val uri =
                 findMediaStoreUri(normalized)
                     ?: scanPathForUri(normalized)
@@ -752,6 +820,24 @@ class AttachmentMediaBridge(
         }
     }
 
+    private fun tryDeleteOwnedMediaStoreEntry(path: String): Boolean {
+        if (path.isEmpty() || !File(path).exists()) {
+            return false
+        }
+        val match = findMediaStoreMatch(path) ?: return false
+        val itemUri =
+            try {
+                ContentUris.withAppendedId(match.collection, match.id.toLong())
+            } catch (_: Exception) {
+                return false
+            }
+        return try {
+            context.contentResolver.delete(itemUri, null, null) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun deleteMediaStoreFileForPath(path: String): Boolean {
         if (path.isEmpty()) {
             return false
@@ -882,5 +968,6 @@ class AttachmentMediaBridge(
         private const val METHOD_DELETE_USER_STORAGE_FILE = "deleteUserStorageFile"
         private const val METHOD_DELETE_USER_STORAGE_URI = "deleteUserStorageUri"
         private const val METHOD_DELETE_SOURCE_URI = "deleteSourceUri"
+        private const val METHOD_VIDEO_THUMBNAIL = "videoThumbnail"
     }
 }

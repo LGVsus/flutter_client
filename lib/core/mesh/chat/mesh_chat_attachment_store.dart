@@ -862,13 +862,18 @@ class MeshChatAttachmentStore implements MeshContentStore {
         return false;
       }
     }
+    await _deleteFileBestEffort(source);
+    if (await source.exists()) {
+      await _deleteTargetBestEffort(target);
+      return false;
+    }
     await _clearGalleryAssetId(dir);
     await _clearSourceUri(dir);
     final bool adopted = await _setDataPathForRef(ref, target.path);
     if (!adopted) {
+      await _deleteTargetBestEffort(target);
       return false;
     }
-    await _deleteFileBestEffort(source);
     return true;
   }
 

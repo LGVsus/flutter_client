@@ -1414,7 +1414,13 @@ class MeshRuntime {
         filename: filename,
         contentType: descriptor?.contentType,
       );
-      final SavedAttachmentMedia? saved = visualGalleryFile
+      final bool audioStorageFile =
+          !visualGalleryFile &&
+          attachmentUsesAudioStorage(
+            filename: filename,
+            contentType: descriptor?.contentType,
+          );
+      final SavedAttachmentMedia? saved = visualGalleryFile || audioStorageFile
           ? await saveAttachmentToUserStorage(
               sourcePath: currentPath,
               filename: filename,

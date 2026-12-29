@@ -904,92 +904,86 @@ void main() {
     },
   );
 
-  test(
-    'a stale pointer does not decide the tail for a detached window',
-    () async {
-      final db = openTestDatabase();
-      final List<Map<String, Object?>> all = paginationChannelMessages(
-        'channel-1',
-        350,
-      );
-      final String target = all[100]['id']! as String;
-      final String trueLatestId = all.last['id']! as String;
-      await db.channelDao.upsertChannel(
-        ChannelsCompanion.insert(
-          id: 'channel-1',
-          guildId: 'guild-1',
-          name: 'general',
-          lastMessageId: Value(target),
-        ),
-      );
-      final adapter = PaginatingAdapter(messagesByChannel: {'channel-1': all});
-      final container = paginationContainer(db, adapter);
-      addTearDown(container.dispose);
+  test('a stale pointer does not decide the tail for a detached window', () async {
+    final db = openTestDatabase();
+    final List<Map<String, Object?>> all = paginationChannelMessages(
+      'channel-1',
+      350,
+    );
+    final String target = all[100]['id']! as String;
+    final String trueLatestId = all.last['id']! as String;
+    await db.channelDao.upsertChannel(
+      ChannelsCompanion.insert(
+        id: 'channel-1',
+        guildId: 'guild-1',
+        name: 'general',
+        lastMessageId: Value(target),
+      ),
+    );
+    final adapter = PaginatingAdapter(messagesByChannel: {'channel-1': all});
+    final container = paginationContainer(db, adapter);
+    addTearDown(container.dispose);
 
-      final notifier = container.read(chatViewModelProvider.notifier);
-      await notifier.switchChannel('channel-1', targetMessageId: target);
-      await paginationFlushAsync();
+    final notifier = container.read(chatViewModelProvider.notifier);
+    await notifier.switchChannel('channel-1', targetMessageId: target);
+    await paginationFlushAsync();
 
-      final ChatViewState state = container.read(chatViewModelProvider);
-      expect(
-        state.messages.map((e) => e.id).contains(trueLatestId),
-        isFalse,
-        reason: 'the window must be genuinely detached from the present',
-      );
-      expect(
-        int.parse(state.messages.last.id) > int.parse(target),
-        isTrue,
-        reason: 'the window must extend newer than the pointer, ie stale',
-      );
-      expect(
-        state.hasMoreNewerMessages,
-        isTrue,
-        reason:
-            'newer messages do exist, and a stale pointer must not be trusted to '
-            'say otherwise for a window that is detached by construction',
-      );
-    },
-  );
+    final ChatViewState state = container.read(chatViewModelProvider);
+    expect(
+      state.messages.map((e) => e.id).contains(trueLatestId),
+      isFalse,
+      reason: 'the window must be genuinely detached from the present',
+    );
+    expect(
+      int.parse(state.messages.last.id) > int.parse(target),
+      isTrue,
+      reason: 'the window must extend newer than the pointer, ie stale',
+    );
+    expect(
+      state.hasMoreNewerMessages,
+      isTrue,
+      reason:
+          'newer messages do exist, and a stale pointer must not be trusted to '
+          'say otherwise for a window that is detached by construction',
+    );
+  });
 
-  test(
-    'a stale pointer still reports the tail for a direct latest load',
-    () async {
-      final db = openTestDatabase();
-      final List<Map<String, Object?>> all = paginationChannelMessages(
-        'channel-1',
-        350,
-      );
-      await db.channelDao.upsertChannel(
-        ChannelsCompanion.insert(
-          id: 'channel-1',
-          guildId: 'guild-1',
-          name: 'general',
-          lastMessageId: Value(all[300]['id']! as String),
-        ),
-      );
-      final adapter = PaginatingAdapter(messagesByChannel: {'channel-1': all});
-      final container = paginationContainer(db, adapter);
-      addTearDown(container.dispose);
+  test('a stale pointer still reports the tail for a direct latest load', () async {
+    final db = openTestDatabase();
+    final List<Map<String, Object?>> all = paginationChannelMessages(
+      'channel-1',
+      350,
+    );
+    await db.channelDao.upsertChannel(
+      ChannelsCompanion.insert(
+        id: 'channel-1',
+        guildId: 'guild-1',
+        name: 'general',
+        lastMessageId: Value(all[300]['id']! as String),
+      ),
+    );
+    final adapter = PaginatingAdapter(messagesByChannel: {'channel-1': all});
+    final container = paginationContainer(db, adapter);
+    addTearDown(container.dispose);
 
-      final notifier = container.read(chatViewModelProvider.notifier);
-      await notifier.switchChannel('channel-1');
-      await paginationFlushAsync();
+    final notifier = container.read(chatViewModelProvider.notifier);
+    await notifier.switchChannel('channel-1');
+    await paginationFlushAsync();
 
-      final ChatViewState state = container.read(chatViewModelProvider);
-      expect(
-        state.messages.last.id,
-        all.last['id']! as String,
-        reason: 'a direct latest load must sit on the real newest message',
-      );
-      expect(
-        state.hasMoreNewerMessages,
-        isFalse,
-        reason:
-            'a latest page IS the tail, so failing open here would cost a fetch '
-            'for nothing',
-      );
-    },
-  );
+    final ChatViewState state = container.read(chatViewModelProvider);
+    expect(
+      state.messages.last.id,
+      all.last['id']! as String,
+      reason: 'a direct latest load must sit on the real newest message',
+    );
+    expect(
+      state.hasMoreNewerMessages,
+      isFalse,
+      reason:
+          'a latest page IS the tail, so failing open here would cost a fetch '
+          'for nothing',
+    );
+  });
 
   test(
     'a pointer equal to the tail of a direct latest load reports the tail',
@@ -1143,6 +1137,108 @@ void main() {
       expect(state.isSyncingMessages, isFalse);
     },
   );
+
+  test('older pagination starts from the server boundary past an older '
+      'local-only message without skipping history', () async {
+    final db = openTestDatabase();
+    await db.channelDao.upsertChannel(
+      ChannelsCompanion.insert(
+        id: 'channel-1',
+        guildId: 'guild-1',
+        name: 'general',
+      ),
+    );
+    final String localId = paginationSnowflakeAt(
+      DateTime.utc(2026).subtract(const Duration(minutes: 10)),
+    );
+    await db.messageDao.upsertMessage(
+      paginationCachedMessage(
+        id: localId,
+        channelId: 'channel-1',
+      ).copyWith(deliveryState: Value(MessageDeliveryState.failed.index)),
+    );
+    final List<Map<String, Object?>> server = paginationChannelMessages(
+      'channel-1',
+      120,
+    );
+    final adapter = PaginatingAdapter(
+      messagesByChannel: {'channel-1': server},
+      pageLimit: 50,
+    );
+    final container = paginationContainer(db, adapter);
+    addTearDown(container.dispose);
+
+    final notifier = container.read(chatViewModelProvider.notifier);
+    await notifier.switchChannel('channel-1');
+    await paginationFlushAsync();
+    final ChatViewState initial = container.read(chatViewModelProvider);
+    expect(initial.messages.first.id, localId);
+    expect(initial.messages.last.id, server.last['id']);
+    expect(initial.hasMoreMessages, isTrue);
+
+    await notifier.loadMore();
+    await paginationFlushAsync();
+    await notifier.loadMore();
+    await paginationFlushAsync();
+
+    final ChatViewState state = container.read(chatViewModelProvider);
+    expect(state.hasMoreMessages, isFalse);
+    expect(
+      state.messages.map((Message message) => message.id).toList(),
+      <String>[localId, ...server.map((m) => m['id']! as String)],
+    );
+  });
+
+  test('older pagination does not skip server rows when a local-only '
+      'message sits between page boundaries', () async {
+    final db = openTestDatabase();
+    await db.channelDao.upsertChannel(
+      ChannelsCompanion.insert(
+        id: 'channel-1',
+        guildId: 'guild-1',
+        name: 'general',
+      ),
+    );
+    final String localId = paginationSnowflakeAt(
+      DateTime.utc(2026).add(const Duration(minutes: 60, seconds: 30)),
+    );
+    await db.messageDao.upsertMessage(
+      paginationCachedMessage(
+        id: localId,
+        channelId: 'channel-1',
+      ).copyWith(deliveryState: Value(MessageDeliveryState.failed.index)),
+    );
+    final List<Map<String, Object?>> server = paginationChannelMessages(
+      'channel-1',
+      120,
+    );
+    final adapter = PaginatingAdapter(
+      messagesByChannel: {'channel-1': server},
+      pageLimit: 50,
+    );
+    final container = paginationContainer(db, adapter);
+    addTearDown(container.dispose);
+
+    final notifier = container.read(chatViewModelProvider.notifier);
+    await notifier.switchChannel('channel-1');
+    await paginationFlushAsync();
+    await notifier.loadMore();
+    await paginationFlushAsync();
+    await notifier.loadMore();
+    await paginationFlushAsync();
+
+    final ChatViewState state = container.read(chatViewModelProvider);
+    final List<String> expected = <String>[
+      for (final Map<String, Object?> message in server)
+        message['id']! as String,
+    ];
+    expected.insert(61, localId);
+    expect(state.hasMoreMessages, isFalse);
+    expect(
+      state.messages.map((Message message) => message.id).toList(),
+      expected,
+    );
+  });
 
   test('mesh messages survive restart and channel switches', () async {
     final db = openTestDatabase();

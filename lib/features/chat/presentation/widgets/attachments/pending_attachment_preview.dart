@@ -1,19 +1,16 @@
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fluxer_app/features/chat/data/attachment_gallery_source.dart';
 import 'package:fluxer_app/features/chat/domain/pending_attachment.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/media/local_video_thumbnail.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/attachment_display_utils.dart';
 import 'package:fluxer_app/features/chat/utils/media/dimension_utils.dart';
 import 'package:fluxer_app/material_ui.dart';
 import 'package:fluxer_app/shared/icons/phosphor.dart';
 import 'package:riverpod/misc.dart' show FutureProviderFamily;
-
-const MethodChannel _attachmentMediaChannel = MethodChannel(
-  'fluxer_app/attachment_media',
-);
 
 final FutureProviderFamily<Uint8List?, String>
 pendingAttachmentThumbnailProvider = FutureProvider.autoDispose
@@ -22,23 +19,6 @@ pendingAttachmentThumbnailProvider = FutureProvider.autoDispose
           .read(attachmentGallerySourceProvider)
           .loadThumbnail(galleryAssetId, size: 300),
     );
-
-final FutureProviderFamily<Uint8List?, String> pendingVideoFrameProvider =
-    FutureProvider.autoDispose.family<Uint8List?, String>((
-      Ref ref,
-      String path,
-    ) async {
-      try {
-        return await _attachmentMediaChannel.invokeMethod<Uint8List>(
-          'videoThumbnail',
-          <String, Object>{'path': path, 'size': 300},
-        );
-      } on MissingPluginException {
-        return null;
-      } on PlatformException {
-        return null;
-      }
-    });
 
 class PendingAttachmentPreview extends ConsumerWidget {
   static const Key thumbnailKey = Key('pending-attachment-thumbnail');
@@ -93,7 +73,9 @@ class PendingAttachmentPreview extends ConsumerWidget {
         ? null
         : ref.watch(pendingAttachmentThumbnailProvider(galleryAssetId)).value;
     if ((bytes == null || bytes.isEmpty) && isVideo && path.isNotEmpty) {
-      bytes = ref.watch(pendingVideoFrameProvider(path)).value;
+      bytes = ref
+          .watch(localVideoThumbnailProvider((path: path, size: 300)))
+          .value;
     }
     if (bytes == null || bytes.isEmpty) {
       return fallback;

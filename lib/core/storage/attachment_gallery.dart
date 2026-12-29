@@ -109,6 +109,11 @@ bool attachmentUsesVisualGallery({
     _isGalleryImage(filename: filename, contentType: contentType) ||
     _isGalleryVideo(filename: filename, contentType: contentType);
 
+bool attachmentUsesAudioStorage({
+  required String filename,
+  String? contentType,
+}) => _isGalleryAudio(filename: filename, contentType: contentType);
+
 bool _isGalleryAudio({required String filename, String? contentType}) {
   final String ext = p.extension(filename).toLowerCase().replaceFirst('.', '');
   if (_kGalleryAudioExtensions.contains(ext)) {

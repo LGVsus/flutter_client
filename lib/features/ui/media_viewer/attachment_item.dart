@@ -22,9 +22,14 @@ class AttachmentMediaViewerItem {
     this.animated = false,
     this.localPath,
     this.thumbHash,
+    this.isVideo = false,
+    this.posterUrl,
   });
 
-  factory AttachmentMediaViewerItem.fromAttachment(Attachment attachment) {
+  factory AttachmentMediaViewerItem.fromAttachment(
+    Attachment attachment, {
+    String? posterUrl,
+  }) {
     return AttachmentMediaViewerItem(
       url: attachment.url,
       filename: attachment.filename,
@@ -44,6 +49,8 @@ class AttachmentMediaViewerItem {
       description: attachment.description,
       animated: attachment.isAnimated,
       thumbHash: attachment.placeholder,
+      isVideo: attachment.isVideo,
+      posterUrl: posterUrl,
     );
   }
 
@@ -70,6 +77,8 @@ class AttachmentMediaViewerItem {
   final bool animated;
   final String? localPath;
   final String? thumbHash;
+  final bool isVideo;
+  final String? posterUrl;
 
   String get effectiveUrl {
     final String proxy = proxyUrl?.trim() ?? '';

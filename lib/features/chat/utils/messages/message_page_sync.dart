@@ -311,6 +311,15 @@ List<Message> collapseDeliveredLocalSends(List<Message> messages) {
   ];
 }
 
+String? oldestServerBackedMessageId(List<Message> messages) {
+  for (final Message message in messages) {
+    if (!isLocalOnlyMessage(message)) {
+      return message.id;
+    }
+  }
+  return null;
+}
+
 String? newestServerBackedMessageId(List<Message> messages) {
   for (var i = messages.length - 1; i >= 0; i--) {
     final Message message = messages[i];

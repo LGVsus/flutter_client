@@ -6066,6 +6066,94 @@ void main() {
       await disposeMessageList(tester);
     });
 
+    testWidgets('a locally inserted live message at the tail follows with '
+        'motion', (WidgetTester tester) async {
+      final InstrumentedChatViewModel chatViewModel = await pumpBottomList(
+        tester,
+        hasMoreNewer: false,
+        disableMessageListAnimations: false,
+      );
+      final ScrollPosition position = messageListScrollPosition(tester);
+      final double tailBefore = position.maxScrollExtent;
+
+      final List<Message> old = chatViewModel.testState.messages;
+      final DateTime timestamp = old.last.timestamp.add(
+        const Duration(minutes: 1),
+      );
+      final String id = snowflakeForUtc(timestamp);
+      final bool inserted = chatViewModel.insertLocalMessage(
+        harnessMessage(
+          id: id,
+          content: 'locally inserted live message',
+          timestamp: timestamp,
+        ),
+      );
+      expect(inserted, isTrue);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      expect(
+        position.pixels,
+        greaterThan(tailBefore),
+        reason: 'a locally inserted live message must follow at the tail',
+      );
+
+      await tester.pump(kMessageListTailFollowDuration);
+      await tester.pump();
+
+      expect(messageItemFor(id), findsOneWidget);
+      expect(
+        position.pixels,
+        moreOrLessEquals(position.maxScrollExtent, epsilon: 1),
+      );
+
+      await disposeMessageList(tester);
+    });
+
+    testWidgets('a locally inserted live message while reading history '
+        'preserves position', (WidgetTester tester) async {
+      final InstrumentedChatViewModel chatViewModel = await pumpBottomList(
+        tester,
+        hasMoreNewer: false,
+      );
+      final ScrollPosition position = messageListScrollPosition(tester);
+      await tester.drag(messageListScrollable(), const Offset(0, 160));
+      await pumpFluxerFrames(tester);
+      final double settledPixels = position.pixels;
+      expect(
+        position.maxScrollExtent - settledPixels,
+        greaterThan(24),
+        reason: 'drag must leave the live tail before the message arrives',
+      );
+      final String probeId = centerVisibleMessageItemId(tester);
+      final ({String id, Rect rect}) before = anchorSample(tester, probeId);
+
+      final List<Message> old = chatViewModel.testState.messages;
+      final DateTime timestamp = old.last.timestamp.add(
+        const Duration(minutes: 1),
+      );
+      final String id = snowflakeForUtc(timestamp);
+      final bool inserted = chatViewModel.insertLocalMessage(
+        harnessMessage(
+          id: id,
+          content: 'locally inserted while reading',
+          timestamp: timestamp,
+        ),
+      );
+      expect(inserted, isTrue);
+      await pumpFluxerFrames(tester);
+
+      expectPreserved(
+        tester,
+        before,
+        reason: 'reading history must not follow a locally inserted message',
+      );
+      expect(position.pixels, moreOrLessEquals(settledPixels, epsilon: 2));
+
+      await disposeMessageList(tester);
+    });
+
     testWidgets('multi-line live append stays visible after tail follow', (
       WidgetTester tester,
     ) async {

@@ -22,12 +22,14 @@ import 'package:fluxer_app/features/channels/data/read_state_write_batcher.dart'
 import 'package:fluxer_app/features/channels/data/unread_settings_resolver.dart';
 import 'package:fluxer_app/features/channels/providers/read_state_repository_provider.dart';
 import 'package:fluxer_app/features/channels/providers/read_state_write_batcher_provider.dart';
+import 'package:fluxer_app/features/chat/data/reaction_delta_utils.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/utils/messages/accessibility_summary.dart';
 import 'package:fluxer_app/features/notifications/providers/mention_filters_provider.dart';
 import 'package:fluxer_app/l10n/app_locale_provider.dart';
 import 'package:fluxer_app/shared/utils/guild_user_display.dart';
+import 'package:fluxer_dart/gateway.dart';
 import 'package:fluxer_mesh/fluxer_mesh.dart';
 
 const String _kMeshChannelSpacePrefix = 'sp_channel_';
@@ -197,6 +199,8 @@ class MeshInboxReceiver {
         await _applyMessageEdit(opened);
       case 'message_delete':
         await _applyMessageDelete(opened);
+      case 'message_reaction':
+        await _applyMessageReaction(opened);
     }
   }
 
@@ -549,6 +553,94 @@ class MeshInboxReceiver {
         );
       }
     }
+  }
+
+  Future<void> _applyMessageReaction(MeshOpenedInboxMessage opened) async {
+    final mutation = _parseMessageMutation(opened);
+    final Object? actionRaw = mutation.body['action'];
+    if (actionRaw is! String ||
+        !const <String>{
+          'add',
+          'remove',
+          'remove_emoji',
+          'clear',
+        }.contains(actionRaw)) {
+      throw const FormatException('Invalid mesh message reaction action');
+    }
+    final String action = actionRaw;
+    final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
+    final db.Message? stored = await database.messageDao.getMessage(
+      mutation.channelId,
+      mutation.targetId,
+    );
+    if (stored == null) {
+      return;
+    }
+    final Message current = Message.fromRow(stored);
+    final List<Map<String, dynamic>> reactions = <Map<String, dynamic>>[
+      for (final Reaction reaction in current.reactions) reaction.toJson(),
+    ];
+    var changed = false;
+    if (action == 'clear') {
+      if (reactions.isNotEmpty) {
+        reactions.clear();
+        changed = true;
+      }
+    } else {
+      final Object? emojiRaw = mutation.body['emoji'];
+      if (emojiRaw is! Map<Object?, Object?>) {
+        throw const FormatException('Invalid mesh message reaction emoji');
+      }
+      final Object? nameRaw = emojiRaw['name'];
+      if (nameRaw is! String || nameRaw.isEmpty) {
+        throw const FormatException('Invalid mesh message reaction emoji name');
+      }
+      final String emojiName = nameRaw;
+      final Object? idRaw = emojiRaw['id'];
+      if (idRaw != null && idRaw is! String) {
+        throw const FormatException('Invalid mesh message reaction emoji id');
+      }
+      final String? emojiId = idRaw as String?;
+      final Object? animatedRaw = emojiRaw['animated'];
+      final bool animated = animatedRaw is bool && animatedRaw;
+      if (action == 'remove_emoji') {
+        final int before = reactions.length;
+        reactions.removeWhere(
+          (Map<String, dynamic> reaction) =>
+              reaction['emoji'] == emojiName && reaction['emojiId'] == emojiId,
+        );
+        changed = reactions.length != before;
+      } else {
+        final String? currentUserId = accountUserIdOrNull(_ref);
+        changed = applyMessageReactionDelta(
+          reactions,
+          ReactionEmoji(name: emojiName, id: emojiId, animated: animated),
+          isAdd: action == 'add',
+          isCurrentUser:
+              currentUserId != null && currentUserId == mutation.authorId,
+        );
+      }
+    }
+    if (!changed) {
+      return;
+    }
+    await database.messageDao.updateReactions(
+      mutation.channelId,
+      mutation.targetId,
+      jsonEncode(reactions),
+    );
+    if (_disposed) {
+      return;
+    }
+    final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
+    chat.updateLocalMessage(
+      current.copyWith(
+        reactions: <Reaction>[
+          for (final Map<String, dynamic> reaction in reactions)
+            Reaction.fromJson(reaction),
+        ],
+      ),
+    );
   }
 
   Future<void> _notifyMeshMessage({

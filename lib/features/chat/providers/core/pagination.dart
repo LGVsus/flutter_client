@@ -99,7 +99,15 @@ class Pagination {
         hasMoreAtEdge: state.hasMoreMessages,
       );
     }
-    final String requestedBeforeId = state.messages.first.id;
+    final String? requestedBeforeId = oldestServerBackedMessageId(
+      state.messages,
+    );
+    if (requestedBeforeId == null) {
+      return older(
+        status: PageLoadStatus.skipped,
+        hasMoreAtEdge: state.hasMoreMessages,
+      );
+    }
     bool isStale() =>
         state.channelId != channelId || state.windowEpoch != entryEpoch;
     state = state.copyWith(isLoadingMore: true, messageLoadFailed: false);
@@ -131,9 +139,13 @@ class Pagination {
           );
         }
         final olderInRange = cachedPage
-            .where((m) => compareSnowflakeIds(m.id, segmentOldestId) >= 0)
+            .where(
+              (m) =>
+                  isLocalOnlyMessage(m) ||
+                  compareSnowflakeIds(m.id, segmentOldestId) >= 0,
+            )
             .toList();
-        if (olderInRange.isNotEmpty) {
+        if (olderInRange.any((m) => !isLocalOnlyMessage(m))) {
           final WindowPageResult result = applyOlderPage(
             window: MessageWindowSnapshot(
               messages: state.messages,
@@ -184,7 +196,7 @@ class Pagination {
               return older(
                 status: PageLoadStatus.applied,
                 requestCursor: requestedBeforeId,
-                installedBoundary: window.messages.first.id,
+                installedBoundary: oldestServerBackedMessageId(window.messages),
                 hasMoreAtEdge: window.hasMoreOlder,
               );
           }
@@ -265,7 +277,7 @@ class Pagination {
             requestCursor: requestedBeforeId,
             installedBoundary: page.messages.isEmpty
                 ? null
-                : window.messages.first.id,
+                : oldestServerBackedMessageId(window.messages),
             hasMoreAtEdge: window.hasMoreOlder,
           );
       }
@@ -359,10 +371,11 @@ class Pagination {
             .where((m) => compareSnowflakeIds(m.id, segmentNewestId) <= 0)
             .toList();
         if (newerInRange.isNotEmpty &&
-            newerInRange.length == cachedPage.length) {
+            newerInRange.length == cachedPage.length &&
+            newerInRange.any((m) => !isLocalOnlyMessage(m))) {
           final bool pageIndicatesMoreNewer =
               (await hasNewerMessagesThanChannel(
-                newerInRange.last.id,
+                newestServerBackedMessageId(newerInRange)!,
                 detachedWindow: true,
               )).hasMoreNewer;
           if (isStale()) {

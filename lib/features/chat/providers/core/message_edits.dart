@@ -77,6 +77,15 @@ class MessageEdits {
       MeshConfig.isConfigured &&
       _kMeshSnowflake.hasMatch(message.channelId);
 
+  bool _isLocalOnlyReactionTarget(Message message) =>
+      message.isMesh ||
+      (message.clientNonce != null && message.clientNonce == message.id) ||
+      message.isClientSystemMessage ||
+      message.isLocalStageLine ||
+      message.deliveryState == MessageDeliveryState.sending ||
+      message.deliveryState == MessageDeliveryState.queued ||
+      message.deliveryState == MessageDeliveryState.failed;
+
   Future<void> _sendMeshMessageMutation({
     required String channelId,
     required String kind,
@@ -176,6 +185,35 @@ class MessageEdits {
         stackTrace,
       );
     }
+  }
+
+  Future<void> _sendMeshReactionMutation({
+    required String channelId,
+    required String messageId,
+    required String action,
+    String? emoji,
+    String? emojiId,
+    bool animated = false,
+  }) async {
+    final String? userId = ref.read(currentUserIdProvider);
+    if (userId == null || userId.isEmpty) {
+      throw Exception('Missing current user for mesh message reaction');
+    }
+    await _sendMeshMessageMutation(
+      channelId: channelId,
+      kind: 'message_reaction',
+      body: <String, Object?>{
+        'target_event_id': messageId,
+        'author': <String, Object?>{'id': userId},
+        'action': action,
+        if (emoji != null)
+          'emoji': <String, Object?>{
+            'name': emoji,
+            'id': emojiId,
+            'animated': animated,
+          },
+      },
+    );
   }
 
   Future<void> deleteMessage(
@@ -1061,6 +1099,12 @@ class MessageEdits {
     }
 
     final msg = state.messages[msgIndex];
+    final String channelId = msg.channelId;
+    if (channelId.isEmpty) {
+      return;
+    }
+    final bool meshMessage = _isMeshMessageMutation(msg);
+    final bool localOnly = meshMessage || _isLocalOnlyReactionTarget(msg);
     final previousReactions = msg.reactions;
     final existingIdx = msg.reactions.indexWhere(
       (r) => r.emoji == emoji && r.emojiId == emojiId,
@@ -1131,18 +1175,42 @@ class MessageEdits {
       animated: animated,
       count: 0,
     );
+    final ApiErrorAction errorAction = hasReacted
+        ? ApiErrorAction.removeReaction
+        : ApiErrorAction.addReaction;
+
+    if (localOnly) {
+      if (!meshMessage) {
+        return;
+      }
+      try {
+        await _sendMeshReactionMutation(
+          channelId: channelId,
+          messageId: messageId,
+          action: hasReacted ? 'remove' : 'add',
+          emoji: emoji,
+          emojiId: emojiId,
+          animated: animated,
+        );
+      } on Exception catch (e, st) {
+        talker.error('[ChatViewModel] Mesh reaction failed', e, st);
+        _restoreMessageReactions(messageId, previousReactions);
+        unawaited(showApiErrorFromRoot(errorAction, e));
+      }
+      return;
+    }
 
     try {
       final repo = ref.read(messageRepositoryProvider);
       if (hasReacted) {
         await repo.removeReaction(
-          channelId: state.channelId,
+          channelId: channelId,
           messageId: messageId,
           emoji: reaction.apiParam,
         );
       } else {
         await repo.addReaction(
-          channelId: state.channelId,
+          channelId: channelId,
           messageId: messageId,
           emoji: reaction.apiParam,
         );
@@ -1150,14 +1218,7 @@ class MessageEdits {
     } on Exception catch (e) {
       talker.error('[ChatViewModel] Reaction failed', e);
       _restoreMessageReactions(messageId, previousReactions);
-      unawaited(
-        showApiErrorFromRoot(
-          hasReacted
-              ? ApiErrorAction.removeReaction
-              : ApiErrorAction.addReaction,
-          e,
-        ),
-      );
+      unawaited(showApiErrorFromRoot(errorAction, e));
     }
   }
 
@@ -1197,28 +1258,128 @@ class MessageEdits {
     if (msg.reactions.isEmpty) {
       return;
     }
+    final String channelId = msg.channelId;
+    if (channelId.isEmpty) {
+      return;
+    }
+    final bool meshMessage = _isMeshMessageMutation(msg);
+    final bool localOnly = meshMessage || _isLocalOnlyReactionTarget(msg);
     final previousReactions = msg.reactions;
     final updatedMessages = List<Message>.from(state.messages);
     updatedMessages[msgIndex] = msg.copyWith(reactions: const <Reaction>[]);
     state = state.copyWith(
       write: (messages: updatedMessages, origin: MessagesOrigin.localMutation),
     );
+    unawaited(
+      ref
+          .read(fluxerDatabaseProvider)
+          .messageDao
+          .updateReactions(channelId, messageId, '[]'),
+    );
+    if (localOnly) {
+      if (!meshMessage) {
+        return;
+      }
+      try {
+        await _sendMeshReactionMutation(
+          channelId: channelId,
+          messageId: messageId,
+          action: 'clear',
+        );
+      } on Exception catch (e, st) {
+        talker.error('[ChatViewModel] Mesh removeAllReactions failed', e, st);
+        _restoreMessageReactions(messageId, previousReactions);
+      }
+      return;
+    }
     try {
       await ref
           .read(messageRepositoryProvider)
-          .removeAllReactions(channelId: state.channelId, messageId: messageId);
+          .removeAllReactions(channelId: channelId, messageId: messageId);
     } on Exception catch (e, st) {
       talker.error('[ChatViewModel] removeAllReactions failed', e, st);
-      final rollbackIndex = state.messages.indexWhere((m) => m.id == messageId);
-      if (rollbackIndex != -1) {
-        final rollback = List<Message>.from(state.messages);
-        rollback[rollbackIndex] = rollback[rollbackIndex].copyWith(
-          reactions: previousReactions,
-        );
-        state = state.copyWith(
-          write: (messages: rollback, origin: MessagesOrigin.localMutation),
-        );
+      _restoreMessageReactions(messageId, previousReactions);
+    }
+  }
+
+  Future<void> removeAllReactionsForEmojiOnMessage(
+    String messageId,
+    String emoji, {
+    String? emojiId,
+  }) async {
+    final int msgIndex = state.messages.indexWhere(
+      (Message m) => m.id == messageId,
+    );
+    if (msgIndex == -1) {
+      return;
+    }
+    final Message msg = state.messages[msgIndex];
+    final String channelId = msg.channelId;
+    if (channelId.isEmpty) {
+      return;
+    }
+    final List<Reaction> previousReactions = msg.reactions;
+    final List<Reaction> updatedReactions = <Reaction>[
+      for (final Reaction reaction in previousReactions)
+        if (reaction.emoji != emoji || reaction.emojiId != emojiId) reaction,
+    ];
+    if (updatedReactions.length == previousReactions.length) {
+      return;
+    }
+    final List<Message> updatedMessages = List<Message>.from(state.messages);
+    updatedMessages[msgIndex] = msg.copyWith(reactions: updatedReactions);
+    state = state.copyWith(
+      write: (messages: updatedMessages, origin: MessagesOrigin.localMutation),
+    );
+    unawaited(
+      ref
+          .read(fluxerDatabaseProvider)
+          .messageDao
+          .updateReactions(
+            channelId,
+            messageId,
+            jsonEncode(
+              updatedReactions.map((Reaction r) => r.toJson()).toList(),
+            ),
+          ),
+    );
+    final bool meshMessage = _isMeshMessageMutation(msg);
+    final bool localOnly = meshMessage || _isLocalOnlyReactionTarget(msg);
+    if (localOnly) {
+      if (!meshMessage) {
+        return;
       }
+      try {
+        await _sendMeshReactionMutation(
+          channelId: channelId,
+          messageId: messageId,
+          action: 'remove_emoji',
+          emoji: emoji,
+          emojiId: emojiId,
+        );
+      } on Exception catch (e, st) {
+        talker.error(
+          '[ChatViewModel] Mesh removeAllReactionsForEmoji failed',
+          e,
+          st,
+        );
+        _restoreMessageReactions(messageId, previousReactions);
+        unawaited(showApiErrorFromRoot(ApiErrorAction.removeReaction, e));
+      }
+      return;
+    }
+    try {
+      await ref
+          .read(messageRepositoryProvider)
+          .removeAllReactionsForEmoji(
+            channelId: channelId,
+            messageId: messageId,
+            emoji: emojiId == null ? emoji : '$emoji:$emojiId',
+          );
+    } on Exception catch (e, st) {
+      talker.error('[ChatViewModel] removeAllReactionsForEmoji failed', e, st);
+      _restoreMessageReactions(messageId, previousReactions);
+      unawaited(showApiErrorFromRoot(ApiErrorAction.removeReaction, e));
     }
   }
 

@@ -17,6 +17,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/attachments/attach
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/attachment_video.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/media_grid.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/attachments/voice_message_player.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/media/inline_video_player.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/forwarded_message_content.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/messages/spoiler_overlay.dart';
 import 'package:fluxer_app/features/chat/utils/attachments/voice_message_waveform.dart';
@@ -240,8 +241,7 @@ void main() {
       'description': null,
       'content_type': 'image/png',
       'size': 6825,
-      'url':
-          'https://fluxerusercontent.com/attachments/1516372227916824576/1560002449727561730/image.png',
+      'url': 'https://fluxerusercontent.com/attachments/1516372227916824576/1560002449727561730/image.png',
       'width': 605,
       'height': 31,
       'placeholder': 'UigGA4CLaGZvdYd3iX+T+Dc=',
@@ -399,6 +399,44 @@ void main() {
     );
     expect(find.byType(AttachmentMediaGrid), findsOneWidget);
     expect(find.byType(AttachmentVideo), findsNothing);
+  });
+
+  testWidgets('opens a combined viewer when a video tile is tapped', (
+    tester,
+  ) async {
+    final List<Attachment> attachments = <Attachment>[
+      _buildAttachment(
+        filename: 'image-1.png',
+        url: 'https://cdn.example/image-1.png',
+        width: 640,
+        height: 360,
+      ),
+      _buildAttachment(
+        filename: 'clip.mp4',
+        contentType: 'video/mp4',
+        url: 'https://cdn.example/clip.mp4',
+        width: 640,
+        height: 360,
+      ),
+    ];
+    await tester.pumpWidget(
+      _buildTestApp(
+        child: AttachmentListRenderer(
+          attachments: attachments,
+          inlineAttachmentMedia: true,
+          dimensionSize: MediaDimensionSize.small,
+          revealSpoilers: false,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(_mediaTapTarget(find.byType(VideoPlayButtonOverlay)));
+    await tester.pump();
+
+    expect(find.byType(AttachmentMediaViewerShell), findsOneWidget);
+    final PageView pageView = tester.widget<PageView>(find.byType(PageView));
+    expect(pageView.childrenDelegate.estimatedChildCount, 2);
   });
 
   testWidgets('renders expiry footnote text for attachment with expiration', (

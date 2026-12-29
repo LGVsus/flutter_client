@@ -487,4 +487,14 @@ class ChatViewModel extends _$ChatViewModel {
 
   Future<void> removeAllReactionsOnMessage(String messageId) =>
       _ctx.edits.removeAllReactionsOnMessage(messageId);
+
+  Future<void> removeAllReactionsForEmojiOnMessage(
+    String messageId,
+    String emoji, {
+    String? emojiId,
+  }) => _ctx.edits.removeAllReactionsForEmojiOnMessage(
+    messageId,
+    emoji,
+    emojiId: emojiId,
+  );
 }

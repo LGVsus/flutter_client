@@ -315,7 +315,7 @@ class Outbox {
     }
     final List<Message> nextMessages = <Message>[...state.messages, message];
     state = state.copyWith(
-      write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
+      write: (messages: nextMessages, origin: MessagesOrigin.liveCreate),
     );
     _ctx.reads.followLiveTailAppend(nextMessages);
     unawaited(_ctx.reads.ackCurrentChannel());

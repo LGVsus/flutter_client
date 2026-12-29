@@ -150,9 +150,8 @@ void main() {
     });
 
     test('drops a re-appended sending row when the kept slice has it', () {
-      final Message delivered = _message(
-        50,
-      ).copyWith(clientNonce: 'nonce-1', content: 'hi');
+      final Message delivered = _message(50)
+          .copyWith(clientNonce: 'nonce-1', content: 'hi');
       final Message sending = Message(
         id: '0300',
         channelId: 'channel-1',
@@ -272,6 +271,31 @@ void main() {
       );
 
       expect(result, isA<WindowPageSuperseded>());
+    });
+
+    test('older pages anchor on the server boundary past local-only rows', () {
+      final Message local = _localMessage(50, MessageDeliveryState.failed);
+      final MessageWindowSnapshot window = MessageWindowSnapshot(
+        messages: <Message>[local, ..._range(100, 2)],
+        hasMoreOlder: true,
+        hasMoreNewer: false,
+      );
+
+      final WindowPageResult result = applyOlderPage(
+        window: window,
+        page: _range(80, 20),
+        requestedBeforeId: _message(100).id,
+        pageIndicatesMoreOlder: false,
+      );
+
+      final MessageWindowSnapshot applied = _applied(result);
+      expect(applied.messages.first.id, local.id);
+      expect(
+        applied.messages.map((Message m) => m.id),
+        containsAll(<String>[_message(80).id, _message(99).id]),
+      );
+      expect(applied.messages.last.id, _message(101).id);
+      expect(applied.hasMoreOlder, isFalse);
     });
 
     test('older pages merge whole and keep the tail attached', () {

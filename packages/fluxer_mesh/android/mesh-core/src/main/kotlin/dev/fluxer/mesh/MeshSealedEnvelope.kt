@@ -20,6 +20,7 @@ private val MESH_INBOX_PAYLOAD_KINDS = setOf(
 	"message",
 	"message_edit",
 	"message_delete",
+	"message_reaction",
 	"thumbnail",
 	"control",
 	"receipt",

@@ -26,12 +26,14 @@ import 'noop_guild_member_hydration_service.dart';
 
 const int _kMinuteMs = 60 * 1000;
 
-String paginationSnowflakeForIndex(int index) {
-  final int millis =
-      DateTime.utc(2026).millisecondsSinceEpoch + index * _kMinuteMs;
-  final int internal = (millis - kSnowflakeEpochMs) << 22;
+String paginationSnowflakeAt(DateTime time) {
+  final int internal = (time.millisecondsSinceEpoch - kSnowflakeEpochMs) << 22;
   return internal.toString();
 }
+
+String paginationSnowflakeForIndex(int index) => paginationSnowflakeAt(
+  DateTime.utc(2026).add(Duration(milliseconds: index * _kMinuteMs)),
+);
 
 Map<String, Object?> paginationMessageJson({
   required String id,

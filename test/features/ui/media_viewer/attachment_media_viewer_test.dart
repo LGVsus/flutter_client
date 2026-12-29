@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image_ce/cached_network_image.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -354,6 +355,78 @@ void main() {
       expect(find.byType(TouchMediaViewerPage), findsOneWidget);
     });
 
+    testWidgets('plays a video item through the viewer callback', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
+      final List<int> playedIndexes = <int>[];
+
+      await tester.pumpWidget(
+        _touchApp(
+          AttachmentMediaViewerShell(
+            items: const [_landscapePhoto, _landscapeVideo],
+            initialIndex: 1,
+            onPlayVideo: (int index) async {
+              playedIndexes.add(index);
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.bySemanticsLabel('Play video'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Play video'));
+      await tester.pump();
+
+      expect(playedIndexes, <int>[1]);
+    });
+
+    testWidgets('swipes between an image and a video in the same viewer', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        _touchApp(
+          const AttachmentMediaViewerShell(
+            items: [_landscapeVideo, _landscapePhoto],
+            initialIndex: 0,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      double currentPage() {
+        final PageView pageView = tester.widget<PageView>(
+          find.byType(PageView),
+        );
+        return pageView.controller!.page!;
+      }
+
+      expect(currentPage(), 0);
+      await tester.flingFrom(
+        const Offset(200, 400),
+        const Offset(-300, 0),
+        1500,
+      );
+      await tester.pumpAndSettle();
+      expect(currentPage(), 1);
+
+      await tester.flingFrom(
+        const Offset(200, 400),
+        const Offset(300, 0),
+        1500,
+      );
+      await tester.pumpAndSettle();
+      expect(currentPage(), 0);
+    });
+
     testWidgets('long-pressing the media opens the options sheet', (
       tester,
     ) async {
@@ -530,8 +603,7 @@ void main() {
                 contentType: 'image/gif',
               ),
               AttachmentMediaViewerItem(
-                url:
-                    'https://media.example.com/external/a?format=webp&animated=true',
+                url: 'https://media.example.com/external/a?format=webp&animated=true',
                 filename: 'a',
                 width: 4000,
                 height: 3000,
@@ -873,6 +945,17 @@ const AttachmentMediaViewerItem _portraitPhoto = AttachmentMediaViewerItem(
   width: 3000,
   height: 4000,
   contentType: 'image/jpeg',
+);
+
+const AttachmentMediaViewerItem _landscapeVideo = AttachmentMediaViewerItem(
+  url: 'https://cdn.example.com/attachments/1/clip.mp4',
+  filename: 'clip.mp4',
+  width: 1920,
+  height: 1080,
+  contentType: 'video/mp4',
+  isVideo: true,
+  posterUrl:
+      'https://cdn.example.com/attachments/1/clip.mp4?format=webp&width=1920',
 );
 
 const AttachmentMediaViewerItem _unknownSizePhoto = AttachmentMediaViewerItem(

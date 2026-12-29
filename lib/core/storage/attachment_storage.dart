@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:fluxer_app/core/storage/attachment_gallery.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -89,6 +90,9 @@ Future<void> _deleteSourceBestEffort(File source) async {
       await source.delete();
     }
   } on FileSystemException {
-    return;
+    // Fall through to the MediaStore/SAF deletion path.
+  }
+  if (await source.exists()) {
+    await deleteAttachmentGalleryAsset(null, path: source.path);
   }
 }

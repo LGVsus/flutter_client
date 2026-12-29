@@ -12,6 +12,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/media/alt_text.dar
 import 'package:fluxer_app/features/chat/presentation/widgets/media/hover_actions/hover_actions.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/inline_video_player.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/load_error_placeholder.dart';
+import 'package:fluxer_app/features/chat/presentation/widgets/media/local_video_thumbnail.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/mobile_fullscreen_video.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/network_image.dart';
 import 'package:fluxer_app/features/chat/presentation/widgets/media/thumb_hash_placeholder.dart';
@@ -312,6 +313,15 @@ class AttachmentMediaGrid extends ConsumerWidget {
       sourceWidth: attachment.width,
       sourceHeight: attachment.height,
     );
+    final Widget videoFallback = MediaThumbHashPlaceholder(
+      thumbHash: attachment.placeholder,
+      fallback: const ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 32),
+        ),
+      ),
+    );
     final Widget tile = ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: MediaHoverActions(
@@ -363,7 +373,17 @@ class AttachmentMediaGrid extends ConsumerWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: <Widget>[
-                        if (localPath != null && localPath.isNotEmpty)
+                        if (isVideo &&
+                            localPath != null &&
+                            localPath.isNotEmpty)
+                          LocalVideoThumbnail(
+                            path: localPath,
+                            fit: BoxFit.cover,
+                            cacheWidth: cache.width,
+                            cacheHeight: cache.height,
+                            placeholder: videoFallback,
+                          )
+                        else if (localPath != null && localPath.isNotEmpty)
                           Image.file(
                             File(localPath),
                             fit: BoxFit.cover,
@@ -377,19 +397,27 @@ class AttachmentMediaGrid extends ConsumerWidget {
                             ) => const MediaLoadErrorPlaceholder(),
                           )
                         else if (displayUrl.isEmpty)
-                          const MediaLoadErrorPlaceholder()
+                          isVideo
+                              ? videoFallback
+                              : const MediaLoadErrorPlaceholder()
                         else
                           ChatNetworkImage(
                             imageUrl: displayUrl,
                             filename: attachment.filename,
-                            contentType: attachment.contentType,
+                            contentType: isVideo
+                                ? null
+                                : attachment.contentType,
                             memCacheWidth: cache.width,
                             memCacheHeight: cache.height,
                             fit: BoxFit.cover,
-                            placeholder: MediaThumbHashPlaceholder(
-                              thumbHash: attachment.placeholder,
-                            ),
-                            errorPlaceholder: const MediaLoadErrorPlaceholder(),
+                            placeholder: isVideo
+                                ? videoFallback
+                                : MediaThumbHashPlaceholder(
+                                    thumbHash: attachment.placeholder,
+                                  ),
+                            errorPlaceholder: isVideo
+                                ? videoFallback
+                                : const MediaLoadErrorPlaceholder(),
                           ),
                         if (isVideo) const VideoPlayButtonOverlay(),
                       ],
@@ -460,61 +488,29 @@ class AttachmentMediaGrid extends ConsumerWidget {
   }
 
   Future<void> _openMedia(BuildContext context, Attachment attachment) async {
-    if (attachment.isVideo) {
-      final MeshChatDownloadLocator? mesh = _meshFor(attachment);
-      String? localPath;
-      if (mesh != null) {
-        localPath = await downloadMeshAttachmentFile(
-          context: context,
-          locator: mesh,
-          filename: attachment.filename,
-          url: attachmentEffectiveDownloadUrl(
-            url: attachment.url,
-            isExpired: attachment.expired ?? false,
-            proxyUrl: attachment.proxyUrl,
-          ),
-        );
-      }
-      if (!context.mounted) {
-        return;
-      }
-      if (mesh != null && localPath == null) {
-        final FluxerLocalizations l10n = FluxerLocalizations.of(context);
-        ProviderScope.containerOf(context, listen: false)
-            .read(toastProvider.notifier)
-            .show(
-              FluxerToast(
-                message: l10n.chatAttachmentDownloadFailedToast,
-                variant: FluxerToastVariant.danger,
-              ),
-            );
-        return;
-      }
-      ChatFullscreenVideoLaunchContext launchContext =
-          ChatFullscreenVideoLaunchContext.fromAttachment(
-            attachment: attachment,
-            layoutDimensions: mediaDimensionsForSize(dimensionSize),
-            actionScope: mediaActionScope,
-          );
-      if (localPath != null) {
-        launchContext = launchContext.copyWith(
-          source: launchContext.source.withDirectMediaUrl(localPath),
-        );
-      }
-      await showChatMobileFullscreenVideo(
-        context,
-        launchContext: launchContext,
-      );
+    final List<Attachment> viewerAttachments = attachments
+        .where((Attachment item) => item.isImage || item.isVideo)
+        .toList();
+    if (viewerAttachments.length == 1 && attachment.isVideo) {
+      await _openVideo(context, attachment);
       return;
     }
-    final List<Attachment> images = attachments
-        .where((Attachment item) => !item.isVideo)
-        .toList();
-    final int initialIndex = images.indexOf(attachment);
+    final int initialIndex = viewerAttachments.indexOf(attachment);
+    final FluxerMediaDimensions dimensions = mediaDimensionsForSize(
+      dimensionSize,
+    );
     unawaited(
       showAttachmentMediaViewer(
         context,
-        items: images.map(AttachmentMediaViewerItem.fromAttachment).toList(),
+        items: <AttachmentMediaViewerItem>[
+          for (final Attachment item in viewerAttachments)
+            AttachmentMediaViewerItem.fromAttachment(
+              item,
+              posterUrl: item.isVideo
+                  ? ChatVideoSource.fromAttachment(item, dimensions).posterUrl
+                  : null,
+            ),
+        ],
         initialIndex: initialIndex < 0 ? 0 : initialIndex,
         channelId: channelId,
         onForward: (channelId != null && messageId != null)
@@ -522,12 +518,58 @@ class AttachmentMediaGrid extends ConsumerWidget {
                 context,
                 sourceChannelId: channelId!,
                 sourceMessageId: messageId!,
-                attachmentIds: <String>[images[i].id],
+                attachmentIds: <String>[viewerAttachments[i].id],
               )
             : null,
         actionScope: mediaActionScope,
+        onPlayVideo: (int index) =>
+            _openVideo(context, viewerAttachments[index]),
       ),
     );
+  }
+
+  Future<void> _openVideo(BuildContext context, Attachment attachment) async {
+    final MeshChatDownloadLocator? mesh = _meshFor(attachment);
+    String? localPath;
+    if (mesh != null) {
+      localPath = await downloadMeshAttachmentFile(
+        context: context,
+        locator: mesh,
+        filename: attachment.filename,
+        url: attachmentEffectiveDownloadUrl(
+          url: attachment.url,
+          isExpired: attachment.expired ?? false,
+          proxyUrl: attachment.proxyUrl,
+        ),
+      );
+    }
+    if (!context.mounted) {
+      return;
+    }
+    if (mesh != null && localPath == null) {
+      final FluxerLocalizations l10n = FluxerLocalizations.of(context);
+      ProviderScope.containerOf(context, listen: false)
+          .read(toastProvider.notifier)
+          .show(
+            FluxerToast(
+              message: l10n.chatAttachmentDownloadFailedToast,
+              variant: FluxerToastVariant.danger,
+            ),
+          );
+      return;
+    }
+    ChatFullscreenVideoLaunchContext launchContext =
+        ChatFullscreenVideoLaunchContext.fromAttachment(
+          attachment: attachment,
+          layoutDimensions: mediaDimensionsForSize(dimensionSize),
+          actionScope: mediaActionScope,
+        );
+    if (localPath != null) {
+      launchContext = launchContext.copyWith(
+        source: launchContext.source.withDirectMediaUrl(localPath),
+      );
+    }
+    await showChatMobileFullscreenVideo(context, launchContext: launchContext);
   }
 
   bool get _hasExpiry =>
