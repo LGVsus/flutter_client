@@ -813,6 +813,20 @@ Future<bool> revokeMeshInboxDevice({required String nodeId}) async {
   return result ?? false;
 }
 
+Future<bool> hasOnlineMeshInboxTarget({
+  required String channelId,
+  required List<String> recipientUserIds,
+}) async {
+  final bool? result = await _invoke<bool>(
+    'hasOnlineInboxTarget',
+    <String, Object?>{
+      'channel_id': channelId,
+      'recipient_user_ids': recipientUserIds,
+    },
+  );
+  return result ?? false;
+}
+
 Future<MeshInboxSentMessage> sendMeshInboxMessage({
   required String spaceId,
   required String channelId,

@@ -221,6 +221,16 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         "listInboxDevices" -> controller.listOwnInboxDevices()
                         "revokeInboxDevice" ->
                             controller.revokeInboxDevice(args.requireString("node_id"))
+                        "hasOnlineInboxTarget" ->
+                            controller.hasOnlineInboxTarget(
+                                channelId = args.requireString("channel_id"),
+                                recipientUserIds =
+                                    args.optionalStringList("recipient_user_ids")
+                                        ?: throw MeshCallException(
+                                            "invalid_args",
+                                            "recipient_user_ids is required",
+                                        ),
+                            )
                         "sendInboxMessage" ->
                             controller.sendInboxMessage(
                                 spaceId = args.requireString("space_id"),
@@ -394,6 +404,7 @@ class FluxerMeshPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 "registerInboxDevice",
                 "listInboxDevices",
                 "revokeInboxDevice",
+                "hasOnlineInboxTarget",
                 "sendInboxMessage",
                 "pullInbox",
                 "openInboxEnvelope",

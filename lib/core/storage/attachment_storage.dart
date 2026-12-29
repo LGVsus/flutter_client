@@ -80,11 +80,11 @@ Future<void> moveAttachmentFile(File source, File target) async {
     await source.rename(target.path);
   } on FileSystemException {
     await source.copy(target.path);
-    await _deleteSourceBestEffort(source);
+    await _deleteSourceOrThrow(source);
   }
 }
 
-Future<void> _deleteSourceBestEffort(File source) async {
+Future<void> _deleteSourceOrThrow(File source) async {
   try {
     if (await source.exists()) {
       await source.delete();
@@ -94,5 +94,11 @@ Future<void> _deleteSourceBestEffort(File source) async {
   }
   if (await source.exists()) {
     await deleteAttachmentGalleryAsset(null, path: source.path);
+  }
+  if (await source.exists()) {
+    throw FileSystemException(
+      'Unable to delete original attachment',
+      source.path,
+    );
   }
 }

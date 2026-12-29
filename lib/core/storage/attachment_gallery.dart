@@ -273,26 +273,6 @@ Future<bool> deleteAttachmentGalleryAsset(
   final String id = assetId?.trim() ?? '';
   final String normalizedPath = path?.trim() ?? '';
   if (Platform.isAndroid) {
-    if (id.startsWith('content://')) {
-      try {
-        final bool deleted =
-            await _androidAttachmentMediaChannel.invokeMethod<bool>(
-              'deleteUserStorageUri',
-              <String, Object>{'uri': id},
-            ) ??
-            false;
-        if (deleted) {
-          return true;
-        }
-      } on Object {
-        // Fall through to gallery and path deletion when applicable.
-      }
-    }
-    if (id.isNotEmpty && !id.startsWith('content://')) {
-      if (await _deleteGalleryAssetById(id)) {
-        return true;
-      }
-    }
     if (normalizedPath.isNotEmpty) {
       try {
         final bool deleted =
@@ -305,7 +285,27 @@ Future<bool> deleteAttachmentGalleryAsset(
           return true;
         }
       } on Object {
+        // Fall through to URI and gallery deletion when applicable.
+      }
+    }
+    if (id.startsWith('content://')) {
+      try {
+        final bool deleted =
+            await _androidAttachmentMediaChannel.invokeMethod<bool>(
+              'deleteUserStorageUri',
+              <String, Object>{'uri': id},
+            ) ??
+            false;
+        if (deleted) {
+          return true;
+        }
+      } on Object {
         // Fall through to gallery deletion when applicable.
+      }
+    }
+    if (id.isNotEmpty && !id.startsWith('content://')) {
+      if (await _deleteGalleryAssetById(id)) {
+        return true;
       }
     }
     return false;

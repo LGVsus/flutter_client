@@ -91,17 +91,11 @@ class ShareMediaSender {
                       ).notifier,
                     ),
               );
-          if (!sent) {
-            _handleSendError(
-              channelId,
-              StateError('Mesh share text send failed'),
-              StackTrace.current,
-            );
+          if (sent) {
+            successCount++;
+            await _recordSendIfNeeded(channelId, DateTime.now(), sendStartedAt);
             continue;
           }
-          successCount++;
-          await _recordSendIfNeeded(channelId, DateTime.now(), sendStartedAt);
-          continue;
         }
         final Message sent = await ref
             .read(messageRepositoryProvider)
@@ -199,17 +193,10 @@ class ShareMediaSender {
               pendingAttachments: claimed,
               uploadNotifier: uploadNotifier,
             );
-        if (!sent) {
-          uploadNotifier.cancelMessageUpload(clientNonce);
-          _handleSendError(
-            channelId,
-            StateError('Mesh share media send failed'),
-            StackTrace.current,
-          );
-          return false;
+        if (sent) {
+          await _recordSendIfNeeded(channelId, DateTime.now(), sendStartedAt);
+          return true;
         }
-        await _recordSendIfNeeded(channelId, DateTime.now(), sendStartedAt);
-        return true;
       }
 
       final prepared = await uploadNotifier.prepareSessionForSend(

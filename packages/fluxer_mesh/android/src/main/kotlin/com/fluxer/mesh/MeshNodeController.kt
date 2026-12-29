@@ -21,6 +21,8 @@ import dev.fluxer.mesh.relay.MeshRelayError
 import dev.fluxer.mesh.relay.MeshInboxClient
 import dev.fluxer.mesh.relay.MeshInboxPullPage
 import dev.fluxer.mesh.relay.MeshInboxRelayEntry
+import dev.fluxer.mesh.relay.MESH_DEVICE_QUERY_MAX_USERS
+import dev.fluxer.mesh.isValidMeshNodeId
 import dev.fluxer.mesh.relay.MeshRelayResult
 import dev.fluxer.mesh.sync.MeshLocalStore
 import dev.fluxer.mesh.sync.MeshAttachment
@@ -452,6 +454,43 @@ class MeshNodeController(
 
     fun revokeInboxDevice(nodeId: String): Boolean =
         requireInboxClient().revokeDevice(nodeId, requireInboxToken()).requireRelayOk()
+
+    fun hasOnlineInboxTarget(
+        channelId: String,
+        recipientUserIds: List<String>,
+    ): Boolean {
+        val userIds =
+            recipientUserIds
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        if (userIds.isEmpty()) {
+            return false
+        }
+        val client = requireInboxClient()
+        val token = requireInboxToken()
+        val ownNodeId = requireIdentity().nodeId
+        for (offset in userIds.indices step MESH_DEVICE_QUERY_MAX_USERS) {
+            val chunk =
+                userIds.subList(
+                    offset,
+                    minOf(offset + MESH_DEVICE_QUERY_MAX_USERS, userIds.size),
+                )
+            val users = client.queryDevices(channelId, chunk, token).requireRelayOk()
+            for (user in users) {
+                for (device in user.devices) {
+                    if (
+                        device.nodeId != ownNodeId &&
+                        device.online &&
+                        isValidMeshNodeId(device.nodeId)
+                    ) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
 
     fun sendInboxMessage(
         spaceId: String,

@@ -232,8 +232,16 @@ class AttachmentMediaBridge(
             arrayOf(MediaStore.MediaColumns.DATA)
         }
 
-    private fun mediaStoreIdForPath(path: String): String? =
-        findMediaStoreMatch(path)?.id
+    private fun mediaStoreIdForPath(path: String): String? {
+        val match = findMediaStoreMatch(path) ?: return null
+        return try {
+            ContentUris
+                .withAppendedId(match.collection, match.id.toLong())
+                .toString()
+        } catch (_: Exception) {
+            match.id
+        }
+    }
 
     private data class MediaStoreMatch(
         val collection: Uri,

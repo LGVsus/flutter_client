@@ -468,6 +468,7 @@ class MeshRuntime {
     String? messageId,
     int? ttlMs,
     int attachmentBytes = 0,
+    bool queueIfUnavailable = true,
   }) async {
     final String? userId = _activeUserId;
     if (userId == null || _disposed) {
@@ -525,9 +526,15 @@ class MeshRuntime {
           _notifyMeshStorageChanged();
           return null;
         }
+        if (!queueIfUnavailable) {
+          return null;
+        }
       }
     } else if (existing != null) {
       _notifyMeshStorageChanged();
+      return null;
+    }
+    if (!queueIfUnavailable) {
       return null;
     }
     final MeshOfflineQueueMutationResult queued = await queue.enqueue(
@@ -548,6 +555,29 @@ class MeshRuntime {
     }
     _notifyMeshStorageChanged();
     return null;
+  }
+
+  Future<bool> hasOnlineInboxTarget({
+    required String channelId,
+    required List<String> recipientUserIds,
+  }) async {
+    final String? userId = _activeUserId;
+    if (userId == null || _disposed || !_canSendInbox()) {
+      return false;
+    }
+    final List<String> recipients = _meshRecipientsForUser(
+      recipientUserIds,
+      userId,
+    );
+    try {
+      return await hasOnlineMeshInboxTarget(
+        channelId: channelId,
+        recipientUserIds: recipients,
+      );
+    } on Object catch (error) {
+      _warn('Mesh target check failed: ${_describeError(error)}');
+      return false;
+    }
   }
 
   List<String> _meshRecipientsForUser(
@@ -1390,18 +1420,7 @@ class MeshRuntime {
       if (moved &&
           currentPath != explicitTarget &&
           await isPrivateAttachmentPath(currentPath)) {
-        try {
-          final File previous = File(currentPath);
-          if (await previous.exists()) {
-            await previous.delete();
-          }
-          final Directory parent = previous.parent;
-          if (await parent.exists() && await parent.list().isEmpty) {
-            await parent.delete();
-          }
-        } on FileSystemException {
-          // The new reference is already stored; cleanup is best-effort.
-        }
+        await _deletePrivateAttachmentFile(currentPath);
       }
     } else {
       if (!await isPrivateAttachmentPath(currentPath)) {
@@ -1410,23 +1429,11 @@ class MeshRuntime {
       final MeshChatAttachmentDescriptor? descriptor = await store
           .currentDescriptor(ref);
       final String filename = descriptor?.filename ?? 'attachment.bin';
-      final bool visualGalleryFile = attachmentUsesVisualGallery(
+      final SavedAttachmentMedia? saved = await saveAttachmentToUserStorage(
+        sourcePath: currentPath,
         filename: filename,
         contentType: descriptor?.contentType,
       );
-      final bool audioStorageFile =
-          !visualGalleryFile &&
-          attachmentUsesAudioStorage(
-            filename: filename,
-            contentType: descriptor?.contentType,
-          );
-      final SavedAttachmentMedia? saved = visualGalleryFile || audioStorageFile
-          ? await saveAttachmentToUserStorage(
-              sourcePath: currentPath,
-              filename: filename,
-              contentType: descriptor?.contentType,
-            )
-          : null;
       if (saved != null) {
         final bool adopted = await store.adoptDataPathForRef(
           ref,
@@ -1438,19 +1445,10 @@ class MeshRuntime {
           moved = false;
         } else {
           moved = true;
-          try {
-            final File previous = File(currentPath);
-            if (await previous.exists()) {
-              await previous.delete();
-            }
-            final Directory parent = previous.parent;
-            if (await parent.exists() && await parent.list().isEmpty) {
-              await parent.delete();
-            }
-          } on FileSystemException {
-            // The new reference is already stored; cleanup is best-effort.
-          }
+          await _deletePrivateAttachmentFile(currentPath);
         }
+      } else if (Platform.isAndroid) {
+        moved = false;
       } else {
         final File target = await uniqueAttachmentTarget(
           await userAttachmentStorageRoot(),
@@ -1463,6 +1461,50 @@ class MeshRuntime {
       _notifyChatAttachmentStateChanged();
     }
     return moved;
+  }
+
+  Future<void> _deletePrivateAttachmentFile(String path) async {
+    try {
+      final File previous = File(path);
+      if (await previous.exists()) {
+        await previous.delete();
+      }
+      final Directory parent = previous.parent;
+      if (await parent.exists() && await parent.list().isEmpty) {
+        await parent.delete();
+      }
+    } on FileSystemException {
+      // The new reference is already stored; cleanup is best-effort.
+    }
+  }
+
+  Future<bool> discardChatAttachmentSeed({
+    required String channelId,
+    required String messageId,
+    required String attachmentId,
+  }) async {
+    final MeshChatAttachmentStore? store = _chatStoreForLocalFiles();
+    if (store == null) {
+      return false;
+    }
+    final MeshChatAttachmentRef? ref = await _chatAttachmentRef(
+      channelId: channelId,
+      messageId: messageId,
+      attachmentId: attachmentId,
+    );
+    if (ref == null) {
+      return false;
+    }
+    _invalidateChatContentGeneration(ref.contentKey);
+    await _waitForChatDownload(ref.contentKey);
+    await _withdrawLocalContentIfActive(ref.contentKey);
+    final bool deleted = await store.deleteByContentKey(ref.contentKey);
+    _forgetContentDiscoveryState(ref.contentKey);
+    if (deleted) {
+      _notifyChatAttachmentStateChanged();
+      _notifyMeshStorageChanged();
+    }
+    return deleted;
   }
 
   Future<bool> deleteChatAttachmentLocalFiles({
