@@ -152,6 +152,7 @@ class MessageSender {
       channelId: message.channelId,
       outgoingText: message.content,
       replyToId: message.replyToId,
+      replyMention: options?.replyMention ?? true,
       clientNonce: clientNonce,
       optimisticMessageId: message.id,
       stickerIds: message.stickers.map((MessageSticker s) => s.id).toList(),
@@ -1120,6 +1121,7 @@ class MessageSender {
       channelId: channelId,
       outgoingText: outgoingText,
       replyToId: replyToId,
+      replyMention: replyMention,
       clientNonce: clientNonce,
       stickerIds: stickerIds,
       favoriteMemeId: favoriteMemeId,
@@ -1203,6 +1205,7 @@ class MessageSender {
     required String channelId,
     required String outgoingText,
     required String? replyToId,
+    required bool replyMention,
     required String clientNonce,
     required List<String> stickerIds,
     required String? favoriteMemeId,
@@ -1216,6 +1219,7 @@ class MessageSender {
       channelId: channelId,
       outgoingText: outgoingText,
       replyToId: replyToId,
+      replyMention: replyMention,
       clientNonce: clientNonce,
       optimisticMessageId: optimisticMessageId,
       stickerIds: stickerIds,
@@ -1234,6 +1238,7 @@ class MessageSender {
     required String channelId,
     required String outgoingText,
     required String? replyToId,
+    bool replyMention = true,
     required String clientNonce,
     required String optimisticMessageId,
     required List<String> stickerIds,
@@ -1279,6 +1284,23 @@ class MessageSender {
         channelId: channelId,
         currentUserId: currentUserId,
       );
+      String? replyMentionAuthorId;
+      if (replyMention && replyToId != null && _isMeshSnowflake(replyToId)) {
+        final Message? loadedTarget = state.messages
+            .where((Message message) => message.id == replyToId)
+            .firstOrNull;
+        replyMentionAuthorId = loadedTarget?.authorId;
+        if (replyMentionAuthorId == null || replyMentionAuthorId.isEmpty) {
+          final db.Message? storedTarget = await database.messageDao.getMessage(
+            channelId,
+            replyToId,
+          );
+          replyMentionAuthorId = storedTarget?.authorId;
+        }
+        if (replyMentionAuthorId == null || replyMentionAuthorId.isEmpty) {
+          replyMentionAuthorId = null;
+        }
+      }
       String guildId = guildIdHint ?? '';
       if (guildId.isEmpty) {
         guildId =
@@ -1308,6 +1330,10 @@ class MessageSender {
             'guild_id': guildId,
           'type': 0,
         };
+        if (replyMentionAuthorId != null) {
+          body['reply_mention'] = true;
+          body['reply_mention_author_id'] = replyMentionAuthorId;
+        }
       }
       final MeshRuntime mesh = ref.read(meshRuntimeProvider);
       final List<Attachment> meshAttachments = <Attachment>[];
@@ -1425,8 +1451,28 @@ class MessageSender {
         }
         return true;
       }
+      final parsedOutgoingMentions = parseMessageMentionsFromContent(
+        outgoingText,
+      );
+      final Set<String> deliveredMentionedUserIds = <String>{
+        ...local.mentionedUserIds,
+        ...parsedOutgoingMentions.userIds,
+        if (replyMentionAuthorId != null) replyMentionAuthorId,
+      };
+      final bool deliveredIsMentioned =
+          local.isMentioned ||
+          parsedOutgoingMentions.mentionEveryone ||
+          (currentUserId != null &&
+              deliveredMentionedUserIds.contains(currentUserId));
       final Message delivered = local.copyWith(
         attachments: hasAttachments ? meshAttachments : local.attachments,
+        isMentioned: deliveredIsMentioned,
+        mentionEveryone:
+            local.mentionEveryone || parsedOutgoingMentions.mentionEveryone,
+        mentionedUserIds: deliveredMentionedUserIds.toList(growable: false),
+        mentionRoles: parsedOutgoingMentions.roleIds.isEmpty
+            ? local.mentionRoles
+            : parsedOutgoingMentions.roleIds,
         deliveryState: sent == null
             ? MessageDeliveryState.queued
             : MessageDeliveryState.mesh,
@@ -1629,6 +1675,7 @@ class MessageSender {
             channelId: channelId,
             outgoingText: outgoingText,
             replyToId: replyToId,
+            replyMention: replyMention,
             clientNonce: clientNonce,
             optimisticMessageId: optimisticMessageId,
             stickerIds: stickerIds,

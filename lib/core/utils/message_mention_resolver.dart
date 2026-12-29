@@ -26,28 +26,27 @@ class MessageMentionContext {
   final bool threadNonMember;
 }
 
-
 final RegExp _contentUserMentionPattern = RegExp(r'<@!?(\d+)>');
 final RegExp _contentRoleMentionPattern = RegExp(r'<@&(\d+)>');
-final RegExp _contentEveryoneMentionPattern = RegExp(r'(?<![\w@])@everyone\b');
+final RegExp _contentEveryoneMentionPattern = RegExp(
+  r'(?<![\w@])@(?:everyone|here)\b',
+);
 
-({
-  List<String> userIds,
-  List<String> roleIds,
-  bool mentionEveryone,
-})
+({List<String> userIds, List<String> roleIds, bool mentionEveryone})
 parseMessageMentionsFromContent(String content) {
   final Set<String> userIds = <String>{};
-  for (final RegExpMatch match
-      in _contentUserMentionPattern.allMatches(content)) {
+  for (final RegExpMatch match in _contentUserMentionPattern.allMatches(
+    content,
+  )) {
     final String? id = match.group(1);
     if (id != null && id.isNotEmpty) {
       userIds.add(id);
     }
   }
   final Set<String> roleIds = <String>{};
-  for (final RegExpMatch match
-      in _contentRoleMentionPattern.allMatches(content)) {
+  for (final RegExpMatch match in _contentRoleMentionPattern.allMatches(
+    content,
+  )) {
     final String? id = match.group(1);
     if (id != null && id.isNotEmpty) {
       roleIds.add(id);

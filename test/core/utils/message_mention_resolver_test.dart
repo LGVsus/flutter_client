@@ -89,9 +89,21 @@ void main() {
       expect(parsed.mentionEveryone, isTrue);
     });
 
+    test('parses @here as a mass mention', () {
+      final parsed = parseMessageMentionsFromContent('hey @here, ping');
+      expect(parsed.userIds, isEmpty);
+      expect(parsed.roleIds, isEmpty);
+      expect(parsed.mentionEveryone, isTrue);
+    });
+
+    test('parses @everyone and @here together', () {
+      final parsed = parseMessageMentionsFromContent('@everyone @here');
+      expect(parsed.mentionEveryone, isTrue);
+    });
+
     test('deduplicates and ignores bare @ symbols', () {
       final parsed = parseMessageMentionsFromContent(
-        '<@123> <@123> @someone foo@everyone',
+        '<@123> <@123> @someone foo@everyone bar@here',
       );
       expect(parsed.userIds, ['123']);
       expect(parsed.roleIds, isEmpty);

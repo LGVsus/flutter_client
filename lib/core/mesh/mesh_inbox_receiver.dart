@@ -305,12 +305,25 @@ class MeshInboxReceiver {
     final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
     final String? currentUserId = accountUserIdOrNull(_ref);
     final parsedMentions = parseMessageMentionsFromContent(contentRaw);
+    final Object? replyMentionRaw = decoded['reply_mention'];
+    final Object? replyMentionAuthorRaw = decoded['reply_mention_author_id'];
+    final String? replyMentionAuthorId =
+        replyToId != null &&
+            replyMentionRaw == true &&
+            replyMentionAuthorRaw is String &&
+            replyMentionAuthorRaw.isNotEmpty
+        ? replyMentionAuthorRaw
+        : null;
+    final Set<String> mentionedUserIds = <String>{
+      ...parsedMentions.userIds,
+      if (replyMentionAuthorId != null) replyMentionAuthorId,
+    };
     final bool mentionsCurrentUser = await resolveMessageMentionsUser(
       database,
       currentUserId: currentUserId,
       channelId: channelId,
       authorId: authorId,
-      mentionedUserIds: parsedMentions.userIds,
+      mentionedUserIds: mentionedUserIds.toList(growable: false),
       mentionEveryone: parsedMentions.mentionEveryone,
       mentionRoleIds: parsedMentions.roleIds,
     );
@@ -322,7 +335,7 @@ class MeshInboxReceiver {
       type: messageType,
       currentUserId: currentUserId,
     );
-    final bool isMentioned = !isOwn && mentionsCurrentUser;
+    final bool isMentioned = mentionsCurrentUser;
     final Message message = Message(
       id: opened.messageId,
       channelId: channelId,
@@ -343,7 +356,7 @@ class MeshInboxReceiver {
       deliveryState: MessageDeliveryState.mesh,
       isMentioned: isMentioned,
       mentionEveryone: parsedMentions.mentionEveryone,
-      mentionedUserIds: parsedMentions.userIds,
+      mentionedUserIds: mentionedUserIds.toList(growable: false),
       mentionRoles: parsedMentions.roleIds,
     );
 
