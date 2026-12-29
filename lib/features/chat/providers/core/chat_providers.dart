@@ -1,5 +1,6 @@
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
 import 'package:fluxer_app/core/gateway/message_mention_context_cache.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_provider.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/gateway/connection_provider.dart';
@@ -27,5 +28,8 @@ MessageRepository messageRepository(Ref ref) {
     mentionContextCache: mentionCache,
     gatewaySessionId: () => readGatewaySessionId(ref),
     withSavedState: () => ref.read(favoritesEnabledProvider),
+    localSendQuotaStore: currentUserId == null
+        ? null
+        : ref.watch(localSendQuotaStoreProvider(currentUserId)),
   );
 }

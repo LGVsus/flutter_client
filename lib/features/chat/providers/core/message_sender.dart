@@ -13,6 +13,7 @@ import 'package:fluxer_app/core/mesh/chat/mesh_chat_attachment_store.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_message_tail.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/permissions/channel_effective_permissions.dart';
@@ -2283,6 +2284,17 @@ class MessageSender {
     state = state.copyWith(
       write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
     );
+    if (error is LocalSendQuotaExceededException) {
+      ref
+          .read(toastProvider.notifier)
+          .show(
+            FluxerToast(
+              message: failedMessage,
+              variant: FluxerToastVariant.danger,
+            ),
+          );
+      return;
+    }
     if (!isSlowmodeRateLimitedError(error)) {
       unawaited(_showSendFailureDialog(error, apiErrorCode));
     }

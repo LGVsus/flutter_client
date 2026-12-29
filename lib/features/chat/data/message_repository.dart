@@ -10,6 +10,7 @@ import 'package:fluxer_app/core/api/retry_interceptor.dart';
 import 'package:fluxer_app/core/database/daos/message_dao.dart' show MessageKey;
 import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/gateway/message_mention_context_cache.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/core/utils/message_mention_resolver.dart';
 import 'package:fluxer_app/features/channels/data/read_state_repository.dart';
@@ -136,9 +137,11 @@ class MessageRepository {
   final MessageMentionContextCache? _mentionContextCache;
   final String? Function()? _gatewaySessionId;
   final bool Function()? _withSavedState;
+  final LocalSendQuotaStore? _localSendQuotaStore;
   late final FluxerWorkerApi _workerApi = FluxerWorkerApi(_dio);
   final Map<String, Future<MessageListLoadResult>> _inFlightPages =
       <String, Future<MessageListLoadResult>>{};
+  int _quotaEntryCounter = 0;
 
   MessageRepository(
     this._client,
@@ -148,7 +151,8 @@ class MessageRepository {
     this._mentionContextCache,
     this._gatewaySessionId,
     this._withSavedState,
-  });
+    LocalSendQuotaStore? localSendQuotaStore,
+  }) : _localSendQuotaStore = localSendQuotaStore;
 
   Future<List<Message>> getCachedMessages(
     String channelId, {
@@ -768,9 +772,8 @@ class MessageRepository {
   }
 
   Future<Set<String>> _composerDraftReplyMessageIds(String channelId) async {
-    final String? replyId = (await _db.composerDraftDao.getDraft(
-      channelId,
-    ))?.replyToMessageId;
+    final String? replyId = (await _db.composerDraftDao.getDraft(channelId))
+        ?.replyToMessageId;
     if (replyId == null || replyId.isEmpty) {
       return const <String>{};
     }
@@ -936,21 +939,37 @@ class MessageRepository {
     CancelToken? cancelToken,
     ProgressCallback? onSendProgress,
   }) async {
+    final Map<String, dynamic> body = buildMessageCreateBody(
+      content: content,
+      replyToId: replyToId,
+      replyMention: replyMention,
+      clientNonce: clientNonce,
+      stickerIds: stickerIds,
+      favoriteMemeId: favoriteMemeId,
+      favoriteItemId: favoriteItemId,
+      attachments: attachmentMetadata,
+      messageFlags: messageFlags,
+      tts: tts,
+      poll: poll,
+    );
+    final LocalSendQuotaStore? quotaStore = _localSendQuotaStore;
+    String? quotaEntryId;
+    if (quotaStore != null) {
+      quotaEntryId = clientNonce != null && clientNonce.isNotEmpty
+          ? clientNonce
+          : 'central-${DateTime.now().toUtc().microsecondsSinceEpoch}'
+                '-${_quotaEntryCounter++}';
+      final MeshOfflineQueueMutationResult reservation = await quotaStore
+          .reserve(
+            messageId: quotaEntryId,
+            channelId: channelId,
+            bodyJson: jsonEncode(body),
+          );
+      if (!reservation.ok) {
+        throw LocalSendQuotaExceededException(reservation.failure!);
+      }
+    }
     try {
-      final Map<String, dynamic> body = buildMessageCreateBody(
-        content: content,
-        replyToId: replyToId,
-        replyMention: replyMention,
-        clientNonce: clientNonce,
-        stickerIds: stickerIds,
-        favoriteMemeId: favoriteMemeId,
-        favoriteItemId: favoriteItemId,
-        attachments: attachmentMetadata,
-        messageFlags: messageFlags,
-        tts: tts,
-        poll: poll,
-      );
-
       if (attachmentFiles != null && attachmentFiles.isNotEmpty) {
         final FormData formData = FormData();
         formData.fields.add(MapEntry('payload_json', jsonEncode(body)));
@@ -993,8 +1012,22 @@ class MessageRepository {
         onSendProgress: onSendProgress,
       );
       return sent;
-    } on DioException {
-      rethrow;
+    } on Object catch (error, stackTrace) {
+      if (quotaStore != null &&
+          quotaEntryId != null &&
+          !sendMaybeCreated(error)) {
+        try {
+          await quotaStore.release(quotaEntryId);
+        } on Object catch (releaseError, releaseStackTrace) {
+          talker.warning(
+            '[MessageRepository] failed to release local send quota '
+            'messageId=$quotaEntryId',
+            releaseError,
+            releaseStackTrace,
+          );
+        }
+      }
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 

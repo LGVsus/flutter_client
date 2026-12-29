@@ -8,6 +8,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/api/retry_interceptor.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' hide Message;
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/features/chat/data/message_repository.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_attachment_update.dart';
@@ -67,6 +69,54 @@ void main() {
     for (final RequestOptions request in adapter.requests) {
       expect(request.uri.queryParameters['session_id'], 'session-1');
     }
+  });
+
+  test('central sends consume and enforce the local send quota', () async {
+    final Directory dir = await Directory.systemTemp.createTemp('repo_quota');
+    addTearDown(() => dir.delete(recursive: true));
+    final _RecordingAdapter adapter = _RecordingAdapter(
+      jsonEncode(_pageMessageJson('m-quota')),
+    );
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.fluxer.app/v1'))
+      ..httpClientAdapter = adapter;
+    final LocalSendQuotaStore quotaStore = LocalSendQuotaStore(
+      'me',
+      rootDirectory: dir,
+      clock: () => DateTime.utc(2026, 1, 1),
+    );
+    final repo = MessageRepository(
+      FluxerClient(dio),
+      dio,
+      openTestDatabase(),
+      'me',
+      localSendQuotaStore: quotaStore,
+    );
+
+    for (int i = 0; i < kMeshOfflineMaxMessagesPerChannel; i++) {
+      await repo.sendMessage(
+        channelId: 'channel-1',
+        content: 'hello $i',
+        clientNonce: 'quota-$i',
+      );
+    }
+    expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel));
+
+    await expectLater(
+      repo.sendMessage(
+        channelId: 'channel-1',
+        content: 'blocked',
+        clientNonce: 'quota-blocked',
+      ),
+      throwsA(isA<LocalSendQuotaExceededException>()),
+    );
+    expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel));
+
+    await repo.sendMessage(
+      channelId: 'channel-2',
+      content: 'other channel',
+      clientNonce: 'quota-other',
+    );
+    expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel + 1));
   });
 
   test('a message POST that carries files is never retried', () async {
