@@ -3,13 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
-import 'package:fluxer_app/core/mesh/mesh_offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
 import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/core/mesh/mesh_sync_store.dart';
+import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
-import 'package:fluxer_mesh/fluxer_mesh.dart' show isFluxerMeshSupported;
+import 'package:fluxer_mesh/fluxer_mesh.dart'
+    show MeshInboxTargetStatus, isFluxerMeshSupported;
 
 final NotifierProvider<MeshSyncController, MeshSyncRegistryState>
 meshSyncControllerProvider =

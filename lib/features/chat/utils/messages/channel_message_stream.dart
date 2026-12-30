@@ -281,22 +281,25 @@ createIndexedChannelStream({
 
     ChannelStreamItem targetItem;
     if (collapsedType != null && groupKey != null) {
-      final bool sameGroup =
-          activeCollapsedItem != null && activeCollapsedGroupKey == groupKey;
+      final ChannelStreamItem? openItem = activeCollapsedItem;
       final bool splitAtBoundary =
-          sameGroup &&
+          openItem != null &&
+          activeCollapsedGroupKey == groupKey &&
           groupSplitBoundaryId != null &&
-          activeCollapsedItem.messages.last.id == groupSplitBoundaryId;
-      if (sameGroup && !splitAtBoundary) {
-        activeCollapsedItem = ChannelStreamItem(
-          type: activeCollapsedItem.type,
-          messages: <Message>[...activeCollapsedItem.messages, message],
-          groupKey: activeCollapsedItem.groupKey,
-          showUnreadDividerBefore: activeCollapsedItem.showUnreadDividerBefore,
-          unreadMessageId: activeCollapsedItem.unreadMessageId,
+          openItem.messages.last.id == groupSplitBoundaryId;
+      if (openItem != null &&
+          activeCollapsedGroupKey == groupKey &&
+          !splitAtBoundary) {
+        final ChannelStreamItem merged = ChannelStreamItem(
+          type: openItem.type,
+          messages: <Message>[...openItem.messages, message],
+          groupKey: openItem.groupKey,
+          showUnreadDividerBefore: openItem.showUnreadDividerBefore,
+          unreadMessageId: openItem.unreadMessageId,
         );
-        stream[stream.length - 1] = activeCollapsedItem;
-        targetItem = activeCollapsedItem;
+        activeCollapsedItem = merged;
+        stream[stream.length - 1] = merged;
+        targetItem = merged;
       } else {
         activeCollapsedGroupKey = groupKey;
         String resolvedGroupKey = splitAtBoundary ? message.id : groupKey;
@@ -306,15 +309,16 @@ createIndexedChannelStream({
         if (brokenCollapsedGroupKey == groupKey) {
           brokenCollapsedGroupKey = null;
         }
-        activeCollapsedItem = ChannelStreamItem(
+        final ChannelStreamItem created = ChannelStreamItem(
           type: collapsedType,
           messages: <Message>[message],
           groupKey: resolvedGroupKey,
         );
-        stream.add(activeCollapsedItem);
-        targetItem = activeCollapsedItem;
+        activeCollapsedItem = created;
+        stream.add(created);
+        targetItem = created;
         index._itemByGroupKey.putIfAbsent(
-          activeCollapsedItem.groupKey!,
+          created.groupKey!,
           () => stream.length - 1,
         );
       }
