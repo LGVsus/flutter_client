@@ -24360,6 +24360,9 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
   String get meshOfflineUsageLabel => 'Espacio usado';
 
   @override
+  String get meshOfflineCentralUsageLabel => 'Mensajes centrales';
+
+  @override
   String meshOfflineUsageValue(String used, String total) =>
       '$used de $total';
 

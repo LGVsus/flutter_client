@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/gateway/channel_last_message_index.dart';
 import 'package:fluxer_app/core/gateway/handlers/context.dart';
 import 'package:fluxer_app/core/gateway/message_mention_context_cache.dart';
 import 'package:fluxer_app/core/gateway/stage_channel_index.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
 import 'package:fluxer_app/core/observability/fluxer_observability.dart';
 import 'package:fluxer_app/core/permissions/thread_permissions.dart';
 import 'package:fluxer_app/core/talker.dart';
@@ -37,6 +38,7 @@ class GatewayEventHandler {
     this.resolveMentionFilters,
     this.reactionWriteBatcher,
     this.currentUserId,
+    this.localSendQuotaStore,
     this.isAutoAckActive,
     this.isAtLiveTail,
     this.loadedTailBehindServer,
@@ -172,6 +174,8 @@ class GatewayEventHandler {
   final ReactionWriteBatcher? reactionWriteBatcher;
 
   final String? currentUserId;
+
+  final LocalSendQuotaStore? localSendQuotaStore;
 
   final bool Function(String channelId)? isAutoAckActive;
 

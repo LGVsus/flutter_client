@@ -28,6 +28,7 @@ import 'package:fluxer_app/features/chat/providers/core/view_model_context.dart'
 import 'package:fluxer_app/features/chat/providers/core/view_state.dart';
 import 'package:fluxer_app/features/chat/providers/messages/inline_message_edit_provider.dart';
 import 'package:fluxer_app/features/chat/providers/messages/length_limits_provider.dart';
+import 'package:fluxer_app/features/chat/utils/composer/limit_toast.dart';
 import 'package:fluxer_app/features/chat/providers/pickers/sent_expression_usage_provider.dart';
 import 'package:fluxer_app/features/chat/utils/composer/composer_command.dart';
 import 'package:fluxer_app/features/chat/utils/messages/message_page_sync.dart';
@@ -733,6 +734,8 @@ class MessageEdits {
     }
     final int maxMessageLength = ref.read(maxMessageLengthProvider);
     if (editedContent.length > maxMessageLength) {
+      final FluxerLocalizations l10n = ref.read(appLocalizationsProvider);
+      showComposerTooLongToast(ref, l10n);
       return;
     }
     if (editingMessage.isQueued) {

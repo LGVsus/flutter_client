@@ -19825,6 +19825,7 @@
   "meshBackgroundSetupReady": "Listo",
   "meshBackgroundSetupRecheck": "Comprobar de nuevo",
   "meshBackgroundSetupFooter": "Completa ambos ajustes para que la malla siga sincronizándose cuando Fluxer no esté abierto.",
+  "meshOfflineCentralUsageLabel": "Mensajes centrales",
   "meshWaitingTitle": "Mensaje esperando destinatarios en la malla",
   "meshWaitingDescription": "No hay ningún otro dispositivo de la malla conectado en este momento, así que este mensaje se guarda en este dispositivo y se enviará cuando un destinatario se conecte. Activa la siembra en segundo plano para seguir compartiendo mientras Fluxer está en segundo plano.",
   "meshWaitingEnableBackground": "Activar siembra en segundo plano",

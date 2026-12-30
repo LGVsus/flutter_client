@@ -125,7 +125,7 @@ class MeshRuntime {
   final ValueNotifier<int> meshStorageRevision = ValueNotifier<int>(0);
 
   static const Duration _backgroundSyncInterval = Duration(seconds: 30);
-  static const Duration _inboxPollInterval = Duration(seconds: 2);
+  static const Duration _inboxPollInterval = Duration(seconds: 1);
   static const Duration _seederCountCacheTtl = Duration(seconds: 2);
   static const Duration _pexCacheTtl = Duration(minutes: 5);
   static const Duration _pexPublishCooldown = Duration(seconds: 20);
@@ -133,6 +133,8 @@ class MeshRuntime {
   Future<void> _queue = Future<void>.value();
   Timer? _backgroundTimer;
   Timer? _inboxPollTimer;
+  bool _inboxPullBusy = false;
+  bool _inboxFlushScheduled = false;
   Timer? _seederRefreshTimer;
   Future<void> Function(List<MeshOpenedInboxMessage> messages)?
   _inboxMessageHandler;
@@ -311,7 +313,7 @@ class MeshRuntime {
   }
 
   Future<void> _pullInbox(int generation) async {
-    if (!_isCurrent(generation) || !_canSendInbox()) {
+    if (_inboxPullBusy || !_isCurrent(generation) || !_canSendInbox()) {
       return;
     }
     final Future<void> Function(List<MeshOpenedInboxMessage>)? handler =
@@ -319,6 +321,7 @@ class MeshRuntime {
     if (handler == null) {
       return;
     }
+    _inboxPullBusy = true;
     try {
       final List<MeshOpenedInboxMessage> opened = await pullInboxMessages();
       if (!_isCurrent(generation) || opened.isEmpty) {
@@ -327,7 +330,27 @@ class MeshRuntime {
       await handler(opened);
     } on Object catch (error) {
       _warn('Inbox pull failed: ${_describeError(error)}');
+    } finally {
+      _inboxPullBusy = false;
     }
+  }
+
+  void _scheduleOfflineFlush(int generation) {
+    if (_inboxFlushScheduled) {
+      return;
+    }
+    _inboxFlushScheduled = true;
+    unawaited(
+      _enqueue(() async {
+        try {
+          if (_isCurrent(generation) && _canSendInbox()) {
+            await _flushOfflineQueue(generation);
+          }
+        } finally {
+          _inboxFlushScheduled = false;
+        }
+      }),
+    );
   }
 
   void _startInboxPolling(int generation) {
@@ -336,15 +359,8 @@ class MeshRuntime {
       if (!_isCurrent(generation) || !_canSendInbox()) {
         return;
       }
-      unawaited(
-        _enqueue(() async {
-          await _flushOfflineQueue(generation);
-          if (!_isCurrent(generation)) {
-            return;
-          }
-          await _pullInbox(generation);
-        }),
-      );
+      unawaited(_pullInbox(generation));
+      _scheduleOfflineFlush(generation);
     });
   }
 

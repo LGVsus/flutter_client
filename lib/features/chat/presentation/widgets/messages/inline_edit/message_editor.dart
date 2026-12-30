@@ -69,6 +69,8 @@ class _InlineMessageEditorState extends ConsumerState<InlineMessageEditor> {
   bool _focused = false;
   bool _pickerOpen = false;
   bool _ending = false;
+  TextEditingValue? _lastAcceptedValue;
+  int _lastAcceptedLength = 0;
   late final ComposerFocusCoordinator _composerFocus;
 
   String get _channelId => widget.message.channelId;
@@ -96,8 +98,10 @@ class _InlineMessageEditorState extends ConsumerState<InlineMessageEditor> {
     }
     _applying = false;
     _controller
-      ..selection = TextSelection.collapsed(offset: _controller.text.length)
-      ..addListener(_onTextChanged);
+      ..selection = TextSelection.collapsed(offset: _controller.text.length);
+    _lastAcceptedValue = _controller.value;
+    _lastAcceptedLength = _contentLength();
+    _controller.addListener(_onTextChanged);
     _syncCounter();
     _focusIfPending();
   }
@@ -126,6 +130,21 @@ class _InlineMessageEditorState extends ConsumerState<InlineMessageEditor> {
     if (_applying) {
       return;
     }
+    final int maxLength = ref.read(maxMessageLengthProvider);
+    final int length = _contentLength();
+    final TextEditingValue? previous = _lastAcceptedValue;
+    if (length > maxLength &&
+        length > _lastAcceptedLength &&
+        previous != null) {
+      _applying = true;
+      _controller.value = previous;
+      _applying = false;
+      showComposerTooLongToast(ref, FluxerLocalizations.of(context));
+      _syncCounter();
+      return;
+    }
+    _lastAcceptedValue = _controller.value;
+    _lastAcceptedLength = length;
     ref
         .read(inlineMessageEditProvider.notifier)
         .updateText(_channelId, _messageId, _wireText());

@@ -134,4 +134,40 @@ void main() {
     now = now.add(kMeshOfflineMessageTtl).add(const Duration(seconds: 1));
     expect((await store.load()).items, isEmpty);
   });
+  test('releases many entries and updates content with revision', () async {
+    for (final String id in <String>['m1', 'm2', 'm3']) {
+      expect(
+        (await store.reserve(
+          messageId: id,
+          channelId: 'channel-1',
+          bodyJson: jsonEncode(<String, Object?>{'content': 'hello $id'}),
+        )).ok,
+        isTrue,
+      );
+    }
+    final int beforeRevision = store.revision.value;
+    await store.releaseMany(<String>['m1', 'm3']);
+    final MeshOfflineQueueSnapshot remaining = await store.load();
+    expect(
+      remaining.items.map((MeshOfflineQueuedMessage e) => e.messageId),
+      <String>['m2'],
+    );
+    expect(store.revision.value, greaterThan(beforeRevision));
+
+    final MeshOfflineQueueMutationResult updated = await store.updateContent(
+      messageId: 'm2',
+      content: 'edited content',
+    );
+    expect(updated.ok, isTrue);
+    final MeshOfflineQueuedMessage item = updated.snapshot.items.single;
+    expect(
+      (jsonDecode(item.bodyJson) as Map<String, Object?>)['content'],
+      'edited content',
+    );
+    final MeshOfflineQueueMutationResult missing = await store.updateContent(
+      messageId: 'missing',
+      content: 'x',
+    );
+    expect(missing.failure, MeshOfflineQueueFailure.notFound);
+  });
 }

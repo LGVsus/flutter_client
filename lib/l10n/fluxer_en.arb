@@ -29346,6 +29346,10 @@
   "@meshBackgroundSetupFooter": {
     "description": "Footer shown below the Android background setup steps."
   },
+  "meshOfflineCentralUsageLabel": "Central messages",
+  "@meshOfflineCentralUsageLabel": {
+    "description": "Label for the central message quota usage row."
+  },
   "meshWaitingTitle": "Message waiting for Mesh recipients",
   "@meshWaitingTitle": {
     "description": "Title of the dialog shown when a message is queued because no Mesh recipient is connected."

@@ -1488,6 +1488,12 @@ class MessageSender {
         channelId: channelId,
         currentUserId: currentUserId,
       );
+      final bool hasPeerRecipient = recipientUserIds.any(
+        (String id) => id.trim().isNotEmpty && id.trim() != currentUserId,
+      );
+      if (!hasPeerRecipient) {
+        return _MeshSendResult.notHandled;
+      }
       String? replyMentionAuthorId;
       if (replyMention && replyToId != null && _isMeshSnowflake(replyToId)) {
         final Message? loadedTarget = state.messages
@@ -1570,35 +1576,6 @@ class MessageSender {
       }
       final MeshRuntime mesh = ref.read(meshRuntimeProvider);
       final String spaceId = 'sp_channel_${channelId.padLeft(16, '0')}';
-      if (!allowOfflineQueue) {
-        final MeshInboxTargetStatus targetStatus = await mesh.inboxTargetStatus(
-          channelId: channelId,
-          recipientUserIds: recipientUserIds,
-        );
-        if (!targetStatus.onlineTarget) {
-          final MeshOfflineQueueFailure? capacityFailure = await mesh
-              .offlineQueueCapacityFailure(
-                channelId: channelId,
-                spaceId: spaceId,
-                recipientUserIds: recipientUserIds,
-                bodyJson: jsonEncode(body),
-                messageId: clientNonce,
-              );
-          if (capacityFailure != null) {
-            return _handleMeshQueueLimitBlocked(
-              mesh: mesh,
-              channelId: channelId,
-              clientNonce: clientNonce,
-              optimisticMessageId: optimisticMessageId,
-              hasAttachments: hasAttachments,
-              failure: capacityFailure,
-              seededAttachmentIds: seededAttachmentIds,
-              markFailed: !returnFalseOnFailure,
-            );
-          }
-          return _MeshSendResult.notHandled;
-        }
-      }
       final List<Attachment> meshAttachments = <Attachment>[];
       int attachmentBytes = 0;
       if (hasAttachments) {

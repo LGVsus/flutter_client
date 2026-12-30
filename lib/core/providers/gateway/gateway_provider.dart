@@ -6,6 +6,7 @@ import 'package:fluxer_app/core/gateway/event_dispatcher.dart';
 import 'package:fluxer_app/core/gateway/event_handler.dart';
 import 'package:fluxer_app/core/gateway/providers/event_providers.dart';
 import 'package:fluxer_app/core/gateway/session_reset_scheduler.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_provider.dart';
 import 'package:fluxer_app/core/observability/startup_timeline.dart';
 import 'package:fluxer_app/core/permissions/cache_reset.dart';
 import 'package:fluxer_app/core/permissions/channel_effective_permissions.dart';
@@ -297,6 +298,9 @@ Raw<StreamSubscription<GatewayEvent>?> gatewayEventListener(Ref ref) {
     resolveMentionFilters: () => ref.read(mentionFiltersPreferencesProvider),
     reactionWriteBatcher: ref.read(reactionWriteBatcherProvider),
     currentUserId: currentUserId,
+    localSendQuotaStore: currentUserId == null
+        ? null
+        : ref.read(localSendQuotaStoreProvider(currentUserId)),
     isAtLiveTail: (channelId) => _ackPlacement(ref, channelId).live,
     isAutoAckActive: (channelId) => _ackPlacement(ref, channelId).auto,
     loadedTailBehindServer:
@@ -784,9 +788,8 @@ Raw<StreamSubscription<GatewayEvent>?> gatewayEventListener(Ref ref) {
     onWebauthnCredentialsUpdate: (credentials) => ifMounted(() {
       ref
           .read(
-            webauthnCredentialsViewModelProvider(
-              readAccountUserId(ref),
-            ).notifier,
+            webauthnCredentialsViewModelProvider(readAccountUserId(ref))
+                .notifier,
           )
           .setCredentials(credentials);
     }),

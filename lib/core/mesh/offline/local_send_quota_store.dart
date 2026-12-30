@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -32,6 +33,11 @@ class LocalSendQuotaStore {
   final DateTime Function() _clock;
   List<MeshOfflineQueuedMessage>? _items;
   Future<void> _tail = Future<void>.value();
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  void _notifyChanged() {
+    revision.value = revision.value + 1;
+  }
 
   Future<MeshOfflineQueueSnapshot> load() {
     return _synchronized(() async {
@@ -81,6 +87,7 @@ class LocalSendQuotaStore {
             a.createdAt.compareTo(b.createdAt),
       );
       await _persistUnlocked(items);
+      _notifyChanged();
       return _result(items);
     });
   }
@@ -95,6 +102,26 @@ class LocalSendQuotaStore {
       );
       if (items.length != previousLength) {
         await _persistUnlocked(items);
+        _notifyChanged();
+      }
+    });
+  }
+
+  Future<void> releaseMany(Iterable<String> messageIds) {
+    final Set<String> ids = messageIds.toSet();
+    if (ids.isEmpty) {
+      return Future<void>.value();
+    }
+    return _synchronized(() async {
+      final DateTime now = _clock().toUtc();
+      final List<MeshOfflineQueuedMessage> items = await _loadUnlocked(now);
+      final int previousLength = items.length;
+      items.removeWhere(
+        (MeshOfflineQueuedMessage item) => ids.contains(item.messageId),
+      );
+      if (items.length != previousLength) {
+        await _persistUnlocked(items);
+        _notifyChanged();
       }
     });
   }
@@ -109,6 +136,7 @@ class LocalSendQuotaStore {
       );
       if (items.length != previousLength) {
         await _persistUnlocked(items);
+        _notifyChanged();
       }
     });
   }
@@ -151,6 +179,63 @@ class LocalSendQuotaStore {
         attachmentBytes: current.attachmentBytes,
       );
       await _persistUnlocked(items);
+      _notifyChanged();
+    });
+  }
+
+  Future<MeshOfflineQueueMutationResult> updateContent({
+    required String messageId,
+    required String content,
+  }) {
+    return _synchronized(() async {
+      final DateTime now = _clock().toUtc();
+      final List<MeshOfflineQueuedMessage> items = await _loadUnlocked(now);
+      final int index = items.indexWhere(
+        (MeshOfflineQueuedMessage item) => item.messageId == messageId,
+      );
+      if (index < 0) {
+        return _result(items, MeshOfflineQueueFailure.notFound);
+      }
+      final MeshOfflineQueuedMessage current = items[index];
+      String encodedBody;
+      try {
+        final Object? decoded = jsonDecode(current.bodyJson);
+        if (decoded is Map<Object?, Object?>) {
+          final Map<String, dynamic> body = <String, dynamic>{};
+          for (final MapEntry<Object?, Object?> entry in decoded.entries) {
+            final Object? key = entry.key;
+            if (key is String) {
+              body[key] = entry.value;
+            }
+          }
+          if (content.isEmpty) {
+            body.remove('content');
+          } else {
+            body['content'] = content;
+          }
+          encodedBody = jsonEncode(body);
+        } else {
+          encodedBody = jsonEncode(<String, dynamic>{'content': content});
+        }
+      } on Object {
+        encodedBody = jsonEncode(<String, dynamic>{'content': content});
+      }
+      final MeshOfflineQueuedMessage updated = current.copyWith(
+        bodyJson: encodedBody,
+      );
+      final MeshOfflineQueueFailure? failure = _snapshotUnlocked(items)
+          .capacityFailureFor(
+            messageId: messageId,
+            channelId: current.channelId,
+            sizeBytes: updated.sizeBytes,
+          );
+      if (failure != null) {
+        return _result(items, failure);
+      }
+      items[index] = updated;
+      await _persistUnlocked(items);
+      _notifyChanged();
+      return _result(items);
     });
   }
 
@@ -176,6 +261,7 @@ class LocalSendQuotaStore {
     _items = items;
     if (items.length != previousLength) {
       await _persistUnlocked(items);
+      _notifyChanged();
     }
     return items;
   }

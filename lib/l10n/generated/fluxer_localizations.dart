@@ -37989,6 +37989,7 @@ abstract class FluxerLocalizations {
   String get meshOfflineDescription =>
       'Messages waiting on this device for someone connected to the mesh. The global limit is 256 KB and up to 50 messages per channel; at the limit you can\'t send until you delete or edit a queued message.';
   String get meshOfflineUsageLabel => 'Space used';
+  String get meshOfflineCentralUsageLabel => 'Central messages';
   String meshOfflineUsageValue(String used, String total) =>
       '$used of $total';
   String get meshOfflineEmpty => 'No offline messages are waiting.';

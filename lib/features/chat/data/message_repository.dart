@@ -1095,6 +1095,34 @@ class MessageRepository {
     }
   }
 
+  Future<void> _updateQuotaContent({
+    required String messageId,
+    required String content,
+  }) async {
+    final LocalSendQuotaStore? quotaStore = _localSendQuotaStore;
+    if (quotaStore == null) {
+      return;
+    }
+    try {
+      final MeshOfflineQueueMutationResult result = await quotaStore
+          .updateContent(messageId: messageId, content: content);
+      if (result.failure != null &&
+          result.failure != MeshOfflineQueueFailure.notFound) {
+        talker.warning(
+          '[MessageRepository] local send quota content update skipped '
+          'messageId=$messageId failure=${result.failure!.name}',
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[MessageRepository] failed to update local send quota content '
+        'messageId=$messageId',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
   Future<String?> findUnseenOwnSend({
     required String channelId,
     required String clientNonce,
@@ -1230,7 +1258,15 @@ class MessageRepository {
         messageId: messageId,
         content: content,
       );
-      return await _persistSdkMessage(channelId: channelId, schema: schema);
+      final Message persisted = await _persistSdkMessage(
+        channelId: channelId,
+        schema: schema,
+      );
+      await _updateQuotaContent(
+        messageId: persisted.id,
+        content: persisted.content,
+      );
+      return persisted;
     } on DioException {
       rethrow;
     }

@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'reactors_provider.g.dart';
 
 const int kMessageReactorsPageSize = 50;
+const Duration kMessageReactorsRequestTimeout = Duration(seconds: 10);
 
 class MessageReactorsState {
   const MessageReactorsState({
@@ -86,13 +87,15 @@ class MessageReactors extends _$MessageReactors {
 
   Future<MessageReactorsState> _fetch({required String? after}) async {
     final client = ref.read(fluxerClientProvider);
-    final response = await client.channels.listReactionUsersV2(
-      channelId: channelId,
-      messageId: messageId,
-      emoji: emoji,
-      limit: kMessageReactorsPageSize,
-      after: after,
-    );
+    final response = await client.channels
+        .listReactionUsersV2(
+          channelId: channelId,
+          messageId: messageId,
+          emoji: emoji,
+          limit: kMessageReactorsPageSize,
+          after: after,
+        )
+        .timeout(kMessageReactorsRequestTimeout);
     return MessageReactorsState(
       users: response.items,
       hasMore: response.hasMore,

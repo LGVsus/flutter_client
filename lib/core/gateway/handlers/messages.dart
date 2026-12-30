@@ -7,6 +7,7 @@ import 'package:fluxer_app/core/gateway/channel_last_message_index.dart';
 import 'package:fluxer_app/core/gateway/event_handler.dart';
 import 'package:fluxer_app/core/gateway/handlers/context.dart';
 import 'package:fluxer_app/core/gateway/message_mention_context_cache.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
 import 'package:fluxer_app/core/push/notification/clear.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/core/utils/message_mention_resolver.dart';
@@ -490,6 +491,19 @@ class MessageHandler {
       await _gateway.database.savedMessageDao.removeSavedMessages(messageIds);
       await _gateway.database.messageDao.deleteMessages(channelId, messageIds);
     });
+
+    final LocalSendQuotaStore? quotaStore = _gateway.localSendQuotaStore;
+    if (quotaStore != null) {
+      try {
+        await quotaStore.releaseMany(messageIds);
+      } on Object catch (error, stackTrace) {
+        talker.warning(
+          '[Gateway] Could not release local send quota for deleted messages',
+          error,
+          stackTrace,
+        );
+      }
+    }
 
     final repository = _gateway.readStateRepository;
     if (repository != null) {

@@ -10,6 +10,7 @@ import 'package:fluxer_app/features/chat/presentation/widgets/messages/reactions
 import 'package:fluxer_app/features/chat/providers/messages/reactors_provider.dart';
 import 'package:fluxer_app/features/chat/providers/pickers/emoji_picker_provider.dart';
 import 'package:fluxer_app/features/ui/bottom_sheet/fluxer_bottom_sheet.dart';
+import 'package:fluxer_app/features/ui/button/fluxer_button.dart';
 import 'package:fluxer_app/features/ui/input/emoji_inline_token.dart';
 import 'package:fluxer_app/features/ui/spinner/fluxer_loading_spinner.dart';
 import 'package:fluxer_app/features/ui/tappable/fluxer_gesture_detector.dart';
@@ -205,12 +206,28 @@ class _MessageReactionsSheetBodyState
             error: (error, _) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(
-                  userFacingErrorMessage(error, l10n.networkErrorMessage),
-                  style: context.textStyles.label.copyWith(
-                    color: colors.textDanger,
-                  ),
-                  textAlign: TextAlign.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      userFacingErrorMessage(error, l10n.networkErrorMessage),
+                      style: context.textStyles.label.copyWith(
+                        color: colors.textDanger,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FluxerButton.secondary(
+                      label: l10n.retry,
+                      onPressed: () => ref.invalidate(
+                        messageReactorsProvider(
+                          channelId: widget.message.channelId,
+                          messageId: widget.message.id,
+                          emoji: _selected.apiParam,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
