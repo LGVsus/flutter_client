@@ -99,6 +99,61 @@ class LocalSendQuotaStore {
     });
   }
 
+  Future<void> releaseChannel(String channelId) {
+    return _synchronized(() async {
+      final DateTime now = _clock().toUtc();
+      final List<MeshOfflineQueuedMessage> items = await _loadUnlocked(now);
+      final int previousLength = items.length;
+      items.removeWhere(
+        (MeshOfflineQueuedMessage item) => item.channelId == channelId,
+      );
+      if (items.length != previousLength) {
+        await _persistUnlocked(items);
+      }
+    });
+  }
+
+  Future<void> rename({
+    required String fromMessageId,
+    required String toMessageId,
+  }) {
+    if (fromMessageId == toMessageId) {
+      return Future<void>.value();
+    }
+    return _synchronized(() async {
+      final DateTime now = _clock().toUtc();
+      final List<MeshOfflineQueuedMessage> items = await _loadUnlocked(now);
+      final int fromIndex = items.indexWhere(
+        (MeshOfflineQueuedMessage item) => item.messageId == fromMessageId,
+      );
+      if (fromIndex < 0) {
+        return;
+      }
+      final MeshOfflineQueuedMessage current = items[fromIndex];
+      items.removeWhere(
+        (MeshOfflineQueuedMessage item) => item.messageId == toMessageId,
+      );
+      final int updatedIndex = items.indexWhere(
+        (MeshOfflineQueuedMessage item) => item.messageId == fromMessageId,
+      );
+      if (updatedIndex < 0) {
+        return;
+      }
+      items[updatedIndex] = MeshOfflineQueuedMessage(
+        messageId: toMessageId,
+        channelId: current.channelId,
+        spaceId: current.spaceId,
+        recipientUserIds: current.recipientUserIds,
+        kind: current.kind,
+        bodyJson: current.bodyJson,
+        createdAt: current.createdAt,
+        expiresAt: current.expiresAt,
+        attachmentBytes: current.attachmentBytes,
+      );
+      await _persistUnlocked(items);
+    });
+  }
+
   Future<T> _synchronized<T>(Future<T> Function() action) {
     final Completer<T> completer = Completer<T>();
     _tail = _tail.then((_) async {

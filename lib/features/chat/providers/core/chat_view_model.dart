@@ -295,6 +295,16 @@ class ChatViewModel extends _$ChatViewModel {
     uploadNotifier: uploadNotifier,
   );
 
+  Future<void> mirrorCentralMessageToMesh({
+    required String channelId,
+    required Message sent,
+    List<PendingAttachment> pendingAttachments = const <PendingAttachment>[],
+  }) => _ctx.sender.mirrorCentralMessageToMesh(
+    channelId: channelId,
+    sent: sent,
+    pendingAttachments: pendingAttachments,
+  );
+
   Future<void> sendPoll({
     required String channelId,
     required PollCreateRequest poll,

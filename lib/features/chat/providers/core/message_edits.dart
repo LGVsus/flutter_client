@@ -8,8 +8,10 @@ import 'package:flutter/widgets.dart';
 import 'package:fluxer_app/core/api/dio_error_message.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_provider.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
+import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
 import 'package:fluxer_app/core/providers/instance/runtime_config_provider.dart';
 import 'package:fluxer_app/core/router/fluxer_router.dart';
@@ -343,6 +345,7 @@ class MessageEdits {
               .deleteMessage(channelId: channelId, messageId: messageId);
         }
         _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
+        await _releaseLocalSendQuota(messageId, deletedSnapshot?.clientNonce);
         await _deleteLocalAttachmentFiles(
           channelId,
           messageId,
@@ -353,6 +356,7 @@ class MessageEdits {
         debugPrint('[ChatViewModel] Failed to delete message: $e');
         if (_ctx.sender.isAlreadyDeleted(e)) {
           _ctx.mutations.acknowledgeLocalMutation(messageId, mutationOrdinal);
+          await _releaseLocalSendQuota(messageId, deletedSnapshot?.clientNonce);
           await _deleteLocalAttachmentFiles(
             channelId,
             messageId,
@@ -380,6 +384,28 @@ class MessageEdits {
     }();
     _pendingDeleteFutures[messageId] = deleteFuture;
     return await deleteFuture;
+  }
+
+  Future<void> _releaseLocalSendQuota(
+    String messageId,
+    String? clientNonce,
+  ) async {
+    try {
+      final String userId = readAccountUserId(ref);
+      final store = ref.read(localSendQuotaStoreProvider(userId));
+      await store.release(messageId);
+      if (clientNonce != null &&
+          clientNonce.isNotEmpty &&
+          clientNonce != messageId) {
+        await store.release(clientNonce);
+      }
+    } on Object catch (error, st) {
+      talker.warning(
+        '[ChatViewModel] local send quota release failed',
+        error,
+        st,
+      );
+    }
   }
 
   Future<void> deleteMessageAttachment({

@@ -74,9 +74,7 @@ void main() {
   test('central sends consume and enforce the local send quota', () async {
     final Directory dir = await Directory.systemTemp.createTemp('repo_quota');
     addTearDown(() => dir.delete(recursive: true));
-    final _RecordingAdapter adapter = _RecordingAdapter(
-      jsonEncode(_pageMessageJson('m-quota')),
-    );
+    final _QuotaSendAdapter adapter = _QuotaSendAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fluxer.app/v1'))
       ..httpClientAdapter = adapter;
     final LocalSendQuotaStore quotaStore = LocalSendQuotaStore(
@@ -111,12 +109,20 @@ void main() {
     );
     expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel));
 
+    await repo.deleteMessage(channelId: 'channel-1', messageId: 'm-1');
+    expect((await quotaStore.load()).items, hasLength(49));
+    await repo.sendMessage(
+      channelId: 'channel-1',
+      content: 'after delete',
+      clientNonce: 'quota-after-delete',
+    );
+    expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel + 2));
     await repo.sendMessage(
       channelId: 'channel-2',
       content: 'other channel',
       clientNonce: 'quota-other',
     );
-    expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel + 1));
+    expect(adapter.requests, hasLength(kMeshOfflineMaxMessagesPerChannel + 3));
   });
 
   test('a message POST that carries files is never retried', () async {
@@ -987,6 +993,34 @@ class _PreloadAdapter implements HttpClientAdapter {
         for (final String id in channels)
           if (response.containsKey(id)) id: response[id],
       }),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _QuotaSendAdapter implements HttpClientAdapter {
+  final List<RequestOptions> requests = <RequestOptions>[];
+  int _sentCount = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    if (options.method == 'DELETE') {
+      return ResponseBody.fromString('', 204);
+    }
+    final String id = 'm-${++_sentCount}';
+    return ResponseBody.fromString(
+      jsonEncode(_pageMessageJson(id)),
       200,
       headers: {
         Headers.contentTypeHeader: ['application/json'],

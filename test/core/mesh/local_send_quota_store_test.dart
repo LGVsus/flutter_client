@@ -64,6 +64,53 @@ void main() {
     expect(blocked.failure, MeshOfflineQueueFailure.quotaExceeded);
   });
 
+  test('renames sent entries and releases channels', () async {
+    expect(
+      (await store.reserve(
+        messageId: 'nonce-1',
+        channelId: 'channel-1',
+        bodyJson: '{"content":"hello"}',
+      )).ok,
+      isTrue,
+    );
+    await store.rename(fromMessageId: 'nonce-1', toMessageId: 'server-1');
+    final MeshOfflineQueueSnapshot renamed = await store.load();
+    expect(renamed.items.single.messageId, 'server-1');
+    await store.release('server-1');
+    expect((await store.load()).items, isEmpty);
+
+    expect(
+      (await store.reserve(
+        messageId: 'm1',
+        channelId: 'channel-1',
+        bodyJson: '{"content":"a"}',
+      )).ok,
+      isTrue,
+    );
+    expect(
+      (await store.reserve(
+        messageId: 'm2',
+        channelId: 'channel-1',
+        bodyJson: '{"content":"b"}',
+      )).ok,
+      isTrue,
+    );
+    expect(
+      (await store.reserve(
+        messageId: 'm3',
+        channelId: 'channel-2',
+        bodyJson: '{"content":"c"}',
+      )).ok,
+      isTrue,
+    );
+    await store.releaseChannel('channel-1');
+    final MeshOfflineQueueSnapshot remaining = await store.load();
+    expect(
+      remaining.items.map((MeshOfflineQueuedMessage e) => e.messageId),
+      <String>['m3'],
+    );
+  });
+
   test('releases failed sends and expires entries after 30 days', () async {
     expect(
       (await store.reserve(

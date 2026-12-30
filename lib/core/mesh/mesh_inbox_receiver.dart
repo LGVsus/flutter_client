@@ -25,6 +25,7 @@ import 'package:fluxer_app/features/channels/providers/read_state_write_batcher_
 import 'package:fluxer_app/features/chat/data/reaction_delta_utils.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_poll.dart';
+import 'package:fluxer_app/features/chat/providers/core/chat_providers.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/utils/messages/accessibility_summary.dart';
 import 'package:fluxer_app/features/notifications/providers/mention_filters_provider.dart';
@@ -35,6 +36,15 @@ import 'package:fluxer_mesh/fluxer_mesh.dart';
 
 const String _kMeshChannelSpacePrefix = 'sp_channel_';
 final RegExp _kMeshChannelDigits = RegExp(r'^\d{16,20}$');
+final RegExp _kCentralMirrorSpaceDigits = RegExp(r'^0\d{19}$');
+
+bool _isCentralMirrorSpaceId(String spaceId) {
+  if (!spaceId.startsWith(_kMeshChannelSpacePrefix)) {
+    return false;
+  }
+  final String raw = spaceId.substring(_kMeshChannelSpacePrefix.length);
+  return _kCentralMirrorSpaceDigits.hasMatch(raw);
+}
 
 final Provider<MeshInboxReceiver> meshInboxReceiverProvider =
     Provider<MeshInboxReceiver>((Ref ref) {
@@ -98,8 +108,24 @@ class MeshInboxReceiver {
     if (messageEvents.isEmpty) {
       return;
     }
+    final List<MeshOfflineQueuedMessage> centralMirrors =
+        <MeshOfflineQueuedMessage>[
+          for (final MeshOfflineQueuedMessage message in messageEvents)
+            if (_isCentralMirrorSpaceId(message.spaceId)) message,
+        ];
+    final List<MeshOfflineQueuedMessage> regularEvents =
+        <MeshOfflineQueuedMessage>[
+          for (final MeshOfflineQueuedMessage message in messageEvents)
+            if (!_isCentralMirrorSpaceId(message.spaceId)) message,
+        ];
+    if (centralMirrors.isNotEmpty) {
+      await _handleCentralMirrorRemoved(centralMirrors, reason);
+    }
+    if (regularEvents.isEmpty || _disposed) {
+      return;
+    }
     final List<String> ids = <String>[
-      for (final MeshOfflineQueuedMessage message in messageEvents)
+      for (final MeshOfflineQueuedMessage message in regularEvents)
         message.messageId,
     ];
     final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
@@ -107,7 +133,7 @@ class MeshInboxReceiver {
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
       await messageDao.markQueuedMessagesDelivered(ids);
       final ChannelLastMessageIndex? index = _channelLastMessageIndex();
-      for (final MeshOfflineQueuedMessage queued in messageEvents) {
+      for (final MeshOfflineQueuedMessage queued in regularEvents) {
         final db.Message? stored = await messageDao.getMessage(
           queued.channelId,
           queued.messageId,
@@ -130,7 +156,7 @@ class MeshInboxReceiver {
     final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
     if (reason == MeshOfflineQueueRemovalReason.delivered) {
       final String activeChannelId = _ref.read(chatViewModelProvider).channelId;
-      for (final MeshOfflineQueuedMessage message in messageEvents) {
+      for (final MeshOfflineQueuedMessage message in regularEvents) {
         chat.markLocalMessageDelivered(message.messageId);
         if (message.channelId != activeChannelId) {
           await _ref
@@ -141,9 +167,40 @@ class MeshInboxReceiver {
       return;
     }
     final String activeChannelId = _ref.read(chatViewModelProvider).channelId;
-    for (final MeshOfflineQueuedMessage message in messageEvents) {
+    for (final MeshOfflineQueuedMessage message in regularEvents) {
       if (message.channelId == activeChannelId) {
         chat.removeLocalMessage(message.channelId, message.messageId);
+      }
+    }
+  }
+
+  Future<void> _handleCentralMirrorRemoved(
+    List<MeshOfflineQueuedMessage> messages,
+    MeshOfflineQueueRemovalReason reason,
+  ) async {
+    if (reason != MeshOfflineQueueRemovalReason.expired) {
+      return;
+    }
+    final activeChannelId = _ref.read(chatViewModelProvider).channelId;
+    final ChatViewModel chat = _ref.read(chatViewModelProvider.notifier);
+    for (final MeshOfflineQueuedMessage message in messages) {
+      try {
+        await _ref
+            .read(messageRepositoryProvider)
+            .deleteMessage(
+              channelId: message.channelId,
+              messageId: message.messageId,
+            );
+        if (!_disposed && message.channelId == activeChannelId) {
+          chat.removeLocalMessage(message.channelId, message.messageId);
+        }
+      } on Object catch (error, st) {
+        talker.warning(
+          '[FluxerMesh] Failed to delete expired central mirror '
+          'messageId=${message.messageId}',
+          error,
+          st,
+        );
       }
     }
   }

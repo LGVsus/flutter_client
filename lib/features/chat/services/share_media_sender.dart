@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/mesh/mesh_config.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_store.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -106,6 +107,9 @@ class ShareMediaSender {
               content: outgoingText,
               clientNonce: clientNonceGenerator.next(),
             );
+        await ref
+            .read(chatViewModelProvider.notifier)
+            .mirrorCentralMessageToMesh(channelId: channelId, sent: sent);
         successCount++;
         await _recordSendIfNeeded(channelId, sent.timestamp, sendStartedAt);
       } on Object catch (error, stackTrace) {
@@ -162,6 +166,20 @@ class ShareMediaSender {
       stackTrace,
     );
     if (error is MeshOfflineQueueException) {
+      return;
+    }
+    if (error is LocalSendQuotaExceededException) {
+      ref
+          .read(toastProvider.notifier)
+          .show(
+            FluxerToast(
+              message: ref
+                  .read(appLocalizationsProvider)
+                  .meshOfflineDescription,
+              variant: FluxerToastVariant.warning,
+              duration: const Duration(seconds: 6),
+            ),
+          );
       return;
     }
     ref
@@ -228,6 +246,13 @@ class ShareMediaSender {
             attachmentFiles: prepared.attachmentFiles,
           );
 
+      await ref
+          .read(chatViewModelProvider.notifier)
+          .mirrorCentralMessageToMesh(
+            channelId: channelId,
+            sent: sent,
+            pendingAttachments: claimed,
+          );
       uploadNotifier.removeMessageUpload(clientNonce);
       await _recordSendIfNeeded(channelId, sent.timestamp, sendStartedAt);
       return true;

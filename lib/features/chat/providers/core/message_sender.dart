@@ -1126,6 +1126,193 @@ class MessageSender {
     );
   }
 
+  Future<void> mirrorCentralMessageToMesh({
+    required String channelId,
+    required Message sent,
+    List<PendingAttachment> pendingAttachments = const <PendingAttachment>[],
+    String? guildIdHint,
+  }) async {
+    if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
+      return;
+    }
+    if (!_isMeshSnowflake(channelId) || !_isMeshSnowflake(sent.id)) {
+      return;
+    }
+    try {
+      if (pendingAttachments.isNotEmpty && sent.attachments.isNotEmpty) {
+        final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+        final db.FluxerDatabase database = ref.read(fluxerDatabaseProvider);
+        String guildId = guildIdHint ?? '';
+        if (guildId.isEmpty) {
+          guildId =
+              (await database.channelDao.getChannelById(channelId))?.guildId ??
+              '';
+        }
+        for (
+          int i = 0;
+          i < sent.attachments.length && i < pendingAttachments.length;
+          i++
+        ) {
+          final Attachment attachment = sent.attachments[i];
+          final PendingAttachment seed = pendingAttachments[i];
+          if (attachment.id.isEmpty) {
+            continue;
+          }
+          try {
+            await mesh.seedChatAttachment(
+              channelId: channelId,
+              messageId: sent.id,
+              attachmentId: attachment.id,
+              filename: attachment.filename,
+              contentType: attachment.contentType ?? seed.contentType,
+              sourcePath: seed.file.path,
+              galleryAssetId: seed.galleryAssetId,
+              sourceUri: seed.sourceUri,
+              guildId: guildId.isEmpty ? null : guildId,
+            );
+          } on Object catch (error, st) {
+            talker.warning(
+              '[ChatViewModel] mesh mirror seed failed '
+              'attachmentId=${attachment.id}',
+              error,
+              st,
+            );
+          }
+        }
+      }
+      await _mirrorCentralMessageToMesh(
+        channelId: channelId,
+        sent: sent,
+        guildIdHint: guildIdHint,
+      );
+    } on Object catch (error, st) {
+      talker.warning('[ChatViewModel] mesh central mirror failed', error, st);
+    }
+  }
+
+  Future<void> _mirrorCentralMessageToMesh({
+    required String channelId,
+    required Message sent,
+    String? guildIdHint,
+  }) async {
+    if (!isFluxerMeshSupported || !MeshConfig.isConfigured) {
+      return;
+    }
+    if (!_isMeshSnowflake(channelId) || !_isMeshSnowflake(sent.id)) {
+      return;
+    }
+    final String? currentUserId = ref.read(currentUserIdProvider);
+    if (currentUserId == null ||
+        currentUserId != sent.authorId ||
+        !_isMeshSnowflake(currentUserId)) {
+      return;
+    }
+    try {
+      final db.FluxerDatabase database = ref.read(fluxerDatabaseProvider);
+      final db.User? currentUser = await database.userDao.getUserById(
+        currentUserId,
+      );
+      if (currentUser == null) {
+        return;
+      }
+      final List<String> recipientUserIds = await resolveMeshRecipientUserIds(
+        database,
+        channelId: channelId,
+        currentUserId: currentUserId,
+      );
+      String guildId = guildIdHint ?? '';
+      if (guildId.isEmpty) {
+        guildId =
+            (await database.channelDao.getChannelById(channelId))?.guildId ??
+            '';
+      }
+      final Map<String, Object?> body = <String, Object?>{
+        'content': sent.content,
+        'author': <String, Object?>{
+          'id': currentUser.id,
+          'username': currentUser.username,
+          'discriminator': currentUser.discriminator,
+          'global_name': currentUser.globalName,
+          'avatar': currentUser.avatar,
+          'avatar_color': currentUser.avatarColor,
+          'flags': 0,
+          'bot': currentUser.bot,
+          'system': currentUser.system,
+        },
+        'flags': sent.flags,
+      };
+      final String? replyToId =
+          sent.replyToId ?? sent.messageReference?.messageId;
+      if (replyToId != null && _isMeshSnowflake(replyToId)) {
+        body['message_reference'] = <String, Object?>{
+          'channel_id': channelId,
+          'message_id': replyToId,
+          if (guildId.isNotEmpty && _isMeshSnowflake(guildId))
+            'guild_id': guildId,
+          'type': sent.messageReference?.type.toJson() ?? 0,
+        };
+      }
+      if (sent.stickers.isNotEmpty) {
+        body['sticker_ids'] = <String>[
+          for (final MessageSticker sticker in sent.stickers) sticker.id,
+        ];
+        body['stickers'] = <Map<String, dynamic>>[
+          for (final MessageSticker sticker in sent.stickers) sticker.toJson(),
+        ];
+      }
+      if (sent.poll != null) {
+        body['poll'] = sent.poll!.toJson();
+      }
+      if (sent.attachments.isNotEmpty) {
+        body['attachments'] = <Map<String, Object?>>[
+          for (final Attachment attachment in sent.attachments)
+            <String, Object?>{
+              'id': attachment.id,
+              'filename': attachment.filename,
+              if (attachment.description != null)
+                'description': attachment.description,
+              'content_type': attachment.contentType,
+              'size': attachment.size,
+              'width': attachment.width,
+              'height': attachment.height,
+              'flags': attachment.flags,
+              if (attachment.duration != null) 'duration': attachment.duration,
+              if (attachment.waveform != null) 'waveform': attachment.waveform,
+            },
+        ];
+      }
+      final MeshRuntime mesh = ref.read(meshRuntimeProvider);
+      final String spaceId = 'sp_channel_${channelId.padLeft(20, '0')}';
+      final int attachmentBytes = sent.attachments.fold<int>(
+        0,
+        (int sum, Attachment attachment) => sum + (attachment.size ?? 0),
+      );
+      await mesh.sendOrQueueMeshMessage(
+        channelId: channelId,
+        spaceId: spaceId,
+        recipientUserIds: recipientUserIds,
+        bodyJson: jsonEncode(body),
+        kind: 'message',
+        messageId: sent.id,
+        attachmentBytes: attachmentBytes,
+        queueIfUnavailable: true,
+      );
+    } on MeshOfflineQueueException catch (error) {
+      talker.warning(
+        '[ChatViewModel] mesh central mirror queue full '
+        'channelId=$channelId messageId=${sent.id}',
+        error,
+      );
+    } on Object catch (error, st) {
+      talker.warning(
+        '[ChatViewModel] mesh central mirror failed '
+        'channelId=$channelId messageId=${sent.id}',
+        error,
+        st,
+      );
+    }
+  }
+
   Future<void> _completeSendWithoutAttachments({
     required String channelId,
     required String outgoingText,
@@ -1189,6 +1376,7 @@ class MessageSender {
         optimisticMessageId: optimisticMessageId,
         sent: sent,
       );
+      unawaited(mirrorCentralMessageToMesh(channelId: channelId, sent: sent));
     } on Object catch (error, st) {
       talker.error(
         '[ChatViewModel] send api_error channelId=$channelId',
@@ -2030,6 +2218,13 @@ class MessageSender {
       } on Object catch (error, st) {
         talker.warning('[ChatViewModel] mesh seed skipped', error, st);
       } finally {
+        unawaited(
+          mirrorCentralMessageToMesh(
+            channelId: channelId,
+            sent: sent,
+            guildIdHint: seedGuildId,
+          ),
+        );
         uploadNotifier.preserveMessageUpload(clientNonce);
         _ctx.outbox.finishAttachmentUploadSession(clientNonce, uploadNotifier);
       }
@@ -2285,14 +2480,7 @@ class MessageSender {
       write: (messages: nextMessages, origin: MessagesOrigin.localMutation),
     );
     if (error is LocalSendQuotaExceededException) {
-      ref
-          .read(toastProvider.notifier)
-          .show(
-            FluxerToast(
-              message: failedMessage,
-              variant: FluxerToastVariant.danger,
-            ),
-          );
+      _showMeshQueueLimitToast();
       return;
     }
     if (!isSlowmodeRateLimitedError(error)) {

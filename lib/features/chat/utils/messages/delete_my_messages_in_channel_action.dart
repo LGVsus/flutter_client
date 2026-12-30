@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
+import 'package:fluxer_app/core/mesh/offline/local_send_quota_provider.dart';
+import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/ui/ui.dart';
 import 'package:fluxer_app/l10n/generated/fluxer_localizations.dart';
@@ -41,6 +43,14 @@ Future<void> confirmAndDeleteMyMessagesInChannel(
           channelId: channelId,
           body: const SudoVerificationSchema(),
         );
+    try {
+      final String userId = readAccountUserId(ref);
+      await ref
+          .read(localSendQuotaStoreProvider(userId))
+          .releaseChannel(channelId);
+    } on Object {
+      // The quota entry expires on its own if local cleanup fails.
+    }
     if (ref.read(chatViewModelProvider).channelId == channelId) {
       await ref.read(chatViewModelProvider.notifier).reloadCurrentChannel();
     }

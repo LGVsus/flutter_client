@@ -1003,7 +1003,12 @@ class MessageRepository {
         final MessageResponseSchema schema = MessageResponseSchema.fromJson(
           data,
         );
-        return await _persistSdkMessage(channelId: channelId, schema: schema);
+        final Message sent = await _persistSdkMessage(
+          channelId: channelId,
+          schema: schema,
+        );
+        await _finalizeQuotaEntry(quotaStore, quotaEntryId, sent.id);
+        return sent;
       }
 
       final Message sent = await _postMessage(
@@ -1012,6 +1017,7 @@ class MessageRepository {
         cancelToken: cancelToken,
         onSendProgress: onSendProgress,
       );
+      await _finalizeQuotaEntry(quotaStore, quotaEntryId, sent.id);
       return sent;
     } on Object catch (error) {
       if (quotaStore != null &&
@@ -1029,6 +1035,63 @@ class MessageRepository {
         }
       }
       rethrow;
+    }
+  }
+
+  Future<void> _finalizeQuotaEntry(
+    LocalSendQuotaStore? quotaStore,
+    String? quotaEntryId,
+    String sentMessageId,
+  ) async {
+    if (quotaStore == null || quotaEntryId == null) {
+      return;
+    }
+    try {
+      await quotaStore.rename(
+        fromMessageId: quotaEntryId,
+        toMessageId: sentMessageId,
+      );
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[MessageRepository] failed to finalize local send quota '
+        'messageId=$quotaEntryId sentMessageId=$sentMessageId',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  Future<void> _releaseQuotaForMessage(String messageId) async {
+    final LocalSendQuotaStore? quotaStore = _localSendQuotaStore;
+    if (quotaStore == null) {
+      return;
+    }
+    try {
+      await quotaStore.release(messageId);
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[MessageRepository] failed to release local send quota '
+        'messageId=$messageId',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  Future<void> _releaseQuotaForChannel(String channelId) async {
+    final LocalSendQuotaStore? quotaStore = _localSendQuotaStore;
+    if (quotaStore == null) {
+      return;
+    }
+    try {
+      await quotaStore.releaseChannel(channelId);
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[MessageRepository] failed to release local send quota '
+        'channelId=$channelId',
+        error,
+        stackTrace,
+      );
     }
   }
 
@@ -1259,6 +1322,7 @@ class MessageRepository {
         channelId: channelId,
       );
       await _db.messageDao.deleteMessagesForChannel(channelId);
+      await _releaseQuotaForChannel(channelId);
       return response.deletedCount;
     } on DioException catch (e) {
       throw Exception(
@@ -1277,9 +1341,11 @@ class MessageRepository {
         messageId: messageId,
       );
       await _db.messageDao.deleteMessages(channelId, [messageId]);
+      await _releaseQuotaForMessage(messageId);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) {
         await _db.messageDao.deleteMessages(channelId, [messageId]);
+        await _releaseQuotaForMessage(messageId);
         return;
       }
       throw Exception(e.response?.statusMessage ?? 'Failed to delete message');
