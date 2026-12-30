@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluxer_app/core/api/fluxer_client_provider.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_controller.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/core/providers/instance/well_known_provider.dart';
 import 'package:fluxer_app/core/router/navigate_to_content.dart';
 import 'package:fluxer_app/core/router/route_names.dart';
@@ -76,6 +78,9 @@ Future<void> _joinGuildInvite({
           .read(channelListViewModelProvider.notifier)
           .loadChannels(guildId, guild: stagedGuild);
     }
+    ref
+        .read(meshSyncControllerProvider.notifier)
+        .beginJoin(MeshSyncScope.guild(guildId), channelId: channelId);
   }
   _navigateToJoinedContent(
     ref,
@@ -106,7 +111,11 @@ Future<void> _joinGroupDmInvite({
 }) async {
   final client = ref.read(fluxerClientProvider);
   await client.invites.acceptInvite(inviteCode: code);
-  _navigateToJoinedContent(ref, RoutePaths.dmChannel(invite.channel.id));
+  final String channelId = invite.channel.id;
+  ref
+      .read(meshSyncControllerProvider.notifier)
+      .beginJoin(MeshSyncScope.groupDm(channelId), channelId: channelId);
+  _navigateToJoinedContent(ref, RoutePaths.dmChannel(channelId));
 }
 
 void _navigateToJoinedContent(WidgetRef ref, String path) {

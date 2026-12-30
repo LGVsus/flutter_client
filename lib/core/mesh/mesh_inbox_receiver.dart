@@ -6,6 +6,8 @@ import 'package:fluxer_app/core/database/fluxer_database.dart' as db;
 import 'package:fluxer_app/core/gateway/channel_last_message_index.dart';
 import 'package:fluxer_app/core/mesh/mesh_message_tail.dart';
 import 'package:fluxer_app/core/mesh/mesh_runtime.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_controller.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_queue.dart';
 import 'package:fluxer_app/core/mesh/offline/mesh_offline_recipients.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
@@ -28,6 +30,7 @@ import 'package:fluxer_app/features/chat/domain/message_poll.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_providers.dart';
 import 'package:fluxer_app/features/chat/providers/core/chat_view_model.dart';
 import 'package:fluxer_app/features/chat/utils/messages/accessibility_summary.dart';
+import 'package:fluxer_app/features/dm/domain/channel_types.dart';
 import 'package:fluxer_app/features/notifications/providers/mention_filters_provider.dart';
 import 'package:fluxer_app/l10n/app_locale_provider.dart';
 import 'package:fluxer_app/shared/utils/guild_user_display.dart';
@@ -214,6 +217,7 @@ class MeshInboxReceiver {
       }
       try {
         await _apply(opened);
+        _clearMissingMessageAfterApply(opened);
         await _runtime.ackInboxMessage(
           senderNodeId: opened.senderNodeId,
           messageId: opened.messageId,
@@ -223,6 +227,7 @@ class MeshInboxReceiver {
           '[FluxerMesh] Ignoring malformed inbox message '
           '${opened.messageId}: $error',
         );
+        unawaited(_markInboxApplyFailure(opened));
         await _ack(opened);
       } on Object catch (error, stackTrace) {
         talker.warning(
@@ -230,8 +235,104 @@ class MeshInboxReceiver {
           error,
           stackTrace,
         );
+        unawaited(_markInboxApplyFailure(opened));
       }
     }
+  }
+
+  void _clearMissingMessageAfterApply(MeshOpenedInboxMessage opened) {
+    if (opened.kind != 'message' || _isCentralMirrorSpaceId(opened.spaceId)) {
+      return;
+    }
+    final String? channelId = _channelIdFromSpaceId(opened.spaceId);
+    if (channelId == null) {
+      return;
+    }
+    _ref
+        .read(meshSyncControllerProvider.notifier)
+        .removeMissingMessage(
+          channelId: channelId,
+          messageId: opened.messageId,
+        );
+  }
+
+  Future<void> _markInboxApplyFailure(MeshOpenedInboxMessage opened) async {
+    if (_isCentralMirrorSpaceId(opened.spaceId)) {
+      return;
+    }
+    final String? channelId = _channelIdFromSpaceId(opened.spaceId);
+    if (channelId == null) {
+      return;
+    }
+    try {
+      final MeshSyncScope? scope = await _meshScopeForChannel(channelId);
+      if (scope == null) {
+        return;
+      }
+      final MeshSyncController sync = _ref.read(
+        meshSyncControllerProvider.notifier,
+      );
+      sync.markDesynced(scope, channelId: channelId);
+      if (opened.kind != 'message') {
+        return;
+      }
+      String? authorId;
+      String? authorName;
+      try {
+        final Object? decoded = jsonDecode(opened.bodyJson);
+        if (decoded is Map<Object?, Object?>) {
+          final Object? authorRaw = decoded['author'];
+          if (authorRaw is Map<Object?, Object?>) {
+            final Object? id = authorRaw['id'];
+            if (id is String && id.isNotEmpty) {
+              authorId = id;
+            }
+            final Map<String, dynamic> author = <String, dynamic>{
+              for (final MapEntry<Object?, Object?> entry in authorRaw.entries)
+                if (entry.key is String) entry.key! as String: entry.value,
+            };
+            final String name = resolveMessageAuthorNameFromJson(author);
+            if (name.isNotEmpty) {
+              authorName = name;
+            }
+          }
+        }
+      } on Object {}
+      sync.recordMissingMessage(
+        MeshMissingMessage(
+          id: opened.messageId,
+          channelId: channelId,
+          timestamp:
+              DateTime.tryParse(opened.createdAt)?.toUtc() ??
+              DateTime.now().toUtc(),
+          authorId: authorId,
+          authorName: authorName,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      talker.warning(
+        '[FluxerMesh] Failed to record missing message ${opened.messageId}',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  Future<MeshSyncScope?> _meshScopeForChannel(String channelId) async {
+    final db.FluxerDatabase database = _ref.read(fluxerDatabaseProvider);
+    final db.DmChannel? dm = await database.dmChannelDao.getDmChannelById(
+      channelId,
+    );
+    if (dm != null) {
+      return isDmGroupType(dm.type) ? MeshSyncScope.groupDm(channelId) : null;
+    }
+    final db.Channel? channel = await database.channelDao.getChannelById(
+      channelId,
+    );
+    if (channel == null || channel.guildId.isEmpty) {
+      return null;
+    }
+    return MeshSyncScope.guild(channel.guildId);
   }
 
   Future<void> _ack(MeshOpenedInboxMessage opened) async {

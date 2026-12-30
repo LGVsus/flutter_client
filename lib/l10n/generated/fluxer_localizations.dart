@@ -37851,6 +37851,28 @@ abstract class FluxerLocalizations {
       'Some mesh data couldn\'t finish syncing. Retry now or wait; Fluxer will try again in the background.';
   String get meshSyncRetryNow => 'Retry now';
 
+  String get meshSpaceDesyncTitle => 'This space is out of sync';
+  String get meshSpaceDesyncDescription =>
+      'Some messages from this space haven\'t arrived on this device yet. Sync with another device that has them.';
+  String get meshSpaceDesyncWaiting =>
+      'Waiting for another device with the latest messages…';
+  String get meshSpaceDesyncSyncing => 'Syncing messages with another device…';
+  String get meshSpaceSyncAction => 'Sync messages';
+  String get meshSpaceSyncDismiss => 'Dismiss';
+  String get meshJoinProgressTitle => 'Setting up Mesh messages';
+  String get meshJoinProgressDescription =>
+      'This usually finishes once another member with Mesh comes online.';
+  String get meshJoinProgressWaiting =>
+      'Waiting for another member with Mesh online…';
+  String get meshJoinProgressSyncing =>
+      'Bringing in messages from other members…';
+  String get meshJoinProgressContinue => 'Continue without waiting';
+  String get meshMissingMessageLabel => 'Mesh message not saved';
+  String meshMissingMessageFrom(String author) =>
+      'Mesh message from $author not saved';
+  String get meshMissingMessageDescription =>
+      'This message isn\'t available on this device.';
+
   /// Tooltip summarizing the amount of mesh data sent and received for a user.
   ///
   /// In en, this message translates to:

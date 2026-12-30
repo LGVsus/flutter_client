@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxer_app/core/constants/user_flags.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/utils/messages/channel_message_stream.dart';
 import 'package:fluxer_dart/constants.dart';
@@ -219,6 +220,118 @@ void main() {
             .where((Message message) => message.id == first.id),
         hasLength(1),
       );
+    });
+  });
+
+  group('missing mesh placeholders', () {
+    test('inserts placeholders in timestamp order', () {
+      final DateTime firstTime = DateTime.utc(2026, 1, 1, 10);
+      final DateTime missingTime = DateTime.utc(2026, 1, 1, 11);
+      final DateTime lastTime = DateTime.utc(2026, 1, 1, 12);
+      final MeshMissingMessage missing = MeshMissingMessage(
+        id: 'gap-1',
+        channelId: 'channel-1',
+        timestamp: missingTime,
+        authorName: 'Alice',
+      );
+
+      final ({List<ChannelStreamItem> items, ChannelStreamIndex index}) built =
+          createIndexedChannelStream(
+            messages: <Message>[
+              _message(id: '1', authorId: 'a', timestamp: firstTime),
+              _message(id: '2', authorId: 'b', timestamp: lastTime),
+            ],
+            oldestUnreadMessageId: null,
+            context: _context,
+            missingMessages: <MeshMissingMessage>[missing],
+          );
+
+      expect(
+        built.items.map((ChannelStreamItem item) => item.type),
+        <ChannelStreamType>[
+          ChannelStreamType.divider,
+          ChannelStreamType.message,
+          ChannelStreamType.meshGap,
+          ChannelStreamType.message,
+        ],
+      );
+      expect(built.items[2].meshGap?.id, 'gap-1');
+      expect(built.index.itemOfMeshGap('gap-1'), 2);
+    });
+
+    test('adds a date divider before a placeholder on a new day', () {
+      final DateTime dayOne = DateTime.utc(2026, 1, 1, 23);
+      final DateTime dayTwo = DateTime.utc(2026, 1, 2, 1);
+
+      final List<ChannelStreamItem> stream = createChannelStream(
+        messages: <Message>[
+          _message(id: '1', authorId: 'a', timestamp: dayOne),
+        ],
+        oldestUnreadMessageId: null,
+        context: _context,
+        missingMessages: <MeshMissingMessage>[
+          MeshMissingMessage(
+            id: 'gap-1',
+            channelId: 'channel-1',
+            timestamp: dayTwo,
+          ),
+        ],
+      );
+
+      expect(
+        stream.map((ChannelStreamItem item) => item.type),
+        <ChannelStreamType>[
+          ChannelStreamType.divider,
+          ChannelStreamType.message,
+          ChannelStreamType.divider,
+          ChannelStreamType.meshGap,
+        ],
+      );
+      expect(stream[2].dividerDate, dayTwo);
+    });
+
+    test('splits a collapsed group around a placeholder', () {
+      final DateTime firstTime = DateTime.utc(2026, 1, 1, 10);
+      final DateTime missingTime = DateTime.utc(2026, 1, 1, 11);
+      final DateTime lastTime = DateTime.utc(2026, 1, 1, 12);
+
+      final List<ChannelStreamItem> stream = createChannelStream(
+        messages: <Message>[
+          _message(id: '1', authorId: 'blocked', timestamp: firstTime),
+          _message(id: '2', authorId: 'blocked', timestamp: lastTime),
+        ],
+        oldestUnreadMessageId: null,
+        context: _context,
+        missingMessages: <MeshMissingMessage>[
+          MeshMissingMessage(
+            id: 'gap-1',
+            channelId: 'channel-1',
+            timestamp: missingTime,
+          ),
+        ],
+      );
+
+      expect(
+        stream.map((ChannelStreamItem item) => item.type),
+        <ChannelStreamType>[
+          ChannelStreamType.divider,
+          ChannelStreamType.messageGroupBlocked,
+          ChannelStreamType.meshGap,
+          ChannelStreamType.messageGroupBlocked,
+        ],
+      );
+      final List<ChannelStreamItem> groups = stream
+          .where(
+            (ChannelStreamItem item) =>
+                item.type == ChannelStreamType.messageGroupBlocked,
+          )
+          .toList();
+      expect(groups, hasLength(2));
+      expect(groups[0].groupKey, isNot(groups[1].groupKey));
+      expect(groups[0].messages.single.id, '1');
+      expect(groups[1].messages.single.id, '2');
+      expect(stream[2].meshGap?.id, 'gap-1');
+      expect(resolvePreviousMessageForStreamItem(stream, 3), isNull);
     });
   });
 

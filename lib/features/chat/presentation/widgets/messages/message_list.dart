@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_controller.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/core/permissions/channel_permission_cache_provider.dart';
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -387,6 +389,13 @@ class _MessageListState extends ConsumerState<MessageList> {
     final String spoilerChannelId = expectedChannelId ?? channelId;
     if (spoilerChannelId.isNotEmpty) {
       ref.watch(channelSpoilerSyncProvider(spoilerChannelId));
+    }
+    if (channelId.isNotEmpty) {
+      ref.watch(
+        meshSyncControllerProvider.select(
+          (MeshSyncRegistryState state) => state.missingForChannel(channelId),
+        ),
+      );
     }
     if (expectedChannelId != null &&
         chatWindowMismatchesChannel(

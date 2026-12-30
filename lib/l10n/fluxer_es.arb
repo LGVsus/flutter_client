@@ -19780,6 +19780,20 @@
     "@meshSyncRetryNow": {
         "description": "Action label to retry mesh synchronization immediately."
     },
+    "meshSpaceDesyncTitle": "Este espacio está desincronizado",
+    "meshSpaceDesyncDescription": "Algunos mensajes de este espacio aún no han llegado a este dispositivo. Sincroniza con otro dispositivo que los tenga.",
+    "meshSpaceDesyncWaiting": "Esperando a otro dispositivo con los mensajes más recientes…",
+    "meshSpaceDesyncSyncing": "Sincronizando mensajes con otro dispositivo…",
+    "meshSpaceSyncAction": "Sincronizar mensajes",
+    "meshSpaceSyncDismiss": "Descartar",
+    "meshJoinProgressTitle": "Preparando los mensajes de Malla",
+    "meshJoinProgressDescription": "Normalmente termina cuando otro miembro con Malla se conecta.",
+    "meshJoinProgressWaiting": "Esperando a otro miembro con Malla en línea…",
+    "meshJoinProgressSyncing": "Recibiendo mensajes de otros miembros…",
+    "meshJoinProgressContinue": "Continuar sin esperar",
+    "meshMissingMessageLabel": "Mensaje de Malla no guardado",
+    "meshMissingMessageFrom": "Mensaje de Malla de {author} no guardado",
+    "meshMissingMessageDescription": "Este mensaje no está disponible en este dispositivo.",
     "meshTransferTooltip": "Datos de malla enviados: {sent} · recibidos: {received}",
     "@meshTransferTooltip": {
         "description": "Tooltip summarizing the amount of mesh data sent and received for a user.",

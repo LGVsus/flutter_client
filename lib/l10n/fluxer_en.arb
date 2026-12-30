@@ -29186,6 +29186,67 @@
     "description": "Description of the popup shown when mesh synchronization fails."
   },
   "meshSyncRetryNow": "Retry now",
+  "meshSpaceDesyncTitle": "This space is out of sync",
+  "@meshSpaceDesyncTitle": {
+    "description": "Title shown in a guild or group DM when the space has missing Mesh messages."
+  },
+  "meshSpaceDesyncDescription": "Some messages from this space haven't arrived on this device yet. Sync with another device that has them.",
+  "@meshSpaceDesyncDescription": {
+    "description": "Description of the space desynchronization banner."
+  },
+  "meshSpaceDesyncWaiting": "Waiting for another device with the latest messages…",
+  "@meshSpaceDesyncWaiting": {
+    "description": "Shown while waiting for a Mesh peer to provide missing space messages."
+  },
+  "meshSpaceDesyncSyncing": "Syncing messages with another device…",
+  "@meshSpaceDesyncSyncing": {
+    "description": "Shown while a space is syncing missing messages over Mesh."
+  },
+  "meshSpaceSyncAction": "Sync messages",
+  "@meshSpaceSyncAction": {
+    "description": "Action label to request missing space messages over Mesh."
+  },
+  "meshSpaceSyncDismiss": "Dismiss",
+  "@meshSpaceSyncDismiss": {
+    "description": "Action label to dismiss a Mesh space sync notice."
+  },
+  "meshJoinProgressTitle": "Setting up Mesh messages",
+  "@meshJoinProgressTitle": {
+    "description": "Title shown while a newly joined guild or group DM is being prepared for Mesh."
+  },
+  "meshJoinProgressDescription": "This usually finishes once another member with Mesh comes online.",
+  "@meshJoinProgressDescription": {
+    "description": "Description of the join progress notice."
+  },
+  "meshJoinProgressWaiting": "Waiting for another member with Mesh online…",
+  "@meshJoinProgressWaiting": {
+    "description": "Shown while joining and no Mesh peer is online."
+  },
+  "meshJoinProgressSyncing": "Bringing in messages from other members…",
+  "@meshJoinProgressSyncing": {
+    "description": "Shown while join-time Mesh message sync is in progress."
+  },
+  "meshJoinProgressContinue": "Continue without waiting",
+  "@meshJoinProgressContinue": {
+    "description": "Action label to dismiss the join progress notice and continue using the chat."
+  },
+  "meshMissingMessageLabel": "Mesh message not saved",
+  "@meshMissingMessageLabel": {
+    "description": "Placeholder shown in chat where a Mesh message was not stored."
+  },
+  "meshMissingMessageFrom": "Mesh message from {author} not saved",
+  "@meshMissingMessageFrom": {
+    "description": "Placeholder shown in chat where a Mesh message from a named author was not stored.",
+    "placeholders": {
+      "author": {
+        "type": "String"
+      }
+    }
+  },
+  "meshMissingMessageDescription": "This message isn't available on this device.",
+  "@meshMissingMessageDescription": {
+    "description": "Secondary line under a missing Mesh message placeholder."
+  },
   "@meshSyncRetryNow": {
     "description": "Action label to retry mesh synchronization immediately."
   },

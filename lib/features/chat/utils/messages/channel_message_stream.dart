@@ -1,3 +1,4 @@
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/features/channels/data/read_state_utils.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/utils/messages/grouping_utils.dart';
@@ -7,6 +8,7 @@ enum ChannelStreamType {
   messageGroupBlocked,
   messageGroupSpammer,
   divider,
+  meshGap,
 }
 
 extension ChannelStreamTypeX on ChannelStreamType {
@@ -24,6 +26,7 @@ class ChannelStreamItem {
     this.showUnreadDividerBefore = false,
     this.dividerHasUnread = false,
     this.unreadMessageId,
+    this.meshGap,
   });
 
   final ChannelStreamType type;
@@ -33,6 +36,7 @@ class ChannelStreamItem {
   final bool showUnreadDividerBefore;
   final bool dividerHasUnread;
   final String? unreadMessageId;
+  final MeshMissingMessage? meshGap;
 
   Message? get singleMessage => messages.length == 1 ? messages.first : null;
 
@@ -134,6 +138,20 @@ String? getCollapsedMessageGroupKey({
 String channelStreamDividerKey(String nextMessageId) =>
     'divider-$nextMessageId';
 
+String channelStreamMeshGapKey(String meshGapId) => 'meshGap-$meshGapId';
+
+String channelStreamDividerKeyForNext(ChannelStreamItem next) {
+  final MeshMissingMessage? gap = next.meshGap;
+  if (gap != null) {
+    return channelStreamDividerKey(channelStreamMeshGapKey(gap.id));
+  }
+  final Message? first = next.messages.isEmpty ? null : next.messages.first;
+  if (first != null) {
+    return channelStreamDividerKey(first.id);
+  }
+  return 'divider-empty';
+}
+
 class ChannelStreamIndex {
   ChannelStreamIndex._(this.messages);
 
@@ -145,6 +163,7 @@ class ChannelStreamIndex {
   final Map<String, int> _itemByMessageId = <String, int>{};
   final Map<String, int> _itemByGroupKey = <String, int>{};
   final Map<String, int> _itemByDividerKey = <String, int>{};
+  final Map<String, int> _itemByMeshGapKey = <String, int>{};
   final Map<String, int> _windowIndexByMessageId = <String, int>{};
   final Map<String, String> _groupByMessageId = <String, String>{};
 
@@ -153,6 +172,8 @@ class ChannelStreamIndex {
   int? itemOfGroup(String groupKey) => _itemByGroupKey[groupKey];
 
   int? itemOfDivider(String dividerKey) => _itemByDividerKey[dividerKey];
+
+  int? itemOfMeshGap(String meshGapId) => _itemByMeshGapKey[meshGapId];
 
   int? windowIndexOf(String messageId) => _windowIndexByMessageId[messageId];
 
@@ -164,12 +185,14 @@ List<ChannelStreamItem> createChannelStream({
   required String? oldestUnreadMessageId,
   required ChannelCollapseContext context,
   String? groupSplitBoundaryId,
+  List<MeshMissingMessage> missingMessages = const <MeshMissingMessage>[],
 }) {
   return createIndexedChannelStream(
     messages: messages,
     oldestUnreadMessageId: oldestUnreadMessageId,
     context: context,
     groupSplitBoundaryId: groupSplitBoundaryId,
+    missingMessages: missingMessages,
   ).items;
 }
 
@@ -179,42 +202,79 @@ createIndexedChannelStream({
   required String? oldestUnreadMessageId,
   required ChannelCollapseContext context,
   String? groupSplitBoundaryId,
+  List<MeshMissingMessage> missingMessages = const <MeshMissingMessage>[],
 }) {
-  if (messages.isEmpty) {
+  if (messages.isEmpty && missingMessages.isEmpty) {
     return (
       items: const <ChannelStreamItem>[],
       index: ChannelStreamIndex.empty,
     );
   }
+  final List<MeshMissingMessage> sortedMissing = <MeshMissingMessage>[
+    ...missingMessages,
+  ]..sort(compareMeshMissingMessages);
   final ChannelStreamIndex index = ChannelStreamIndex._(messages);
   final List<MessageCollapseAssignment> assignments =
       buildMessageCollapseAssignments(messages: messages, context: context);
   final List<ChannelStreamItem> stream = <ChannelStreamItem>[];
   DateTime? lastDateDividerTimestamp;
   String? activeCollapsedGroupKey;
+  String? brokenCollapsedGroupKey;
   ChannelStreamItem? activeCollapsedItem;
   bool unreadBoundaryPending = oldestUnreadMessageId != null;
   final bool unreadBoundaryInWindow =
       unreadBoundaryPending &&
+      messages.isNotEmpty &&
       compareSnowflakeIds(messages.first.id, oldestUnreadMessageId) < 0;
 
-  for (var i = 0; i < messages.length; i++) {
-    final Message message = messages[i];
-    final MessageCollapseAssignment assignment = assignments[i];
+  void ensureDateDivider(DateTime timestamp) {
     if (lastDateDividerTimestamp == null ||
-        !isSameLocalDay(lastDateDividerTimestamp, message.timestamp)) {
+        !isSameLocalDay(lastDateDividerTimestamp!, timestamp)) {
       activeCollapsedGroupKey = null;
       activeCollapsedItem = null;
+      brokenCollapsedGroupKey = null;
       stream.add(
         ChannelStreamItem(
           type: ChannelStreamType.divider,
-          dividerDate: message.timestamp,
+          dividerDate: timestamp,
         ),
       );
-      index._itemByDividerKey[channelStreamDividerKey(message.id)] =
-          stream.length - 1;
-      lastDateDividerTimestamp = message.timestamp;
+      lastDateDividerTimestamp = timestamp;
     }
+  }
+
+  var messageIndex = 0;
+  var gapIndex = 0;
+  while (messageIndex < messages.length || gapIndex < sortedMissing.length) {
+    final MeshMissingMessage? gap = gapIndex < sortedMissing.length
+        ? sortedMissing[gapIndex]
+        : null;
+    final Message? nextMessage = messageIndex < messages.length
+        ? messages[messageIndex]
+        : null;
+    final bool takeGap =
+        gap != null &&
+        (nextMessage == null || !nextMessage.timestamp.isBefore(gap.timestamp));
+    if (takeGap) {
+      final String? separatedKey = activeCollapsedGroupKey;
+      ensureDateDivider(gap.timestamp);
+      if (separatedKey != null && activeCollapsedGroupKey == separatedKey) {
+        activeCollapsedGroupKey = null;
+        activeCollapsedItem = null;
+        brokenCollapsedGroupKey = separatedKey;
+      }
+      stream.add(
+        ChannelStreamItem(type: ChannelStreamType.meshGap, meshGap: gap),
+      );
+      index._itemByMeshGapKey[gap.id] = stream.length - 1;
+      gapIndex++;
+      continue;
+    }
+
+    final int i = messageIndex;
+    final Message message = messages[i];
+    final MessageCollapseAssignment assignment = assignments[i];
+    ensureDateDivider(message.timestamp);
 
     final ChannelStreamType? collapsedType = assignment.collapsedType;
     final String? groupKey = assignment.groupKey;
@@ -239,10 +299,17 @@ createIndexedChannelStream({
         targetItem = activeCollapsedItem;
       } else {
         activeCollapsedGroupKey = groupKey;
+        String resolvedGroupKey = splitAtBoundary ? message.id : groupKey;
+        if (!splitAtBoundary && brokenCollapsedGroupKey == groupKey) {
+          resolvedGroupKey = '$groupKey-gap-${message.id}';
+        }
+        if (brokenCollapsedGroupKey == groupKey) {
+          brokenCollapsedGroupKey = null;
+        }
         activeCollapsedItem = ChannelStreamItem(
           type: collapsedType,
           messages: <Message>[message],
-          groupKey: splitAtBoundary ? message.id : groupKey,
+          groupKey: resolvedGroupKey,
         );
         stream.add(activeCollapsedItem);
         targetItem = activeCollapsedItem;
@@ -297,6 +364,14 @@ createIndexedChannelStream({
       }
       unreadBoundaryPending = false;
     }
+    messageIndex++;
+  }
+
+  for (var i = 0; i + 1 < stream.length; i++) {
+    if (stream[i].type == ChannelStreamType.divider) {
+      index._itemByDividerKey[channelStreamDividerKeyForNext(stream[i + 1])] =
+          i;
+    }
   }
 
   return (items: stream, index: index);
@@ -321,7 +396,7 @@ ChannelStreamItem? previousRenderableStreamItem(
   }
   for (var i = index - 1; i >= 0; i--) {
     final ChannelStreamItem item = stream[i];
-    if (item.type == ChannelStreamType.divider || item.messages.isEmpty) {
+    if (item.type == ChannelStreamType.divider) {
       continue;
     }
     return item;
@@ -352,6 +427,10 @@ Message? resolvePreviousMessageForStreamItem(
     index,
   );
   if (previousItem == null) {
+    return null;
+  }
+  if (previousItem.type == ChannelStreamType.meshGap ||
+      previousItem.messages.isEmpty) {
     return null;
   }
   if (stream[index].type == ChannelStreamType.message &&

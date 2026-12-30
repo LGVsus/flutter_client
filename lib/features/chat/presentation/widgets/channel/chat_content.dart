@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/core/router/route_state_providers.dart';
 import 'package:fluxer_app/core/talker.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
@@ -18,6 +19,8 @@ import 'package:fluxer_app/features/chat/providers/slowmode/slowmode_sync_provid
 import 'package:fluxer_app/features/chat/utils/composer/bottom_input_slot_layout.dart';
 import 'package:fluxer_app/features/chat/utils/messages/message_page_sync.dart';
 import 'package:fluxer_app/features/chat/utils/shell_layout.dart';
+import 'package:fluxer_app/features/dm/providers/dm_view_model.dart';
+import 'package:fluxer_app/features/mesh_sync/presentation/widgets/mesh_space_sync_notice.dart';
 import 'package:fluxer_app/features/search/domain/header_state.dart';
 import 'package:fluxer_app/features/search/presentation/widgets/results/panel.dart';
 import 'package:fluxer_app/features/search/providers/header_provider.dart';
@@ -276,6 +279,23 @@ class _ChannelChatContentState extends ConsumerState<ChannelChatContent> {
       ref.watch(searchResultsProvider(widget.channelId, null));
     }
 
+    final String? activeGuildId = ref.watch(activeGuildIdProvider);
+    final bool isGroupDmChannel = ref.watch(
+      dmViewModelProvider.select((DmViewState dmState) {
+        for (final conversation in dmState.conversations) {
+          if (conversation.id == widget.channelId) {
+            return conversation.isGroup;
+          }
+        }
+        return false;
+      }),
+    );
+    final MeshSyncScope? meshScope =
+        activeGuildId != null && activeGuildId.isNotEmpty
+        ? MeshSyncScope.guild(activeGuildId)
+        : isGroupDmChannel
+        ? MeshSyncScope.groupDm(widget.channelId)
+        : null;
     final bool reserveBottomSafeArea = chatLayoutReservesBottomSafeArea(
       isMobile: isMobile,
       keyboardSlotOccupied:
@@ -299,6 +319,11 @@ class _ChannelChatContentState extends ConsumerState<ChannelChatContent> {
           child: Column(
             children: <Widget>[
               if (widget.showTopBar) ChannelHeader(channelId: widget.channelId),
+              if (meshScope != null)
+                MeshSpaceSyncNotice(
+                  scope: meshScope,
+                  channelId: widget.channelId,
+                ),
               DmCallE2eeFooter(channelId: widget.channelId),
               DirectVoiceSessionStrip(channelId: widget.channelId),
               if (isWideLayout(context))

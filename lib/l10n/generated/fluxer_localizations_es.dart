@@ -24313,6 +24313,43 @@ class FluxerLocalizationsEs extends FluxerLocalizations {
   String get meshSyncRetryNow => 'Reintentar ahora';
 
   @override
+  String get meshSpaceDesyncTitle => 'Este espacio está desincronizado';
+  @override
+  String get meshSpaceDesyncDescription =>
+      'Algunos mensajes de este espacio aún no han llegado a este dispositivo. Sincroniza con otro dispositivo que los tenga.';
+  @override
+  String get meshSpaceDesyncWaiting =>
+      'Esperando a otro dispositivo con los mensajes más recientes…';
+  @override
+  String get meshSpaceDesyncSyncing =>
+      'Sincronizando mensajes con otro dispositivo…';
+  @override
+  String get meshSpaceSyncAction => 'Sincronizar mensajes';
+  @override
+  String get meshSpaceSyncDismiss => 'Descartar';
+  @override
+  String get meshJoinProgressTitle => 'Preparando los mensajes de Malla';
+  @override
+  String get meshJoinProgressDescription =>
+      'Normalmente termina cuando otro miembro con Malla se conecta.';
+  @override
+  String get meshJoinProgressWaiting =>
+      'Esperando a otro miembro con Malla en línea…';
+  @override
+  String get meshJoinProgressSyncing =>
+      'Recibiendo mensajes de otros miembros…';
+  @override
+  String get meshJoinProgressContinue => 'Continuar sin esperar';
+  @override
+  String get meshMissingMessageLabel => 'Mensaje de Malla no guardado';
+  @override
+  String meshMissingMessageFrom(String author) =>
+      'Mensaje de Malla de $author no guardado';
+  @override
+  String get meshMissingMessageDescription =>
+      'Este mensaje no está disponible en este dispositivo.';
+
+  @override
   String get meshOfflineTitle => 'Mensajes sin conexión';
 
   @override

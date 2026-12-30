@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/features/chat/domain/message.dart';
 import 'package:fluxer_app/features/chat/domain/message_tile_scope.dart';
 import 'package:fluxer_app/features/chat/presentation/'
@@ -30,6 +31,7 @@ import 'package:fluxer_app/features/chat/utils/messages/action_permissions.dart'
 import 'package:fluxer_app/features/chat/utils/messages/channel_message_stream.dart';
 import 'package:fluxer_app/features/chat/utils/messages/grouping_utils.dart';
 import 'package:fluxer_app/features/chat/utils/messages/pinned_system_message_navigation.dart';
+import 'package:fluxer_app/features/mesh_sync/presentation/widgets/mesh_missing_message_row.dart';
 import 'package:fluxer_app/features/moderation/domain/iar_context.dart';
 import 'package:fluxer_app/features/moderation/presentation/report_flow/open_report_flow.dart';
 import 'package:fluxer_app/features/shell/presentation/responsive_layout.dart';
@@ -72,7 +74,9 @@ class MessageListTile extends StatelessWidget {
     final ChannelStreamItem item = stream[dataIndex];
     return switch (item.type) {
       ChannelStreamType.divider when dataIndex + 1 < stream.length =>
-        channelStreamDividerKey(stream[dataIndex + 1].messages.first.id),
+        channelStreamDividerKeyForNext(stream[dataIndex + 1]),
+      ChannelStreamType.meshGap when item.meshGap != null =>
+        channelStreamMeshGapKey(item.meshGap!.id),
       _ when item.type.isCollapsedGroup => 'group-${item.groupKey}',
       _ => 'msg-${item.singleMessage?.id ?? dataIndex}',
     };
@@ -168,6 +172,12 @@ class MessageListTile extends StatelessWidget {
           leadingSpacing,
         );
         return ctx.tileCache.resolve('group-$groupKey', signature, buildGroup);
+      case ChannelStreamType.meshGap:
+        final MeshMissingMessage? gap = item.meshGap;
+        if (gap == null) {
+          return const SizedBox.shrink();
+        }
+        return MeshMissingMessageRow(message: gap);
       case ChannelStreamType.message:
         final Message? message = item.singleMessage;
         if (message == null) {

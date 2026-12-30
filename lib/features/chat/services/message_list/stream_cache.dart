@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_controller.dart';
+import 'package:fluxer_app/core/mesh/mesh_sync_state.dart';
 import 'package:fluxer_app/core/database/fluxer_database.dart' as drift_db;
 import 'package:fluxer_app/core/providers/app/account_user_id.dart';
 import 'package:fluxer_app/core/providers/database_provider.dart';
@@ -49,8 +51,12 @@ class MessageListStreamCache {
         ? _ctx.anchorId
         : null;
     final ChannelCollapseContext collapse = collapseContext();
+    final List<MeshMissingMessage> missingMessages = ref
+        .read(meshSyncControllerProvider)
+        .missingForChannel(_ctx.viewportChannelId);
     final Object key = (
       messages,
+      missingMessages,
       oldestUnreadMessageId,
       boundaryId,
       collapse.currentUserId,
@@ -68,6 +74,7 @@ class MessageListStreamCache {
           oldestUnreadMessageId: oldestUnreadMessageId,
           groupSplitBoundaryId: boundaryId,
           context: collapse,
+          missingMessages: missingMessages,
         );
     _cachedStreamKey = key;
     _cachedStream = built;
@@ -165,11 +172,14 @@ class MessageListStreamCache {
     final String value = key.value;
     const String messagePrefix = 'msg-';
     const String groupPrefix = 'group-';
+    const String meshGapPrefix = 'meshGap-';
     final bool isMessageKey = value.startsWith(messagePrefix);
     final int? dataIndex = isMessageKey
         ? index.itemOfMessage(value.substring(messagePrefix.length))
         : value.startsWith(groupPrefix)
         ? index.itemOfGroup(value.substring(groupPrefix.length))
+        : value.startsWith(meshGapPrefix)
+        ? index.itemOfMeshGap(value.substring(meshGapPrefix.length))
         : index.itemOfDivider(value);
     if (dataIndex == null ||
         dataIndex < startInclusive ||
